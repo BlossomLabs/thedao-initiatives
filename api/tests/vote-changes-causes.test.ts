@@ -115,12 +115,16 @@ const moved = (o: Partial<Transfer>): Transfer => ({
 type World = {
   logs?: RoundLog[];
   transfers?: Transfer[];
-  before?: ProjectConfig[];
-  after?: ProjectConfig[];
+  before?: Config[];
+  after?: Config[];
   pledges?: Record<Hex, PledgeRecord>;
   swaps?: Hex[];
+  /** A project's ask at the parent and at the block, in dollars, where an ask cause (the
+   * default) says otherwise. */
+  asks?: Record<number, [number, number]>;
 };
-const CONFIG: ProjectConfig[] = [FOO, BAR, addr(0xba3)].map((account) => ({
+type Config = Omit<ProjectConfig, "askUsd">;
+const CONFIG: Config[] = [FOO, BAR, addr(0xba3)].map((account) => ({
   account,
   goalUsd: usd(80_000),
 }));
@@ -133,19 +137,28 @@ const quote = (currency: number, amount: bigint) =>
     : currency === 2
     ? amount / 10n ** 12n
     : amount;
-function source(w: World): BlockSource & { reads: string[] } {
+function source(w: World, causes: ChangeCause[] = []): BlockSource & { reads: string[] } {
   const reads: string[] = [];
   const read = <T>(name: string, hash: Hex, v: T) => {
     reads.push(name);
     if (hash !== HASH) throw new Error("another block");
     return Promise.resolve(v);
   };
+  const configs = (side: 0 | 1, xs: Config[]): ProjectConfig[] =>
+    xs.map((x, i) => {
+      const cause = causes.find((c) => c.kind === "ask" && c.project === i);
+      const asks = cause?.kind === "ask" ? [cause.from, cause.to] : [0n, 0n];
+      return { ...x, askUsd: w.asks?.[i] ? usd(w.asks[i][side]) : asks[side] };
+    });
   return {
     reads,
     roundLogs: (h) => read("roundLogs", h, w.logs ?? []),
     transfers: (h) => read("transfers", h, w.transfers ?? []),
     configs: (h) =>
-      read("configs", h, { before: w.before ?? CONFIG, after: w.after ?? w.before ?? CONFIG }),
+      read("configs", h, {
+        before: configs(0, w.before ?? CONFIG),
+        after: configs(1, w.after ?? w.before ?? CONFIG),
+      }),
     pledgesBefore: (h, ids) => read("pledges", h, ids.map((id) => w.pledges?.[id] ?? null)),
     quoteUsd: (h, c, a) => read("quote", h, quote(c, a)),
     isSwap: (t) => {
@@ -171,7 +184,7 @@ const ask = (project: number, from: number, to: number): ChangeCause => ({
 });
 const resolve = (causes: ChangeCause[], w: World = {}, m = M) =>
   resolveCauses(change(causes), {
-    source: source(w),
+    source: source(w, causes),
     m,
     pledges: (id) => id === PLEDGE ? "Acme" : null,
     block: { block: 7, hash: HASH },
@@ -566,6 +579,77 @@ Deno.test("a donation beside a swap is never more than the drop that covered the
   assertEquals(got.map((x) => x.kind === "donation" && x.usd), [usd(1_200), false]);
 });
 
+Deno.test("a small gift after a large price rise stays small", async () => {
+  // Sampled at $20,000 before; $14,000 by the parent, as the ETH it holds rose.
+  const got = await resolve([ask(0, 20_000, 13_990)], {
+    asks: { 0: [14_000, 13_990] },
+    transfers: [moved({ value: 10n * E18 })],
+  });
+  assertEquals(got, [{ kind: "donation", project: 0, usd: usd(10), donor: DONOR, tx: tx(1) }]);
+});
+
+Deno.test("a price fall hides no donation", async () => {
+  const got = await resolve([ask(0, 20_000, 22_000)], {
+    asks: { 0: [27_000, 22_000] },
+    transfers: [moved({})],
+  });
+  assertEquals(got, [
+    { kind: "donation", project: 0, usd: usd(5_000), donor: DONOR, tx: tx(1) },
+  ]);
+});
+
+Deno.test("money that left after a price rise", async () => {
+  const got = await resolve([ask(0, 20_000, 17_000)], {
+    asks: { 0: [14_000, 17_000] },
+    transfers: [ran()],
+  });
+  assertEquals(got, [{ kind: "moneyOut", project: 0, usd: usd(3_000) }]);
+});
+
+Deno.test("a swap after a drift moves the ask by its own part", async () => {
+  const got = await resolve([ask(0, 44_000, 35_000)], {
+    asks: { 0: [47_000, 35_000] },
+    swaps: [tx(2)],
+    transfers: [moved({ from: COW_SETTLEMENT as Hex, value: 12_000n * E18, tx: tx(2) })],
+  });
+  assertEquals(got, [{
+    kind: "swap",
+    project: 0,
+    change: -usd(12_000),
+    token: "DAI",
+    amount: 12_000n * E18,
+    tx: tx(2),
+  }]);
+});
+
+Deno.test("a pledge's residual is the block's own drop", async () => {
+  const got = await resolve([ask(0, 30_000, 5_000)], {
+    asks: { 0: [25_000, 5_000] },
+    logs: [pledgeSet(1, 0, usd(20_000))],
+    transfers: [moved({})],
+  });
+  assertEquals(got.map((x) => x.kind), ["pledge"]);
+});
+
+Deno.test("drift alone stays ask, with what the replay saw", async () => {
+  // Down or up: no log, a transaction the Safe ran that moved nothing, or a gift past a
+  // goal already covered.
+  for (const to of [15_000, 25_000]) {
+    for (
+      const w of [
+        {},
+        { transfers: [ran()] },
+        { asks: { 0: [0, 0] as [number, number] }, transfers: [moved({})] },
+      ]
+    ) {
+      assertEquals(
+        await resolve([ask(0, 20_000, to)], { asks: { 0: [to, to] }, ...w }),
+        [ask(0, 20_000, to)],
+      );
+    }
+  }
+});
+
 Deno.test("causes are in the spec's order, then by initiative", async () => {
   const causes: ChangeCause[] = [
     { kind: "settled", tier: "S" },
@@ -625,8 +709,8 @@ const erc20 = (address: Hex, from: Hex, to: Hex, value: bigint): Raw => ({
 /** A node that knows one block (and its parent): its logs, and the round's state at both. */
 function node(o: {
   logs?: Raw[];
-  before?: ProjectConfig[];
-  after?: ProjectConfig[];
+  before?: Config[];
+  after?: Config[];
   known?: boolean;
   canonical?: boolean;
   m?: VoteManifest;
@@ -687,6 +771,9 @@ function node(o: {
               withdrawn: false,
               groups: 0n,
             }
+            : c.functionName === "initiativeUsd"
+            // Asks at the parent are not those at the block.
+            ? configs[Number(a)] && [1n, 2n, 3n, at.blockHash === PARENT ? usd(90) : usd(80)]
             : c.functionName === "pledges"
             ? (a as unknown as Hex) === PLEDGE && at.blockHash === PARENT
               ? [1n, 2n, 5n * E18, true]
@@ -808,13 +895,19 @@ Deno.test("the source gives each configuration and pledge before the block", asy
   const before = [{ account: getAddress(FOO), goalUsd: usd(80_000) }];
   const after = [...before, { account: getAddress(BAR), goalUsd: usd(1) }];
   const { source: s } = node({ before, after });
-  assertEquals(await s.configs(HASH), { before, after });
+  const asking = (xs: Config[], n: number) => xs.map((x) => ({ ...x, askUsd: usd(n) }));
+  assertEquals(await s.configs(HASH), { before: asking(before, 90), after: asking(after, 80) });
   assertEquals(await s.pledgesBefore(HASH, [PLEDGE, tx(9)]), [
     { project: 1, currency: 2, amount: 5n * E18 },
     null,
   ]);
   // Priced at the block itself.
   assertEquals(await s.quoteUsd(HASH, 1, 2n * E18), usd(6_000));
+});
+
+Deno.test("a project the manifest doesn't have fails the read", async () => {
+  const { source: s } = node({ m: { ...M, slugs: ["foo"] } });
+  await assertRejects(() => s.configs(HASH), Error, "3 projects");
 });
 
 Deno.test("a block the node lacks, or that was reorganised away, fails every read", async () => {

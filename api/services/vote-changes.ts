@@ -68,7 +68,8 @@ export type Transfer = {
   tx: Hex;
   logIndex: number;
 };
-export type ProjectConfig = { account: Hex; goalUsd: bigint };
+/** A project on the contract at a block: its configuration, and its ask there. */
+export type ProjectConfig = { account: Hex; goalUsd: bigint; askUsd: bigint };
 export type PledgeRecord = { project: number; currency: number; amount: bigint };
 
 /** One block of the round's chain, named by its hash. */
@@ -77,7 +78,7 @@ export interface BlockSource {
   roundLogs(hash: Hex): Promise<RoundLog[]>;
   /** The moves of the initiatives' accounts: those before the block and those after it. */
   transfers(hash: Hex): Promise<Transfer[]>;
-  /** Each project's last configuration before the block, and the one after it. */
+  /** Each project's last configuration and its ask before the block, and those after it. */
   configs(hash: Hex): Promise<{ before: ProjectConfig[]; after: ProjectConfig[] }>;
   /** What each pledge was before the block (null: never set). */
   pledgesBefore(hash: Hex, ids: Hex[]): Promise<(PledgeRecord | null)[]>;
@@ -194,7 +195,11 @@ async function pledgeCauses(d: Deps, logs: RoundLog[]): Promise<PledgeCause[]> {
   return out;
 }
 
-/** What moved one project's ask in a block. */
+/** What moved one project's ask in a block: every amount is the block's own, from the
+ * round's figures at its parent and at it. The `ask` cause only says where to look, and is
+ * the answer when nothing in the block explains it (a price that drifted). With an account
+ * change, what the new account holds can't be told from what it was sent in the block: the
+ * account change stands and no donation is named. */
 async function askCauses(
   d: Deps,
   ask: Ask,
@@ -209,8 +214,12 @@ async function askCauses(
   const { project } = ask;
   const currencies = enabled(m);
   const out: Listed[] = [];
+  // Across the block alone, from its parent's figures (0n: added in it). The ask cause
+  // also holds the price drift since the state the replay sampled before it.
+  const from = b.configs.before[project]?.askUsd ?? 0n;
+  const to = b.configs.after[project]?.askUsd ?? 0n;
   /** The drop in the ask that is not explained yet. */
-  let left = ask.from - ask.to;
+  let left = from - to;
 
   const pledged = b.pledged.filter((p) => p.cause.project === project);
   for (const p of pledged) {
@@ -220,7 +229,7 @@ async function askCauses(
   const logged = b.logs.filter((l) =>
     l.args.initiativeId !== undefined && Number(l.args.initiativeId) === project
   );
-  let config: ProjectConfig | undefined = b.configs.before[project];
+  let config: Omit<ProjectConfig, "askUsd"> | undefined = b.configs.before[project];
   for (const { eventName, args, logIndex } of logged) {
     if (eventName !== "InitiativeConfigured") continue;
     // An initiative added in this block had no goal or account before.
@@ -277,14 +286,13 @@ async function askCauses(
     else given.push(...got.filter(currencyOf));
   }
 
-  // What the new account holds can't be told from what it was sent in the same block.
   if (given.length && !out.some((x) => x.cause.kind === "account")) {
     // A donation is what is left of the drop. Beside a swap, whose own part no log tells,
     // it is what its transfers are worth (no more than the drop, if that covered the goal).
     let usd = left;
     if (swaps.length) {
       const value = await worth(given);
-      usd = ask.to === 0n && left < value ? left : value;
+      usd = to === 0n && left < value ? left : value;
     }
     if (usd > 0n) {
       const senders = [...new Set(given.map((t) => getAddress(t.from)))];
@@ -336,11 +344,11 @@ async function askCauses(
     t.kind === "run" || (paid.includes(t) && own(t.from) && !own(t.to) && currencyOf(t))
   );
   if (
-    ask.to > ask.from && !logged.length && !pledged.length && !wraps.length && !swaps.length &&
+    to > from && !logged.length && !pledged.length && !wraps.length && !swaps.length &&
     wentOut.length
   ) {
     out.push({
-      cause: { kind: "moneyOut", project, usd: ask.to - ask.from },
+      cause: { kind: "moneyOut", project, usd: to - from },
       logIndex: wentOut[0].logIndex,
     });
   }
@@ -374,13 +382,26 @@ export function createBlockSource(
     const [count, ...rest] = await multicallAtHash(pub, hash, [
       { ...contract, functionName: "initiativeCount" },
       ...m.slugs.map((_, i) => ({ ...contract, functionName: "initiative", args: [BigInt(i)] })),
+      ...m.slugs.map((_, i) => ({
+        ...contract,
+        functionName: "initiativeUsd",
+        args: [BigInt(i)],
+      })),
     ]);
     if (count.status !== "success") throw count.error;
+    const n = Number(count.result as bigint);
+    if (n > m.slugs.length) {
+      throw new Error(
+        `vote manifest: the contract has ${n} projects, the manifest ${m.slugs.length}`,
+      );
+    }
     // A project past the count isn't on the contract yet at this block.
-    return rest.slice(0, Number(count.result as bigint)).map((x) => {
-      if (x.status !== "success") throw x.error;
-      const { account, goalUsd } = x.result as ProjectConfig;
-      return { account, goalUsd };
+    return Array.from({ length: n }, (_, i) => {
+      const [config, ask] = [rest[i], rest[m.slugs.length + i]];
+      if (config.status !== "success") throw config.error;
+      if (ask.status !== "success") throw ask.error;
+      const { account, goalUsd } = config.result as ProjectConfig;
+      return { account, goalUsd, askUsd: (ask.result as readonly bigint[])[3] };
     });
   };
   /** The last block's, for `transfers` and `configs` of one block. */

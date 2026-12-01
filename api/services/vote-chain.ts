@@ -1053,10 +1053,21 @@ export function createStateSource(
     async activity(from, to) {
       const periods = await accountsOver(from, to);
       const accounts = [...new Set(periods.flatMap((p) => p.accounts))];
+      const badge = badgeContract(m);
       const found = await Promise.all([
         loggedBy(from, to, [m.contract, ...accounts]),
         // No accounts: no filter to ask with.
         accounts.length ? transferBlocks(from, to, accounts) : [],
+        badge
+          ? logBlocks(from, to, (fromBlock, toBlock) =>
+            pub.getLogs({
+              address: badge,
+              event: BADGE_TRANSFER,
+              args: { to: zeroAddress },
+              fromBlock,
+              toBlock,
+            }))
+          : [],
       ]);
       return found.some((blocks) => blocks.length > 0);
     },

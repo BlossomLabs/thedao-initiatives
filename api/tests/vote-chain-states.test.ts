@@ -784,3 +784,65 @@ Deno.test("ethBalances: the accounts' balances at the block, in project order, a
         .ethBalances!(150),
   );
 });
+
+const BADGES: Hex = "0x7000000000000000000000000000000000000007";
+const badgeLog = (from: Hex, to: Hex, block: number, address: Hex = BADGES): Log => ({
+  address,
+  block,
+  topics: encodeEventTopics({
+    abi: [parseAbiItem(
+      "event Transfer(address indexed from, address indexed to, uint256 indexed tokenId)",
+    )],
+    args: { from, to, tokenId: 5n },
+  }) as Hex[],
+  data: "0x",
+});
+/** The real round's shape: the badges are another contract's. */
+const realRound = () => ({
+  ...manifest([{ asset: ZERO }, { asset: TOKEN }]),
+  kind: "real" as const,
+  badge: BADGES,
+});
+
+Deno.test("activity: a burn on the badge contract, at both ends of the range", async () => {
+  for (const block of [100, 150, 200]) {
+    assertEquals(await activityOf([badgeLog(OTHER, ZERO, block)], realRound()), true, `${block}`);
+  }
+  const around = [badgeLog(OTHER, ZERO, 99), badgeLog(OTHER, ZERO, 201)];
+  assertEquals(await activityOf(around, realRound()), false);
+});
+
+Deno.test("activity: no other badge transfer, nor a burn the round doesn't hear of", async () => {
+  const quiet = [
+    badgeLog(OTHER, ACCOUNTS[0], 150),
+    badgeLog(ZERO, OTHER, 150),
+    anyLog(BADGES, 150),
+    badgeLog(OTHER, ZERO, 150, OTHER),
+  ];
+  assertEquals(await activityOf(quiet, realRound()), false);
+  // The test round's badges are its own: nothing else is read.
+  assertEquals(await activityOf([badgeLog(OTHER, ZERO, 150)]), false);
+});
+
+Deno.test("activity: a failed read of the burns rejects; its filter names the badge contract alone", async () => {
+  const down = node({ head: 1000, logsDown: (a) => a.some((x) => x.toLowerCase() === BADGES) });
+  await assertRejects(
+    () => createStateSource(realRound(), "http://unused", down.transport).activity!(100, 200),
+    Error,
+    "logs unavailable",
+  );
+  const read = async (m: ReturnType<typeof manifest>) => {
+    const { transport, filters } = node({ head: 1000 });
+    await createStateSource(m, "http://unused", transport).activity!(100, 200);
+    return filters;
+  };
+  const filters = await read(realRound());
+  assertEquals(
+    filters.filter((f) => f.address.some((a) => a.toLowerCase() === BADGES)).map((f) => f.address),
+    [[BADGES]],
+  );
+  assertEquals(
+    filters.length,
+    (await read(manifest([{ asset: ZERO }, { asset: TOKEN }]))).length + 1,
+  );
+});

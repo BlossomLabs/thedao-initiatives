@@ -171,6 +171,34 @@ Deno.test("verifyDonationTx: a donor's CoW order that pays the Safe is a donatio
   assert(r.ok, r.detail);
 });
 
+Deno.test("verifyDonationTx: ownMoney says the Safe sold its own, creditable or not", async () => {
+  const dust = await verify(receipt("0x1", [
+    cowTrade(SAFE),
+    transferLog(DAI, config.COW_SETTLEMENT, SAFE, E18 / 2n),
+  ]));
+  assertEquals([dust.ok, dust.pending, dust.swap, dust.ownMoney], [false, false, undefined, true]);
+  const part = await verify(receipt("0x1", [
+    cowTrade(SAFE),
+    transferLog(DAI, config.COW_SETTLEMENT, SAFE, 12_000n * E18),
+  ]));
+  assertEquals([part.swap !== undefined, part.ownMoney], [true, true]);
+  // Absent on a donation, a dust one, one whose relayer was refunded, and while pending.
+  const paid = [transferLog(DAI, DONOR, SAFE, 50n * E18)];
+  const refund = await verify(
+    receipt("0x1", [transferLog(DAI, ROUTER, SAFE, 100n * E18), executed(SAFE)]),
+    execTx([{ to: ROUTER, value: E18 }]),
+  );
+  assert(refund.ok, refund.detail);
+  for (
+    const r of [
+      refund,
+      await verify(receipt("0x1", paid)),
+      await verify(receipt("0x1", [transferLog(DAI, DONOR, SAFE, E18 / 2n)])),
+      await verify(receipt("0x1", [cowTrade(SAFE), ...paid]), null, 100),
+    ]
+  ) assertFalse("ownMoney" in r, r.detail);
+});
+
 Deno.test("verifyDonationTx: a Trade log of another contract does not hide a donation", async () => {
   const r = await verify(receipt("0x1", [
     cowTrade(SAFE, ROUTER),

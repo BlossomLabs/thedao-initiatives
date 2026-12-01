@@ -57,6 +57,8 @@ export interface Verification {
   /** The initiative swapped its own money: not a donation (`ok` is false), and the token
    * and amounts above are what came in. */
   swap?: Swap;
+  /** The initiative sold its own money in it, whether or not what came in is creditable. */
+  ownMoney?: true;
 }
 
 export interface VerifyOptions {
@@ -232,6 +234,7 @@ export async function verifyDonationTx(
     ok: false,
     donor: "",
     detail: "a swap of the initiative's own money, not a donation",
+    ownMoney: true,
     // Nothing accepted came in (a wrap, a payment): there is no swap to show.
     ...(ok && r.blockNumber ? { swap: { ...found.sold, block: r.blockNumber } } : {}),
   };

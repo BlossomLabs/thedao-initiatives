@@ -25,7 +25,7 @@ import {
   SAFE_RECEIVED_TOPIC,
   verifyDonationTx,
 } from "../chain/verify.ts";
-import { COW_SETTLEMENT, TOKENS } from "../config.ts";
+import { COW_SETTLEMENT, MIN_ETH_DONATION, MIN_TOKEN_DONATION, TOKENS } from "../config.ts";
 import { ERC20_TRANSFER, logFilters, NATIVE, voteTransport } from "./vote-chain.ts";
 import { multicallAtHash, ROUND_EVENTS, type RoundLog, toRoundLog } from "./vote-pinned.ts";
 
@@ -283,17 +283,14 @@ async function askCauses(
   for (const tx of new Set(incoming.map((t) => t.tx))) {
     const got = incoming.filter((t) => t.tx === tx);
     if (await source.isSwap(tx, got[0].to)) swaps.push(got);
-    else given.push(...got.filter(currencyOf));
+    else given.push(...withoutDust(got.filter(currencyOf)));
   }
 
   if (given.length && !out.some((x) => x.cause.kind === "account")) {
-    // A donation is what is left of the drop. Beside a swap, whose own part no log tells,
-    // it is what its transfers are worth (no more than the drop, if that covered the goal).
-    let usd = left;
-    if (swaps.length) {
-      const value = await worth(given);
-      usd = to === 0n && left < value ? left : value;
-    }
+    // What is left of the drop, and no more than its transfers are worth. Beside a swap,
+    // whose own part no log tells, what is left is only known where the goal got covered.
+    const value = await worth(given);
+    const usd = left < value && (!swaps.length || to === 0n) ? left : value;
     if (usd > 0n) {
       const senders = [...new Set(given.map((t) => getAddress(t.from)))];
       const txs = [...new Set(given.map((t) => t.tx))];
@@ -353,6 +350,22 @@ async function askCauses(
     });
   }
   return out.length ? out : [{ cause: ask, logIndex: 0 }];
+}
+
+/** One transaction's transfers without what a sender sent less of than the donation feed
+ * credits (a token the site doesn't list has no minimum). */
+function withoutDust(given: Transfer[]): Transfer[] {
+  const sums = new Map<string, bigint>();
+  const key = (t: Transfer) => `${t.from}${t.asset}`.toLowerCase();
+  for (const t of given) sums.set(key(t), (sums.get(key(t)) ?? 0n) + t.value);
+  return given.filter((t) => sums.get(key(t))! >= minimumOf(t));
+}
+function minimumOf(t: Transfer): bigint {
+  const raw = (min: number, decimals: number) =>
+    BigInt(Math.round(min * 1e6)) * 10n ** BigInt(decimals) / 1_000_000n;
+  if (t.kind === "eth") return raw(MIN_ETH_DONATION, 18);
+  const token = Object.entries(TOKENS).find(([, [a]]) => same(a, t.asset));
+  return token ? raw(MIN_TOKEN_DONATION[token[0]] ?? 1, token[1][1]) : 0n;
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -478,7 +491,11 @@ export function createBlockSource(
       });
       const out = new Map<number, Transfer>();
       const add = (t: Transfer) => out.set(t.logIndex, t);
+      // As a real token or Safe logs it: the indexed fields, and one word of data.
+      const formed = (l: { topics: readonly unknown[]; data: Hex }, topics: number) =>
+        l.topics.length === topics && l.data.length === 66;
       for (const l of sent.flat()) {
+        if (!formed(l, 3)) continue;
         const { from, to, value } = l.args;
         add({ kind: "token", asset: getAddress(l.address), from, to, value, ...at(l) });
       }
@@ -497,7 +514,8 @@ export function createBlockSource(
         const account = getAddress(l.address);
         const [topic, sender] = l.topics as Hex[];
         const eth = { asset: zeroAddress, to: account, ...at(l) };
-        if (topic === SAFE_RECEIVED_TOPIC && sender) {
+        if (topic === SAFE_RECEIVED_TOPIC) {
+          if (!formed(l, 2)) continue;
           const from = getAddress(`0x${sender.slice(-40)}`);
           add({ kind: "eth", from, value: decodeHexInt(l.data), ...eth });
         } else if (EXECUTED_TOPICS.has(topic)) {
@@ -532,7 +550,7 @@ export function createBlockSource(
         });
         // Its logs were read: a node that doesn't have it is behind.
         if (v.pending || !v.found) throw new Error(`can't tell a swap yet: ${v.detail}`);
-        return v.swap !== undefined;
+        return v.ownMoney === true;
       }
       const receipt = await rpc("eth_getTransactionReceipt", [tx]) as
         | Parameters<typeof ownSwap>[2]

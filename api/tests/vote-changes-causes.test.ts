@@ -281,6 +281,69 @@ Deno.test("a donor's own CoW order is a donation, and the settlement contract ne
   ]);
 });
 
+Deno.test("a donation is never more than its transfers are worth", async () => {
+  // A price feed that updated in the block itself moved the ask too.
+  const got = await resolve([ask(0, 20_000, 10_000)], {
+    transfers: [moved({ value: 10n * E18 })],
+  });
+  assertEquals(got, [{ kind: "donation", project: 0, usd: usd(10), donor: DONOR, tx: tx(1) }]);
+});
+
+Deno.test("dust names no donor and hides none", async () => {
+  const other = addr(0xd1);
+  for (
+    const dust of [
+      { value: E18 - 1n },
+      { asset: USDC, value: 999_999n },
+      { kind: "eth" as const, asset: ZERO, value: 5n * 10n ** 14n - 1n },
+    ]
+  ) {
+    const t = moved({ from: other, tx: tx(2), ...dust });
+    assertEquals(await resolve([ask(0, 20_000, 15_000)], { transfers: [t, moved({})] }), [
+      { kind: "donation", project: 0, usd: usd(5_000), donor: DONOR, tx: tx(1) },
+    ]);
+    // Alone it is no donation.
+    assertEquals(await resolve([ask(0, 20_000, 19_999)], { transfers: [t] }), [
+      ask(0, 20_000, 19_999),
+    ]);
+  }
+  // At the minimum it counts: the transfer itself, or a sender's parts in one transaction.
+  for (
+    const given of [
+      [moved({ value: E18 })],
+      [moved({ value: E18 / 2n }), moved({ value: E18 / 2n })],
+    ]
+  ) {
+    assertEquals(await resolve([ask(0, 20_000, 19_999)], { transfers: given }), [
+      { kind: "donation", project: 0, usd: usd(1), donor: DONOR, tx: tx(1) },
+    ]);
+  }
+  const ether = moved({ kind: "eth", asset: ZERO, value: 5n * 10n ** 14n });
+  assertEquals(
+    (await resolve([ask(0, 20_000, 19_000)], { transfers: [ether] })).map((x) => x.kind),
+    ["donation"],
+  );
+  // Two senders' dust in one transaction doesn't add up to a donor.
+  const two = [moved({ value: E18 / 2n }), moved({ from: other, value: E18 / 2n })];
+  assertEquals(await resolve([ask(0, 20_000, 19_999)], { transfers: two }), [
+    ask(0, 20_000, 19_999),
+  ]);
+});
+
+Deno.test("a round's own token has no minimum", async () => {
+  const token = addr(0x7e57);
+  const m = {
+    ...M,
+    currencies: M.currencies!.map((c) => c.symbol === "USDC" ? { ...c, asset: token } : c),
+  };
+  assertEquals(
+    (await resolve([ask(0, 20_000, 19_999)], {
+      transfers: [moved({ asset: token, value: 10n })],
+    }, m)).map((x) => x.kind),
+    ["donation"],
+  );
+});
+
 Deno.test("a mint to the account names no donor", async () => {
   assertEquals(await resolve([ask(0, 20_000, 15_000)], { transfers: [moved({ from: ZERO })] }), [
     { kind: "donation", project: 0, usd: usd(5_000), donor: null, tx: tx(1) },
@@ -874,6 +937,31 @@ Deno.test("the source finds every move of money by its logs", async () => {
   assertEquals(filters.some((f) => f.topics?.[0] === DEPOSIT), true);
 });
 
+Deno.test("malformed logs are skipped", async () => {
+  const received = {
+    address: FOO,
+    topics: [eventTopic("SafeReceived(address,uint256)") as Hex, topicOf(DONOR)],
+    data: word(9n),
+  };
+  const sent = erc20(DAI, DONOR, FOO, 5n);
+  const { source: s } = node({
+    logs: [
+      { ...received, topics: received.topics.slice(0, 1) },
+      { ...received, topics: [...received.topics, topicOf(BAR)] },
+      { ...received, data: "0x" },
+      { ...received, data: `${word(9n)}00` },
+      { ...received, data: `${word(9n)}${word(9n).slice(2)}` },
+      { ...sent, topics: [...sent.topics, word(1n)] },
+      { ...sent, data: "0x" },
+      { ...sent, data: `${word(5n)}${word(5n).slice(2)}` },
+      { ...sent, data: "0x05" },
+      received,
+      sent,
+    ],
+  });
+  assertEquals((await s.transfers(HASH)).map((t) => [t.logIndex, t.value]), [[9, 9n], [10, 5n]]);
+});
+
 Deno.test("a log filter names ten addresses at most", async () => {
   const many = Array.from({ length: 23 }, (_, i) => ({ account: addr(0x1000 + i), goalUsd: 1n }));
   const m = { ...M, slugs: many.map((_, i) => `p${i}`) };
@@ -965,10 +1053,9 @@ Deno.test("isSwap is the donation feed's answer", async () => {
   for (const m of [M, SEPOLIA]) assertEquals(await swapOf(m, txRpc(part)), true);
   const donors = [trade(DONOR), erc20(DAI, COW_SETTLEMENT as Hex, FOO, 3_000n * E18)];
   for (const m of [M, SEPOLIA]) assertEquals(await swapOf(m, txRpc(donors)), false);
-  // A swap below the donation minimum: the feed shows no swap, and neither does the log.
+  // What came in is below the feed's minimum: still its own money, so never a donation.
   const dust = [trade(FOO), erc20(DAI, COW_SETTLEMENT as Hex, FOO, 1n)];
-  assertEquals(await swapOf(M, txRpc(dust)), false);
-  assertEquals(await swapOf(SEPOLIA, txRpc(dust)), true);
+  for (const m of [M, SEPOLIA]) assertEquals(await swapOf(m, txRpc(dust)), true);
 });
 
 Deno.test("isSwap throws while the node can't answer", async () => {

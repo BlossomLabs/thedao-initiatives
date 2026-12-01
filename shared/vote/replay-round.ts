@@ -264,8 +264,11 @@ export async function replayRound(
   if (exactFrom !== undefined) checkTimes(receipts, from?.fold.time ?? 0);
   // The transcript says nothing of burns and mints: a voter's badge that no longer exists
   // must have a burn after its last ballot and return, and one that exists no burn as its
-  // last move, or one was missed. (The moves are in chain order: a return is followed by
-  // any burn after it.)
+  // last move, or one was missed. `gone` (the last receipt is a burn) and `burnedFrom` (the
+  // last move is one) say all of it: a ballot and a return are judged alike. Without a burn
+  // after it, either is missed if the badge is gone; with the badge there, only a return
+  // whose last move is a burn could differ, and the moves being in chain order, that burn
+  // is itself the last receipt.
   const gone = new Set(from?.fold.gone);
   for (const r of receipts) {
     if (r.ballot === null && !r.back) gone.add(r.tokenId);
@@ -407,7 +410,10 @@ async function statesFrom(
   return [last, { block, ...x, event: false }, ...tail];
 }
 
-/** The last change to TheDAO's ballot at `time`, going on from a checkpoint. */
+/** The last change to TheDAO's ballot at `time`, going on from a checkpoint. Its `moved` and
+ * `amounts` are those at the change's own moment. `lastChange`, which looks back, compares
+ * with the ballot just before the next input, or the head's after the newest: an ask that
+ * drifted since may add an award to its list and not to this one. */
 function changeSince(from: Checkpoint, input: ReplayInput, time: number): LastChange | null {
   const after = from.block.timestamp + 1;
   const { changes } = changesSince(from.fold, input, after, from.picture, time);

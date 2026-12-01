@@ -24,9 +24,11 @@ export type Change = {
 
 /** The changes at the moments in (after, now], oldest first, and the last moment looked
  * at (`after` when there was none). `picture` is the ballot after the change before them.
- * `fold` may be past `after` only where no moment wanted lies before its time; resumed,
- * `input.states` starts with the state in force there (`event: false`). `until` is asked
- * after each moment and stops the pass when true: go on from `reached`. */
+ * A fold past a moment wanted is an error where the input shows it. With a tail of the
+ * input (only what is stamped from `fold.time` on, after the state in force there,
+ * `event: false`) it can't be seen: no moment wanted may then lie at or before
+ * `fold.time`, or what was folded in is lost as a change without an error. `until` is
+ * asked after each moment and stops the pass when true: go on from `reached`. */
 export function changesSince(
   fold: Fold,
   input: ReplayInput,

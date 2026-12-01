@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changesSince } from "./changes";
+import { type Change, changesSince } from "./changes";
 import type { Picture } from "./checkpoint";
 import fixtures from "./fixtures/scheduled-replay.json";
 import { ballotOf, lastChange } from "./last-change";
@@ -422,7 +422,7 @@ function deepFreeze<T>(x: T): T {
   const refuse = () => {
     throw new Error("changed in place");
   };
-  if (ArrayBuffer.isView(x)) return x;
+  if (ArrayBuffer.isView(x) || Object.isFrozen(x)) return x;
   if (x instanceof Map || x instanceof Set) {
     for (const [k, v] of x.entries()) {
       deepFreeze(k);
@@ -432,6 +432,41 @@ function deepFreeze<T>(x: T): T {
   } else if (typeof x === "object" && x !== null) Object.values(x).forEach(deepFreeze);
   return Object.freeze(x);
 }
+
+/** A fixture walked whole, and cut at each moment: the changes up to it and those after
+ * it, everything given frozen. Walked once, by the first test that needs it. */
+type Walk = {
+  name: string;
+  input: ReplayInput;
+  whole: ReturnType<typeof run>;
+  cuts: { time: number; fold: Fold; head: Change[]; picture: Picture; rest: Change[] }[];
+};
+let walked: Walk[] | undefined;
+const walks = () =>
+  walked ??= histories.map((h): Walk => {
+    const input = deepFreeze(structuredClone(h.input));
+    const end = endOf(input);
+    const first = deepFreeze(firstPicture(input));
+    const whole = changesSince(deepFreeze(genesis()), input, START, first, end);
+    const cuts: Walk["cuts"] = [];
+    let last = { time: START, fold: deepFreeze(genesis()), head: [] as Change[], picture: first };
+    for (const time of momentsOf(input)) {
+      // What came before this cut: the last one's, and the stretch from there, read alone.
+      const stretch = upTo(last.time === START ? input : tail(input, last.time), time);
+      const head = [
+        ...last.head,
+        ...changesSince(last.fold, stretch, last.time, last.picture, time).changes,
+      ];
+      const fold = deepFreeze(cut(input, time));
+      const picture = deepFreeze(head.at(-1)?.picture ?? first);
+      const rest = changesSince(fold, tail(input, time), time, picture, end).changes;
+      last = { time, fold, head, picture };
+      cuts.push({ ...last, rest });
+    }
+    return { name: h.name, input, whole, cuts };
+  });
+/** The walks take a second or two on their own, and whichever test is first does them. */
+const SLOW = 30_000;
 
 describe("on the fixtures", () => {
   it("there is something to see", () => {
@@ -466,30 +501,27 @@ describe("on the fixtures", () => {
 
   it("split at any moment and resumed: the same changes", () => {
     let split = 0;
-    for (const { name, input } of histories) {
-      const end = endOf(input);
-      const whole = run(input, START, end).changes;
-      for (const time of momentsOf(input)) {
-        const head = changesSince(
-          genesis(),
-          upTo(input, time),
-          START,
-          firstPicture(input),
-          time,
-        ).changes;
-        const rest = changesSince(
-          cut(input, time),
-          tail(input, time),
-          time,
-          head.at(-1)?.picture ?? firstPicture(input),
-          end,
-        ).changes;
-        expect([...head, ...rest], `${name}, cut at ${time}`).toEqual(whole);
+    for (const { name, input, whole, cuts } of walks()) {
+      for (const { time, head, rest } of cuts) {
+        expect([...head, ...rest], `${name}, cut at ${time}`).toEqual(whole.changes);
         if (head.length && rest.length) split++;
       }
+      // The same stretches, with what comes after each to read as well.
+      const pieces = changesSince(
+        genesis(),
+        input,
+        START,
+        firstPicture(input),
+        cuts[0].time,
+      ).changes;
+      for (const [i, { time, fold, picture }] of cuts.slice(0, -1).entries()) {
+        const to = cuts[i + 1].time;
+        pieces.push(...changesSince(fold, tail(input, time), time, picture, to).changes);
+      }
+      expect(pieces, name).toEqual(whole.changes);
     }
     expect(split).toBeGreaterThan(200);
-  });
+  }, SLOW);
 
   it("stopped by until and resumed: the same changes", () => {
     for (const { name, input } of histories) {
@@ -525,12 +557,11 @@ describe("on the fixtures", () => {
     // lastChange leaves out a settlement that moves nothing and has no moment, block or
     // picture.
     let compared = 0;
-    for (const { name, input } of histories) {
+    for (const { name, input, cuts } of walks()) {
       // No price drifted on its own: every later state is an event's.
       expect(input.states.slice(1).every((x) => x.event), name).toBe(true);
-      for (const now of momentsOf(input)) {
-        const last = run(input, START, now).changes
-          .filter((c) => c.moved.length || c.amounts.length).at(-1);
+      for (const { time: now, head } of cuts) {
+        const last = head.filter((c) => c.moved.length || c.amounts.length).at(-1);
         const want = lastChange(input, now, replay(input, now), Infinity);
         const got = last &&
           { at: last.at, causes: last.causes, moved: last.moved, amounts: last.amounts };
@@ -539,27 +570,18 @@ describe("on the fixtures", () => {
       }
     }
     expect(compared).toBeGreaterThan(500);
-  });
+  }, SLOW);
 
   it("leaves what it was given unchanged", () => {
-    for (const { input } of histories) {
-      const end = endOf(input);
-      const whole = run(input, START, end);
-      const frozen = changesSince(
-        deepFreeze(genesis()),
-        deepFreeze(structuredClone(input)),
-        START,
-        deepFreeze(firstPicture(input)),
-        end,
-      );
-      expect(frozen).toEqual(whole);
-      for (const time of momentsOf(input)) {
-        const picture = deepFreeze(pictureAt(input, time));
-        const x = changesSince(deepFreeze(cut(input, time)), tail(input, time), time, picture, end);
-        // Nor do the entries reach it, or each other.
-        for (const c of x.changes) c.picture.clear();
+    // Everything the walks are given is frozen: a write throws.
+    for (const { input, whole, cuts } of walks()) {
+      expect(run(structuredClone(input), START, endOf(input))).toEqual(whole);
+      for (const { time, picture, rest } of cuts) {
         expect(picture).toEqual(pictureAt(input, time));
+        // Nor do the entries reach it, or each other.
+        const pictures = [picture, ...rest.map((c) => c.picture)];
+        expect(new Set(pictures).size).toBe(pictures.length);
       }
     }
-  });
+  }, SLOW);
 });

@@ -252,6 +252,21 @@ describe("the checkpoint's form", () => {
     expect(project).toBeGreaterThanOrEqual(0);
     expect(sameCheckpoint(a, b)).toBe(false);
   });
+
+  it("keeps the badges gone, refuses a fold without them, and sees one more", () => {
+    const c = full();
+    const gone = { ...c, fold: { ...c.fold, gone: new Set(["b", "a"]) } };
+    const text = encodeCheckpoint(gone);
+    expect([...decodeCheckpoint(text).fold.gone]).toEqual(["b", "a"]);
+    expect(sameCheckpoint(gone, decodeCheckpoint(text))).toBe(true);
+    expect(sameCheckpoint(gone, c)).toBe(false);
+    const none: unknown = undefined;
+    for (const x of [none, null, ["a"], { $map: [] }, { $set: [1] }, { $set: "a" }]) {
+      const j = JSON.parse(text);
+      j.fold.gone = x;
+      expect(() => decodeCheckpoint(JSON.stringify(j)), JSON.stringify(x)).toThrow("checkpoint:");
+    }
+  });
 });
 
 function encodeCheckpointState(t: ReturnType<typeof transcriptOf>) {
@@ -328,4 +343,45 @@ describe("the engine's results", () => {
     expect(hash, "The replay's results changed: bump ENGINE_VERSION, then update this hash.")
       .toBe("0x4199d48cd7cb2af35319ff876771c0d22caa31de3698d6f21649e3215b332485");
   });
+
+  it("the engine's results for a round with burns hash to a pinned value", () => {
+    const { results, rounds } = burnResults();
+    const status = (k: number) => rounds[k].tiers.map((t) => t.status);
+    expect(status(0)).toEqual(["settled", "settled", "settled"]);
+    // Each burn changed something; the one after B-Tier settled didn't.
+    expect(new Set(results.slice(0, 5).map((x) => JSON.stringify(x))).size).toBe(5);
+    expect(results[5]).toEqual(results[4]);
+    const hash = keccak256(stringToHex(JSON.stringify(results)));
+    expect(hash, "The replay's results changed: bump ENGINE_VERSION, then update this hash.")
+      .toBe("0x27f9f3390258f4addbcc8421a1bf4316466cc7bc806ea887979918b893e42ed6");
+  });
 });
+
+/** longRound with badges burned one after another: before S-Tier settles (and minted again),
+ * between S-Tier and A-Tier, between A-Tier and B-Tier, and after B-Tier settled. Each
+ * result at the end has one burn more; then the last one's, read as it goes. */
+function burnResults() {
+  const long = longRound();
+  const cut = [...long.receipts, r("d", 5, [1, 2, 3, 3]), r("e", 6, [1, 2, 3, 3])];
+  const burns: Receipt[][] = [
+    [],
+    [r("d", T + 600, null)],
+    [r("e", T + 700, null), r("e", T + 800, [1, 2, 3, 255])],
+    [r("e", T + 5800, null), r("e", T + 5900, [1, 2, 3, 255])],
+    [r("a", T + 12700, null)],
+    [r("b", END - 100, null)],
+  ];
+  const inputs = burns.map((_, k) => ({
+    ...long,
+    states: long.states.map((x) => ({ ...x, poolUsd: x.poolUsd / 2n })),
+    receipts: [...cut, ...burns.slice(0, k + 1).flat()]
+      .sort((a, b) => a.timestamp - b.timestamp),
+  }));
+  const rounds = inputs.map((x) => replay(x, END));
+  const last = inputs.at(-1)!;
+  const along = [T + 650, T + 4000, T + 5850, T + 8000, T + 12650, T + 14000, END - 150];
+  return {
+    rounds,
+    results: [...rounds, ...along.map((now) => replay(last, now))].map(canon),
+  };
+}

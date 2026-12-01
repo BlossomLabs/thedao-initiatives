@@ -118,8 +118,9 @@ export type Round = RoundState & {
   /** The rest a checkpoint of this replay needs (`checkpointAt`). */
   basis: {
     from?: Checkpoint;
-    /** The records read, in the order of `input.receipts`. */
-    events: TranscriptEvent[];
+    /** The records read, in chain order, each with its receipt's block. (The receipts
+     * hold the burns too.) */
+    events: { block: number; event: TranscriptEvent }[];
     addedAt: RulesHistory["addedAt"];
     eventsFrom?: number;
     /** Every ballot carries its own block's time (`RoundSource.ballots`). */
@@ -133,14 +134,22 @@ export const errorText = (e: unknown): string =>
   String(e instanceof Error ? e.message : e).replace(/\b(?:https?|wss?):\/\/\S+/g, "<rpc>");
 
 /** `receipts` and the burns of badges that had voted, each in its place in the chain: a
- * burn takes back the ballots before it. Other badges' burns change nothing. */
-function withBurns(receipts: Receipt[], burns: BadgeBurn[]): Receipt[] {
+ * burn takes back the ballots before it. Other badges' burns change nothing. With a
+ * checkpoint, `before` is the badges that voted up to it, and the result is the full
+ * replay's after it. That holds for a round with revocations (the badges are its own) or
+ * burns (they are another contract's); the contract makes no round with both, where what
+ * is done to a revocation here depends on whether any burn was read. */
+function withBurns(
+  receipts: Receipt[],
+  burns: BadgeBurn[],
+  before: Iterable<string> = [],
+): Receipt[] {
   if (!burns.length) return receipts;
   const out = [
     ...receipts,
     ...burns.map((b): Receipt => ({ ...b, nonce: 0, ballot: null })),
   ].sort((a, b) => a.block - b.block || (a.logIndex ?? 0) - (b.logIndex ?? 0));
-  const voted = new Set<string>();
+  const voted = new Set(before);
   return out.filter((r) => {
     if (r.ballot !== null) voted.add(r.tokenId);
     return voted.has(r.tokenId);
@@ -230,14 +239,17 @@ export async function replayRound(
       timestamp: b.timestamp,
     })),
     burns,
+    from?.fold.firstBallots.keys(),
   );
   if (exactFrom !== undefined) checkTimes(receipts, from?.fold.time ?? 0);
   // The transcript says nothing of burns: a voter's badge that no longer exists must have
   // one after its last ballot, or a burn was missed.
-  const last = new Map(receipts.map((r) => [r.tokenId, r]));
-  const missed = tokenIds.filter((id, i) =>
-    onChain.exists?.[i] === false && last.get(id)?.ballot !== null
-  );
+  const gone = new Set(from?.fold.gone);
+  for (const r of receipts) {
+    if (r.ballot === null) gone.add(r.tokenId);
+    else gone.delete(r.tokenId);
+  }
+  const missed = tokenIds.filter((id, i) => onChain.exists?.[i] === false && !gone.has(id));
   if (missed.length) {
     throw new ReplayError(
       "burns_mismatch",
@@ -319,7 +331,7 @@ export async function replayRound(
     input,
     basis: {
       from,
-      events: read,
+      events: read.map((event, i) => ({ block: events[i].block ?? i + 1, event })),
       addedAt,
       eventsFrom: opts.eventsFrom,
       // Not asked for: exact where the ballots' head is past S-Tier's first tally.
@@ -421,7 +433,7 @@ export function checkpointAt(round: Round, block: Checkpoint["block"]): Checkpoi
   const fold = advance(from?.fold ?? genesis(), upTo, time);
   const st = view(fold, upTo, time);
   const proof = transcriptOf(
-    events.slice(0, receipts.length),
+    events.filter((e) => e.block <= block.block).map((e) => e.event),
     round.transcript.legacy,
     from?.transcript,
   );

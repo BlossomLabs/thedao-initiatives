@@ -280,7 +280,7 @@ Deno.test("vote_log keys are not dataset keys", () => {
 Deno.test("a split inside a multi-byte character still reads whole", async () => {
   const m = manifest();
   let c: Checkpoint | null = null;
-  for (let pad = 0; pad < 8 && !c; pad++) {
+  for (let pad = 0; pad < 100 && !c; pad++) {
     const x = checkpoint(3, 3000);
     x.settlementValuations = {
       ["a".repeat(pad)]: { available: true, issues: [] },

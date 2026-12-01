@@ -1,10 +1,11 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { type Hex, keccak256, stringToHex, zeroHash } from "viem";
 import { changesSince } from "./changes";
 import { type Checkpoint, decodeCheckpoint, encodeCheckpoint, sameCheckpoint } from "./checkpoint";
 import type { VoteManifest } from "./manifest";
 import { genesis, windowEnds } from "./quiet-ending";
 import {
+  type BadgeBurn,
   type BallotEvent,
   checkpointAt,
   replayRound,
@@ -698,5 +699,294 @@ describe("without from nothing changes", () => {
       );
     }
     expect(keccak256(stringToHex(JSON.stringify(out)))).toBe(pinned);
+  });
+});
+
+/** The badge contract's burns. A round with them has no revocations. */
+const burn = (block: number, tokenId: string, logIndex = 0): BadgeBurn => ({
+  tokenId,
+  timestamp: ts(block),
+  block,
+  logIndex,
+});
+const VOTES: BallotEvent[] = [
+  ...BALLOTS.filter((e) => !("revoked" in e)),
+  // A badge burned and minted again before S-Tier's first tally, in its windows, and after
+  // S-Tier settled (too late to vote).
+  vote(35, "6", "0x01ff02"),
+  vote(47, "6", "0x0201ff"),
+  vote(80, "6", "0x01ff02ff"),
+  vote(108, "4", "0x01ffffff"),
+  vote(127, "6", "0x01ffffff"),
+].sort((a, b) => a.block! - b.block!);
+const BURNS: BadgeBurn[] = [
+  burn(32, "6"), // Before its first ballot.
+  burn(41, "6"),
+  burn(60, "7"), // Never voted.
+  burn(65, "6"),
+  burn(75, "6"), // Twice without a ballot in between.
+  burn(102, "4"),
+  burn(103, "2", 0), // Before its ballot in the block: minted again.
+  burn(112, "5", 2), // After it.
+  burn(124, "6"),
+  burn(132, "7"),
+  burn(139, "2"),
+  burn(156, "3"),
+  burn(168, "9"),
+  // After B-Tier settled; "4" had voted again since its first.
+  burn(180, "4"),
+  burn(186, "1"),
+];
+type Burned = Run & { hidden?: number[]; exists?: boolean };
+/** chainAt, with the burns; `hidden` ones happen but aren't in the logs. */
+function burnedAt(head: number, { hidden = [], exists = true, ...o }: Burned = {}) {
+  const { src, log } = chainAt(head, { ballots: VOTES, ...o });
+  const burns = BURNS.filter((b) => b.block <= head);
+  const gone = (id: string) => {
+    const last = burns.filter((b) => b.tokenId === id).at(-1);
+    const voted = VOTES.filter((e) => e.tokenId === id && e.block! <= head).at(-1);
+    return last !== undefined && (!voted || last.block > voted.block! ||
+      last.block === voted.block && last.logIndex > (voted as { logIndex: number }).logIndex);
+  };
+  const burned: RoundSource = {
+    ...src,
+    ballots: async (after, exactFrom) => {
+      const got = await src.ballots(after, exactFrom);
+      const inexact = o.headTimed && ts(head) < (exactFrom ?? manifest.schedule.firstTallyAt[0]);
+      return {
+        ...got,
+        burns: burns.filter((b) => b.block > (after ?? 0) && !hidden.includes(b.block))
+          .map((b) => inexact ? { ...b, timestamp: ts(head) } : b),
+      };
+    },
+    committed: async (block, ids) => ({
+      ...await src.committed(block, ids),
+      ...(exists ? { exists: ids.map((id) => !gone(String(id))) } : {}),
+    }),
+  };
+  return { src: burned, log };
+}
+const runBurned = (head: number, o: Burned = {}) =>
+  replayRound(manifest, burnedAt(head, o).src, {
+    now: ts(head) + 1,
+    from: o.from,
+    eventsFrom: o.eventsFrom,
+  });
+
+describe.each([
+  { name: "burns, asks drifting", run: { drift: true, eventsFrom: manifest.opensAt } },
+  { name: "burns, asks changing in event blocks only", run: { eventsFrom: manifest.opensAt } },
+  { name: "burns, without the events since the opening", run: { drift: true } },
+  {
+    name: "burns, timed as in production",
+    run: { headTimed: true, eventsFrom: manifest.opensAt },
+  },
+] as { name: string; run: Burned }[])("$name", { timeout: 60_000 }, ({ run: kind }) => {
+  const first = kind.eventsFrom === undefined ? 100 : 30;
+  const full: Round[] = [];
+  const at: Checkpoint[] = [];
+  beforeAll(async () => {
+    for (let h = first; h <= END; h++) full[h] = await runBurned(h, kind);
+    for (let f = first; f <= END; f++) at[f] = checkpointAt(full[END], blockOf(f));
+  });
+
+  it("the round has what it is about", () => {
+    const st = full[END];
+    expect(st.closed).toBe(true);
+    expect(st.input.receipts.filter((r) => r.ballot === null).map((r) => [r.block, r.tokenId]))
+      .toEqual(
+        BURNS.filter((b) => b.tokenId !== "7" && b.block !== 32).map((b) => [b.block, b.tokenId]),
+      );
+    const rejected = st.rejected.filter((x) => x.reason === "registration_closed");
+    expect(rejected.map((x) => x.tokenId)).toEqual(expect.arrayContaining(["6", "8"]));
+    // Each burn that can changes the round where it lands.
+    const plain = { ...kind, ballots: VOTES };
+    return Promise.all([41, 65, 102, 112, 139, 156].map(async (b) => {
+      const { src } = chainAt(b, plain);
+      const st = await replayRound(manifest, src, { now: ts(b) + 1, eventsFrom: kind.eventsFrom });
+      if (full[b]) {
+        expect([...full[b].accepted.keys()], `${b}`).not.toEqual([...st.accepted.keys()]);
+      }
+    }));
+  });
+
+  it("from a checkpoint at every block: the full replay's round, and its receipts", async () => {
+    for (let f = first; f <= END; f++) {
+      const heads = [f, f + 1, f + 2, f + 7, f + 20, f + 35, END].filter((h) => h <= END);
+      for (const h of new Set(heads)) {
+        const st = await runBurned(h, { ...kind, from: stored(at[f]) });
+        expect(body(st, { lastChange: false }), `from ${f} at ${h}`)
+          .toBe(body(full[h], { lastChange: false }));
+        const tail = full[h].input.receipts.filter((r) => r.block > f);
+        expect(st.input.receipts, `from ${f} at ${h}`).toEqual(tail);
+      }
+    }
+  });
+
+  it("the same block from any replay gives an equal checkpoint", async () => {
+    for (let f = first; f <= END; f++) {
+      for (const h of [f, f + 1, f + 4, f + 15]) {
+        if (full[h]) same(checkpointAt(full[h], blockOf(f)), at[f], `${f} from the head ${h}`);
+      }
+    }
+    for (let f0 = first; f0 <= END; f0++) {
+      const st = await runBurned(END, { ...kind, from: stored(at[f0]) });
+      for (const f of new Set([f0, f0 + 1, f0 + 2, f0 + 5, f0 + 11, f0 + 24, f0 + 40, END])) {
+        if (f <= END) same(checkpointAt(st, blockOf(f)), at[f], `${f} from ${f0}`);
+      }
+    }
+  });
+
+  it("a checkpoint's transcript and gone badges are those of its block", () => {
+    for (let f = first; f <= END; f++) {
+      const votes = VOTES.filter((e) => e.block! <= f);
+      expect(at[f].transcript.count).toBe(votes.length);
+      const gone = new Set(
+        votes.map((e) => e.tokenId).filter((id) => {
+          const last = full[END].input.receipts.filter((r) => r.tokenId === id && r.block <= f).at(
+            -1,
+          );
+          return last!.ballot === null;
+        }),
+      );
+      expect(at[f].fold.gone, `${f}`).toEqual(gone);
+    }
+  });
+
+  it("a burn missed is no result, resumed wherever a full replay gives none", async () => {
+    const outcome = (p: Promise<Round>) => p.then(() => "result", (e) => e.code ?? e.message);
+    const seen = new Set<string>();
+    for (const b of BURNS) {
+      const hidden = [b.block];
+      // The replay that makes the checkpoint isn't asked which badges exist.
+      const whole = await runBurned(END, { ...kind, hidden, exists: false });
+      const expected = await outcome(runBurned(END, { ...kind, hidden }));
+      seen.add(expected);
+      for (let f = first; f <= END; f += 1 + f % 4) {
+        const from = stored(checkpointAt(whole, blockOf(f)));
+        expect(await outcome(runBurned(END, { ...kind, hidden, from })), `${b.block} from ${f}`)
+          .toBe(expected);
+      }
+    }
+    expect([...seen].sort()).toEqual(["burns_mismatch", "result"]);
+  });
+
+  it("the states asked for are those of the tail's burns and ballots", async () => {
+    for (const f of [100, 111, 112, 138, 139, 155, 156, 168, 180]) {
+      let asked: number[] = [];
+      const { src } = burnedAt(END, kind);
+      await replayRound(manifest, src, {
+        now: ts(END) + 1,
+        from: at[f],
+        eventsFrom: kind.eventsFrom,
+        states: (blocks) => {
+          asked = blocks;
+          return Promise.resolve(full[END].input.states.filter((x) => x.block > f));
+        },
+      });
+      expect(asked).toEqual(
+        full[END].input.receipts.filter((r) => r.block > f).map((r) => r.block),
+      );
+    }
+  });
+});
+
+describe("burns that don't carry their blocks' times", () => {
+  const eventsFrom = manifest.opensAt;
+  it("are an error, with a checkpoint or the events since the opening", async () => {
+    const c = checkpointAt(await runBurned(END, { eventsFrom }), blockOf(110));
+    const timed = (change: (b: BadgeBurn) => number, from?: Checkpoint) => {
+      const { src } = burnedAt(END);
+      return replayRound(manifest, {
+        ...src,
+        ballots: async (after, exactFrom) => {
+          const got = await src.ballots(after, exactFrom);
+          return { ...got, burns: got.burns!.map((b) => ({ ...b, timestamp: change(b) })) };
+        },
+      }, { now: ts(END) + 1, eventsFrom, from });
+    };
+    for (const from of [undefined, c]) {
+      await expect(timed(() => ts(END), from)).rejects.toThrow("times");
+      await expect(timed((b) => b.block === 139 ? ts(105) : b.timestamp, from)).rejects
+        .toThrow("times");
+    }
+    // Rising, but not the blocks' own: the fold and the transcript would be cut apart.
+    const st = await timed((b) => b.block === 139 ? b.timestamp + 13 : b.timestamp);
+    expect(() => checkpointAt(st, blockOf(139))).toThrow("cut");
+    expect(() => checkpointAt(st, blockOf(141))).not.toThrow();
+  });
+});
+
+// Main's own tests of the round (replay-round.test.ts), cut: `replayRound` there is the real
+// one, with every cut of what it replays checked against its result.
+describe("in the rounds of replay-round.test.ts", async () => {
+  const checked = { cuts: 0, burns: 0, refused: 0 };
+  const cutAll = async (
+    m: VoteManifest,
+    src: RoundSource,
+    opts: Parameters<typeof replayRound>[2],
+  ) => {
+    const past = (after = -1): RoundSource => ({
+      ...src,
+      ballots: async (a = after) => {
+        const got = await src.ballots();
+        return {
+          ...got,
+          events: got.events.filter((e) => e.block! > a),
+          ...(got.burns ? { burns: got.burns.filter((b) => b.block > a) } : {}),
+        };
+      },
+    });
+    const { states: _, cache: __, lastChangeMemo: ___, log: ____, ...plain } = opts;
+    const go = (o: { from?: Checkpoint; noExists?: boolean }) => {
+      const s = past();
+      return replayRound(m, {
+        ...s,
+        committed: async (b, ids) => {
+          const { exists, ...rest } = await s.committed(b, ids);
+          return exists && !o.noExists ? { ...rest, exists } : rest;
+        },
+      }, { ...plain, eventsFrom: 0, from: o.from });
+    };
+    const code = (p: Promise<Round>) =>
+      p.then((st) => body(st, { lastChange: false }), (e) => `refused: ${e.code}`);
+    const outcome = await code(go({}));
+    const whole = await go({ noExists: true }).catch(() => null);
+    if (!whole) return; // Refused for another reason than a burn: no checkpoint to cut at.
+    const { receipts, states } = whole.input;
+    const happened = [...receipts, ...states].map((x) => x.block);
+    const blocks = [...new Set(happened.flatMap((b) => [b - 1, b, b + 1]))];
+    for (const b of blocks.sort((x, y) => x - y)) {
+      if (b > whole.head.block || !states.some((x) => x.block <= b)) continue;
+      const at = { block: b, timestamp: b, hash: hash(b) };
+      let from: Checkpoint;
+      try {
+        from = checkpointAt(whole, at);
+      } catch (e) {
+        expect(String(e)).toContain("no pool");
+        continue;
+      }
+      expect(await code(go({ from: stored(from) })), `cut at ${b}`).toBe(outcome);
+      checked.cuts++;
+      if (outcome.startsWith("refused")) checked.refused++;
+      if (receipts.some((r) => r.ballot === null)) checked.burns++;
+    }
+  };
+  vi.doMock("./replay-round", async (original) => {
+    const real = await original<typeof import("./replay-round")>();
+    return {
+      ...real,
+      replayRound: async (...args: Parameters<typeof replayRound>) => {
+        await cutAll(...args);
+        return await real.replayRound(...args);
+      },
+    };
+  });
+  await import("./replay-round.test");
+  vi.doUnmock("./replay-round");
+  it("were cut", () => {
+    expect(checked.cuts).toBeGreaterThan(100);
+    expect(checked.burns).toBeGreaterThan(20);
+    expect(checked.refused).toBeGreaterThan(5);
   });
 });

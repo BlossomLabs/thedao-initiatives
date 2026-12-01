@@ -183,6 +183,7 @@ const fold = shape<Fold>({
   acceptedNonces: map(str, num),
   acceptedLengths: map(str, num),
   firstBallots: map(str, num),
+  gone: set(str),
   roll: set(str),
   rejected: list(shape<Rejection>({
     tokenId: str,

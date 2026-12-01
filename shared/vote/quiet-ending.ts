@@ -174,6 +174,9 @@ export type Fold = {
   /** When each badge's first ballot was recorded, counted or not (a ballot taken back
    * keeps it): what tells a first ballot from a revision. Nothing is tallied from it. */
   firstBallots: Map<string, number>;
+  /** The badges whose last receipt is a burn (or a revocation). Nothing is tallied from it:
+   * it tells a badge that is gone from one whose burn was missed. */
+  gone: Set<string>;
   /** The badges the pool is split among: fixed when registration closed, and one burned
    * since stays. */
   roll: Set<string>;
@@ -193,6 +196,7 @@ export function genesis(): Fold {
     acceptedNonces: new Map(),
     acceptedLengths: new Map(),
     firstBallots: new Map(),
+    gone: new Set(),
     roll: new Set(),
     rejected: [],
     settled: [],
@@ -285,6 +289,7 @@ export function advance(fold: Fold, input: ReplayInput, time: number): Fold {
     acceptedNonces: new Map(fold.acceptedNonces),
     acceptedLengths: new Map(fold.acceptedLengths),
     firstBallots: new Map(fold.firstBallots),
+    gone: new Set(fold.gone),
     roll: new Set(fold.roll),
     rejected: [...fold.rejected],
     settled: [...fold.settled],
@@ -322,6 +327,7 @@ export function advance(fold: Fold, input: ReplayInput, time: number): Fold {
 
   const apply = (r: Receipt) => {
     if (r.ballot === null) {
+      f.gone.add(r.tokenId);
       // Each settled tier keeps its charges; once the last one settled, nothing is left to
       // take the ballot out of.
       if (f.settled.length === TIERS.length) return;
@@ -333,6 +339,7 @@ export function advance(fold: Fold, input: ReplayInput, time: number): Fold {
       if (r.timestamp < rollClosesAt()) f.roll.delete(r.tokenId);
       return;
     }
+    f.gone.delete(r.tokenId);
     if (!f.firstBallots.has(r.tokenId)) f.firstBallots.set(r.tokenId, r.timestamp);
     if (!f.accepted.has(r.tokenId) && r.timestamp >= rollClosesAt()) {
       f.rejected.push({ tokenId: r.tokenId, nonce: r.nonce, reason: "registration_closed" });

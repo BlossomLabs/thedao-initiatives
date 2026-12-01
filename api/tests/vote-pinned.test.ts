@@ -11,10 +11,12 @@ import {
   type Hex,
   multicall3Abi,
   parseAbi,
+  parseAbiItem,
   toFunctionSelector,
   toHex,
 } from "viem";
 import { SIGNED_BALLOTS_ABI } from "../../shared/vote/abi.ts";
+import { chainStates } from "../../shared/vote/chain-states.ts";
 import type { VoteManifest } from "../../shared/vote/manifest.ts";
 import { replayRound, roundJson } from "../../shared/vote/replay-round.ts";
 import { transcriptOf } from "../../shared/vote/transcript.ts";
@@ -22,9 +24,10 @@ import {
   createRoundSource,
   createStateSource,
   createVoteChain,
+  kvStateCache,
   stateSourceMemo,
 } from "../services/vote-chain.ts";
-import { BALLOT_RECORDED, POOL_USD_SET } from "../services/vote-pinned.ts";
+import { BALLOT_RECORDED, INITIATIVE_CONFIGURED, POOL_USD_SET } from "../services/vote-pinned.ts";
 
 const CONTRACT: Hex = "0x1000000000000000000000000000000000000001";
 const MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11";
@@ -66,10 +69,20 @@ const manifest: VoteManifest = {
 type Ballot = { tokenId: bigint; nonce: bigint; ballot: Hex; block: number };
 
 function node(
-  o: { head: number; finalized: number; ballots: Ballot[]; stamped?: boolean; salt?: number },
+  o: {
+    head: number;
+    finalized: number;
+    ballots: Ballot[];
+    stamped?: boolean;
+    salt?: number;
+    /** More logs, of the round's contract (default) or another address. */
+    extra?: { block: number; topics: Hex[]; data: Hex; address?: Hex }[];
+  },
 ) {
   const hash = (n: number) => hashOf(n, o.salt);
   const calls: { method: string; tag?: unknown; from?: number }[] = [];
+  /** The log filters asked for: the event kinds (topic 0) and the first block. */
+  const reads: { events: Hex[]; from: number }[] = [];
   const block = (n: number) => ({
     number: toHex(n),
     timestamp: toHex(n * SECS),
@@ -94,6 +107,7 @@ function node(
         topics: encodeEventTopics({ abi: [POOL_USD_SET], eventName: "PoolUsdSet" }),
         data: encodeAbiParameters([{ type: "uint256" }, { type: "uint256" }], [0n, 300n]),
       },
+      ...(o.extra ?? []) as { block: number; topics: Hex[]; data: Hex; address?: Hex }[],
     ].sort((a, b) => a.block - b.block);
   const result = (functionName: string, r: unknown, abi: unknown = SIGNED_BALLOTS_ABI) => ({
     success: true,
@@ -110,20 +124,34 @@ function node(
         return Promise.resolve(block(n));
       }
       if (method === "eth_getLogs") {
-        const f = params[0] as { fromBlock: Hex; toBlock: Hex; topics: (Hex | Hex[] | null)[] };
+        const f = params[0] as {
+          address: Hex | Hex[];
+          fromBlock: Hex;
+          toBlock: Hex;
+          topics: (Hex | Hex[] | null)[];
+        };
         const [from, to] = [Number(f.fromBlock), Number(f.toBlock)];
         calls.push({ method, from });
         const want = [f.topics[0]].flat().map((t) => t?.toLowerCase());
+        reads.push({ events: want as Hex[], from });
+        const of = [f.address].flat().map((a) => a.toLowerCase());
+        const emitter = (l: object) => ("address" in l && l.address as Hex) || CONTRACT;
+        const party = (l: { topics: unknown[] }, i: number) =>
+          f.topics[i] == null ||
+          [f.topics[i]].flat().some((t) => t!.toLowerCase() === String(l.topics[i]).toLowerCase());
         return Promise.resolve(
-          logs().filter((l) => l.block >= from && l.block <= to && want.includes(l.topics[0]))
-            .map((l, i) => ({
-              address: CONTRACT,
+          logs().map((l, i) => ({ ...l, logIndex: i })).filter((l) =>
+            l.block >= from && l.block <= to && want.includes(l.topics[0]) &&
+            of.includes(emitter(l).toLowerCase()) && party(l, 1) && party(l, 2)
+          )
+            .map((l) => ({
+              address: emitter(l),
               topics: l.topics,
               data: l.data,
               blockNumber: toHex(l.block),
               blockHash: hash(l.block),
               ...(o.stamped ? { blockTimestamp: toHex(l.block * SECS) } : {}),
-              logIndex: toHex(i),
+              logIndex: toHex(l.logIndex),
               transactionHash: hash(l.block),
               transactionIndex: "0x0",
               removed: false,
@@ -199,7 +227,7 @@ function node(
       return Promise.reject(new Error("unexpected " + method));
     },
   }, { retryCount: 0 });
-  return { transport, calls };
+  return { transport, calls, reads };
 }
 
 const BALLOTS: Ballot[] = [
@@ -319,4 +347,277 @@ Deno.test("pinned: the next pin reads the logs after the finalized block, and se
   ]);
   // The head, and the five final states (no KV cache in this test).
   assertEquals(byHash(calls), 6);
+});
+
+const blocksOf = (events: { block?: number }[]) => events.map((e) => e.block);
+const TRANSFER = parseAbiItem(
+  "event Transfer(address indexed from, address indexed to, uint256 value)",
+);
+const TOKEN: Hex = "0x2000000000000000000000000000000000000002";
+const SAFES: Hex[] = [3, 4, 5].map((n) => toHex(n, { size: 20 }));
+const NEW_SAFE = toHex(6, { size: 20 });
+const configured = (id: bigint, account: Hex, block: number) => ({
+  block,
+  topics: encodeEventTopics({
+    abi: [INITIATIVE_CONFIGURED],
+    args: { initiativeId: id, account },
+  }) as Hex[],
+  data: encodeAbiParameters(
+    [{ type: "uint256" }, { type: "bool" }, { type: "uint256" }],
+    [100n, false, 0n],
+  ),
+});
+const received = (to: Hex, block: number) => ({
+  block,
+  address: TOKEN,
+  topics: encodeEventTopics({ abi: [TRANSFER], args: { from: VOTER, to } }) as Hex[],
+  data: encodeAbiParameters([{ type: "uint256" }], [1n]),
+});
+const poolSet = (block: number, to: bigint) => ({
+  block,
+  topics: encodeEventTopics({ abi: [POOL_USD_SET] }) as Hex[],
+  data: encodeAbiParameters([{ type: "uint256" }, { type: "uint256" }], [300n, to]),
+});
+
+for (const pinned of [true, false]) {
+  const kind = pinned ? "pinned" : "unpinned";
+  const salt = pinned ? 10 : 11;
+  const at = (head: number): VoteManifest =>
+    pinned ? pin(head, salt) : { ...manifest, readAt: { block: head, timestamp: head * SECS } };
+
+  Deno.test(`${kind}: ballots after a block ask getLogs from the next block and reach no earlier`, async () => {
+    const o = { head: B(1000), finalized: B(930), ballots: BALLOTS, salt };
+    const whole = await createRoundSource(at(B(1000)), "http://unused", node(o).transport)
+      .ballots();
+    for (const b of [B(99), B(100), B(150), B(520), B(529), B(530), B(1000)]) {
+      const { transport, calls } = node(o);
+      const got = await createRoundSource(at(B(1000)), "http://unused", transport).ballots(b);
+      assertEquals(got.block, BigInt(B(1000)));
+      assertEquals(got.events, whole.events.filter((e) => e.block! > b), `after ${b - BASE}`);
+      const logs = calls.filter((c) => c.method === "eth_getLogs");
+      assertEquals(logs.every((c) => c.from === b + 1), true);
+      // After the head there is nothing to ask for.
+      assertEquals(logs.length > 0, b < B(1000));
+    }
+  });
+
+  Deno.test(`${kind}: the rules' history after a block holds only what came after`, async () => {
+    const { transport, calls } = node({
+      head: B(1000),
+      finalized: B(930),
+      ballots: [],
+      salt,
+      extra: [
+        configured(0n, SAFES[0], B(2)),
+        configured(1n, SAFES[1], B(2)),
+        configured(2n, SAFES[2], B(400)),
+        poolSet(B(300), 400n),
+        poolSet(B(500), 500n),
+      ],
+    });
+    const source = createRoundSource(at(B(1000)), "http://unused", transport);
+    const tail = await source.rulesHistory(B(300));
+    assertEquals(
+      calls.filter((c) => c.method === "eth_getLogs").every((c) => c.from === B(301)),
+      true,
+    );
+    // Project ids keep their places; the earlier ones are empty.
+    assertEquals([tail.addedAt.length, 0 in tail.addedAt, 1 in tail.addedAt], [3, false, false]);
+    assertEquals(tail.addedAt[2]?.block, B(400));
+    assertEquals(tail.pool.map((x) => [x.block, x.poolUsd]), [[B(500), 500n]]);
+    const whole = await source.rulesHistory();
+    assertEquals(whole.addedAt.map((x) => x?.block), [B(2), B(2), B(400)]);
+    assertEquals(whole.pool.map((x) => x.block), [B(50), B(300), B(500)]);
+  });
+}
+
+Deno.test("pinned: one read of the tail serves ballots, history and events; a whole read stays whole", async () => {
+  const { transport, calls } = node({
+    head: B(1000),
+    finalized: B(930),
+    ballots: BALLOTS,
+    salt: 12,
+    extra: [poolSet(B(525), 400n)],
+  });
+  const source = createRoundSource(pin(B(1000), 12), "http://unused", transport);
+  assertEquals(blocksOf((await source.ballots(B(521))).events), [B(530)]);
+  assertEquals((await source.rulesHistory(B(521))).pool.length, 1);
+  assertEquals(await source.accountingEventBlocks(B(522), B(1000)), [B(525)]);
+  const froms = () => calls.filter((c) => c.method === "eth_getLogs").map((c) => c.from);
+  assertEquals(froms(), [B(522)]);
+  // From before the tail: the whole is read, never the tail's part of it.
+  assertEquals(await source.accountingEventBlocks(B(10), B(1000)), [B(50), B(525)]);
+  assertEquals(blocksOf((await source.ballots()).events), BALLOTS.map((b) => b.block));
+  assertEquals(froms(), [B(522), B(1)]);
+  // And a later tail of the same head comes from it.
+  assertEquals(blocksOf((await source.ballots(B(150))).events), [B(200), B(520), B(530)]);
+  assertEquals(froms(), [B(522), B(1)]);
+});
+
+Deno.test("pinned: a tail starts from the logs an earlier pin kept, when they reach its block", async () => {
+  const { transport, calls } = node({
+    head: B(1002),
+    finalized: B(525),
+    ballots: BALLOTS,
+    salt: 17,
+  });
+  const memo = stateSourceMemo();
+  const source = (head: number) =>
+    createVoteChain(pin(head, 17), "http://unused", null, transport, undefined, memo);
+  const froms = () => calls.filter((c) => c.method === "eth_getLogs").map((c) => c.from);
+  // The first pin learns what is final, the second keeps the logs up to it.
+  await source(B(999)).ballots();
+  await source(B(1000)).ballots();
+  calls.length = 0;
+  assertEquals(blocksOf((await source(B(1001)).ballots(B(150))).events), [B(200), B(520), B(530)]);
+  assertEquals(froms(), [B(526)]);
+  // A block past them: nothing between is read.
+  calls.length = 0;
+  assertEquals(blocksOf((await source(B(1002)).ballots(B(528))).events), [B(530)]);
+  assertEquals(froms(), [B(529)]);
+});
+
+Deno.test("pinned: a failed tail read is asked again, not remembered", async () => {
+  const { transport } = node({ head: B(1000), finalized: B(930), ballots: BALLOTS, salt: 13 });
+  let down = true;
+  const flaky = ((x: Parameters<typeof transport>[0]) => {
+    const t = transport(x);
+    return {
+      ...t,
+      request: (r: { method: string }) =>
+        down && r.method === "eth_getLogs"
+          ? Promise.reject(new Error("logs down"))
+          : t.request(r as never),
+    };
+  }) as typeof transport;
+  const source = createRoundSource(pin(B(1000), 13), "http://unused", flaky);
+  await assertRejects(() => source.ballots(B(521)), Error, "logs down");
+  down = false;
+  assertEquals(blocksOf((await source.ballots(B(521))).events), [B(530)]);
+});
+
+Deno.test("an account correction before the block is still known", async () => {
+  const kv = await Deno.openKv(":memory:");
+  try {
+    const extra = [
+      ...SAFES.map((a, i) => configured(BigInt(i), a, B(2))),
+      // Final, and before the block: project 0 moves to another Safe.
+      configured(0n, NEW_SAFE, B(300)),
+      received(NEW_SAFE, B(290)),
+      received(SAFES[0], B(700)),
+      received(NEW_SAFE, B(710)),
+      // Not final at the first read, and after the block.
+      configured(1n, SAFES[0], B(950)),
+      received(SAFES[1], B(960)),
+      received(SAFES[0], B(970)),
+    ];
+    const currencies = [toHex(0, { size: 20 }), TOKEN].map((asset) => ({
+      symbol: "X",
+      asset,
+      usdFeed: asset,
+    }));
+    const correctable = (m: VoteManifest): VoteManifest => ({
+      ...m,
+      currencies,
+      accounts: SAFES,
+      configRevision: "4",
+    });
+    const after = { block: B(600), timestamp: T(600) };
+    /** A cold isolate's tail replay at `head`: its balance events, and where it read
+     * InitiativeConfigured alone from. */
+    const tail = async (
+      o: { head: number; finalized: number; salt?: number; extra?: typeof extra },
+      withCache = true,
+    ) => {
+      const { transport, reads } = node({ ballots: BALLOTS, salt: 14, extra, ...o });
+      const m = correctable(pin(o.head, o.salt ?? 14));
+      const source = createRoundSource(m, "http://unused", transport);
+      await source.ballots(after.block);
+      const states = await chainStates(m, source, {
+        now: o.head * SECS + 5,
+        receiptBlocks: [],
+        after,
+        eventsFrom: T(1),
+        ...(withCache ? { cache: kvStateCache(kv, m) } : {}),
+      });
+      const topic = encodeEventTopics({ abi: [INITIATIVE_CONFIGURED] })[0];
+      return {
+        events: states.filter((x) => x.event).map((x) => x.block - BASE),
+        history: reads.filter((r) => r.events.join() === topic).map((r) => r.from - BASE),
+      };
+    };
+    // Project 0's old Safe (700) counts no more until project 1 moves to it (950).
+    const events = [710, 950, 970];
+    const stored = () => kvStateCache(kv, manifest).get(`accounts:${CONTRACT}`);
+    const first = await tail({ head: B(1000), finalized: B(930) });
+    assertEquals(first, { events, history: [1] });
+    // Only the final part is kept.
+    const kept = await stored() as { to: number; hash: Hex; changes: { block: number }[] };
+    assertEquals([kept.to, kept.hash], [B(930), hashOf(B(930), 14)]);
+    assertEquals(kept.changes.map((c) => c.block - BASE), [2, 2, 2, 300]);
+    // A new isolate reads the history from there, never from the deploy block again.
+    assertEquals(await tail({ head: B(1001), finalized: B(930) }), { events, history: [] });
+    assertEquals(await tail({ head: B(1002), finalized: B(960) }), { events, history: [931] });
+    assertEquals((await stored() as typeof kept).changes.length, 5);
+    // Without a cache the result is the same.
+    assertEquals(await tail({ head: B(1000), finalized: B(930) }, false), {
+      events,
+      history: [1],
+    });
+    // Another chain's record, a malformed one, and one past this node's finalized block are
+    // read again from the deploy block.
+    const good = await stored();
+    assertEquals(
+      (await tail({ head: B(1000), finalized: B(970), salt: 15 })).history,
+      [1],
+    );
+    const put = (x: unknown) => kvStateCache(kv, manifest).set(`accounts:${CONTRACT}`, x);
+    for (
+      const bad of [
+        { ...good as object, changes: [{ block: B(2) }] },
+        { ...good as object, changes: undefined },
+        { ...good as object, from: B(3) },
+        7,
+      ]
+    ) {
+      await put(bad);
+      assertEquals(await tail({ head: B(1002), finalized: B(960) }), { events, history: [1] });
+    }
+    await put(good);
+    assertEquals(await tail({ head: B(1000), finalized: B(930) }), { events, history: [1] });
+  } finally {
+    kv.close();
+  }
+});
+
+Deno.test("a replay of the whole keeps no account history in KV: its logs have it", async () => {
+  const kv = await Deno.openKv(":memory:");
+  try {
+    const { transport, reads } = node({
+      head: B(1000),
+      finalized: B(930),
+      ballots: BALLOTS,
+      salt: 16,
+      extra: SAFES.map((a, i) => configured(BigInt(i), a, B(2))),
+    });
+    const m: VoteManifest = {
+      ...pin(B(1000), 16),
+      currencies: [toHex(0, { size: 20 }), TOKEN].map((asset) => ({
+        symbol: "X",
+        asset,
+        usdFeed: asset,
+      })),
+      accounts: SAFES,
+      configRevision: "4",
+    };
+    await replayRound(m, createRoundSource(m, "http://unused", transport), {
+      now: T(1000) + 5,
+      cache: kvStateCache(kv, m),
+    });
+    const topic = encodeEventTopics({ abi: [INITIATIVE_CONFIGURED] })[0];
+    assertEquals(reads.filter((r) => r.events.join() === topic), []);
+    assertEquals(await kvStateCache(kv, m).get(`accounts:${CONTRACT}`), undefined);
+  } finally {
+    kv.close();
+  }
 });

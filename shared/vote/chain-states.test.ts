@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { chainStates, type StateCache, type StateSource } from "./chain-states";
 import type { VoteManifest } from "./manifest";
+import { type Receipt, replay } from "./quiet-ending";
 
 const CONTRACT = "0x00000000000000000000000000000000000000C0";
 const USD = "0x0000000000000000000000000000000000000000";
@@ -325,5 +326,186 @@ describe("chainStates", () => {
     const { src, scans } = fakeChain({ head: 2499 });
     await chainStates(manifest(), src, opts(2500));
     expect(scans.most).toBe(1);
+  });
+
+  describe("after a block", () => {
+    const at = (block: number) => ({ block, timestamp: block });
+    /** Every kind of state: points of S-Tier and A-Tier, receipts, events, the head. */
+    const o = { head: 2450, accounting: [900, 1300, 2100], balances: [1450, 1800, 2450] };
+    const receipts = [500, 1200, 1300, 1500, 1850, 2200];
+
+    it("after a block: the same states as the whole read, less those up to it", async () => {
+      for (const extra of [{}, { eventsFrom: 400 }]) {
+        const read = (after?: ReturnType<typeof at>) =>
+          chainStates(manifest(), fakeChain(o).src, {
+            ...opts(2451, receipts),
+            ...extra,
+            ...(after ? { after } : {}),
+          });
+        const whole = await read();
+        const every = [...Array(o.head).keys()];
+        const tails = await Promise.all(every.map((b) => read(at(b))));
+        for (const b of every) {
+          expect(tails[b], `after ${b}`).toEqual(whole.filter((x) => x.block > b));
+        }
+      }
+    });
+
+    it("the head is read even when nothing came after", async () => {
+      const { src, scanned } = fakeChain(o);
+      const out = await chainStates(manifest(), src, { ...opts(2451, receipts), after: at(2450) });
+      // Its own event is at the block, not after it.
+      expect(out.map((x) => [x.block, x.event])).toEqual([[2450, false]]);
+      expect(scanned).toEqual([]);
+    });
+
+    it("no state is sampled at the block because it is the block", async () => {
+      const { src } = fakeChain(o);
+      const out = await chainStates(manifest(), src, { ...opts(2451, receipts), after: at(1460) });
+      expect(blocks(out)).not.toContain(1460);
+    });
+
+    it("a tally point at the block is left out, one past it is kept", async () => {
+      // S-Tier's first cutoff (1400) is judged by block 1399.
+      const read = async (b: number) =>
+        blocks(await chainStates(manifest(), fakeChain(o).src, { ...opts(2451), after: at(b) }));
+      expect(await read(1398)).toContain(1399);
+      expect(await read(1399)).not.toContain(1399);
+    });
+
+    it("the times up to the block are not searched, nor the blocks up to it scanned", async () => {
+      const { src, searches, scanned } = fakeChain(o);
+      await chainStates(manifest(), src, { ...opts(2451), after: at(2050) });
+      expect(searches.every((t) => t > 2050)).toBe(true);
+      expect(scanned).toEqual([[2051, 2450]]);
+    });
+
+    it("scans of a tail, of the whole and of the gap between tiers share the cache", async () => {
+      const read = async (cache: StateCache | undefined, x: object) =>
+        events(
+          await chainStates(manifest(), fakeChain({ ...o, finalized: 2440 }).src, {
+            ...opts(2451),
+            ...x,
+            cache,
+          }),
+        );
+      const kinds = [{}, { after: at(1100) }, { after: at(2300) }, { eventsFrom: 400 }];
+      // Whichever reads first, the second finds what it finds without a cache.
+      for (const first of kinds) {
+        for (const second of kinds) {
+          const { cache } = memoryCache();
+          await read(cache, first);
+          expect(await read(cache, second)).toEqual(await read(undefined, second));
+          // The scan's record still holds for the first kind.
+          expect(await read(cache, first)).toEqual(await read(undefined, first));
+        }
+      }
+    });
+
+    it("a scan that starts past a chunk's record leaves no gap in it", async () => {
+      const { cache } = memoryCache();
+      const read = async (x: object) =>
+        events(
+          await chainStates(
+            manifest(),
+            fakeChain({ head: 1990, finalized: 1980, balances: [1450, 1720, 1800] }).src,
+            { ...opts(1991), eventsFrom: 400, cache, ...x },
+          ),
+        );
+      // S-Tier's span, to 1699; then from 1751; 1720 is in neither.
+      expect(await read({ eventsFrom: undefined })).toEqual([1450]);
+      expect(await read({ after: at(1750) })).toEqual([1800]);
+      expect(await read({ after: at(1100) })).toEqual([1450, 1720, 1800]);
+    });
+
+    it("the cache is handed to the balance scan", async () => {
+      const { src } = fakeChain(o);
+      const { cache, map } = memoryCache();
+      const scan = src.balanceChangeBlocks;
+      src.balanceChangeBlocks = async (from, to, given) => {
+        await given!.set("accounts:x", 1);
+        return await scan(from, to);
+      };
+      await chainStates(manifest(), src, { ...opts(2451), cache });
+      expect(map.get("accounts:x")).toBe(1);
+    });
+  });
+
+  describe("eventsFrom", () => {
+    const o = { head: 1649, accounting: [300, 700, 1300], balances: [600, 1450] };
+
+    it("eventsFrom: a donation before S-Tier's first tally is an event state; without it the result is as before", async () => {
+      const before = await chainStates(manifest(), fakeChain(o).src, opts(1650, [500, 1200]));
+      expect(blocks(before)).toEqual([999, 1200, 1300, 1399, 1450, 1599, 1649]);
+      const out = await chainStates(manifest(), fakeChain(o).src, {
+        ...opts(1650, [350, 500, 1200]),
+        eventsFrom: 400,
+      });
+      // The donation at 600, the pool at 700 and the ballot at 500; nothing before 400.
+      expect(events(out)).toEqual([600, 700, 1300, 1450]);
+      expect(blocks(out)).toEqual([500, 600, 700, ...blocks(before)]);
+    });
+
+    it("before the first tally, the events up to the head", async () => {
+      const { src } = fakeChain({ head: 650, accounting: [300, 500], balances: [600, 650] });
+      const out = await chainStates(manifest(), src, { ...opts(651), eventsFrom: 400 });
+      expect(out.map((x) => [x.block, x.event])).toEqual([[500, true], [600, true], [650, true]]);
+    });
+
+    it("a donation between two tiers is an event state too", async () => {
+      const { src } = fakeChain({ head: 2450, balances: [1800] });
+      expect(events(await chainStates(manifest(), src, { ...opts(2451), eventsFrom: 400 })))
+        .toEqual([1800]);
+    });
+
+    it("nothing before the round's contract, after its close, or from a later time", async () => {
+      const read = async (deployBlock: number, eventsFrom: number) => {
+        const { src, scanned } = fakeChain({ head: 4000, balances: [450, 550, 3800] });
+        const m = { ...manifest(), deployBlock };
+        return [events(await chainStates(m, src, { ...opts(4001), eventsFrom })), scanned] as const;
+      };
+      expect((await read(500, 400))[0]).toEqual([550]);
+      expect((await read(500, 5000))[1]).toEqual((await read(500, 3900))[1]);
+    });
+
+    it("eventsFrom changes no settlement", async () => {
+      // Asks drift at every block, so a tally at any other state would show.
+      const m = manifest();
+      const chain = {
+        head: 4000,
+        accounting: [300, 700, 1300, 1800],
+        balances: [600, 1450, 1900, 2100, 2800, 3050],
+        asksAt: (b: number) => [10n + BigInt(b % 37), 20n + BigInt(b % 41), BigInt(b % 53)],
+      };
+      const receipts: Receipt[] = [
+        [500, "1", [1, 2, 3]],
+        [620, "2", [3, 1, 1]],
+        [1250, "3", [1, 1, 3]],
+        [1820, "1", [1, 3, 2]],
+        [2050, "4", [1, 1, 1]],
+        [2950, "2", [2, 3, 1]],
+      ].map(([block, tokenId, ballot], i) => ({
+        tokenId: tokenId as string,
+        nonce: i + 1,
+        ballot: new Uint8Array(ballot as number[]),
+        block: block as number,
+        timestamp: block as number,
+      }));
+      for (const now of [1100, 1450, 1650, 1750, 2050, 2500, 3100, 4001]) {
+        const seen = receipts.filter((r) => r.block < now);
+        const settle = async (x: object) => {
+          const { src } = fakeChain({ ...chain, head: now - 1 });
+          const states = await chainStates(m, src, {
+            ...opts(now, seen.map((r) => r.block)),
+            ...x,
+          });
+          return replay({ schedule: m.schedule, m: 3, states, receipts: seen }, now);
+        };
+        const plain = await settle({});
+        expect(await settle({ eventsFrom: 400 }), `at ${now}`).toEqual(plain);
+        expect(plain.rejected.filter((x) => x.reason === "invalid_ballot")).toEqual([]);
+        if (now > 3700) expect(plain.tiers.map((t) => t.status)).toEqual(Array(3).fill("settled"));
+      }
+    });
   });
 });

@@ -28,12 +28,17 @@ import { privateKeyToAccount } from "viem/accounts";
 import { voteTypedData } from "../../shared/vote/typed-data.ts";
 import { TEST_USD_ABI } from "../../shared/vote/test-usd.ts";
 import { SIGNED_BALLOTS_ABI } from "../../shared/vote/abi.ts";
-import { type AccountChange, accountPeriods } from "../../shared/vote/account-history.ts";
+import {
+  type AccountChange,
+  type AccountPeriod,
+  accountPeriods,
+} from "../../shared/vote/account-history.ts";
 import type { StateCache, StateSource } from "../../shared/vote/chain-states.ts";
 import type { ChainState } from "../../shared/vote/quiet-ending.ts";
 import type { BallotEvent, RoundSource, RulesHistory } from "../../shared/vote/replay-round.ts";
 import { voteChain, type VoteManifest, voterNft } from "../../shared/vote/manifest.ts";
 import {
+  type AccountPrefix,
   BALLOT_RECORDED,
   type CallResult,
   decodeState,
@@ -43,6 +48,7 @@ import {
   multicallAtHash,
   type PinMemo,
   pinMemo,
+  type PinnedReads,
   pinnedReads,
   PLEDGE_SET,
   POOL_USD_SET,
@@ -125,8 +131,9 @@ export interface VoteChain {
   /** The head block's number: for reads that must agree with each other. */
   blockNumber(): Promise<bigint>;
   /** Every BallotRecorded and RegistrationRevoked since the deploy block, in chain order,
-   * up to the pinned `block` (what `committed` must be read at). */
-  ballots(): Promise<{ events: BallotEvent[]; block: bigint }>;
+   * up to the pinned `block` (what `committed` must be read at); with `after`, only those
+   * past that block. */
+  ballots(after?: number): Promise<{ events: BallotEvent[]; block: bigint }>;
   /** What the contract committed to at `block`: its running transcript hash, its record
    * count, and each token's current ballot hash (zero when revoked), in one multicall. */
   committed(
@@ -134,8 +141,9 @@ export interface VoteChain {
     tokenIds: bigint[],
   ): Promise<{ transcript: Hex; recordCount: bigint; hashes: Hex[] }>;
   /** What the ballot rules judge by: when each project joined (`addedAt[id]`, its first
-   * InitiativeConfigured) and every PoolUsdSet, stamped like ballots. */
-  rulesHistory(): Promise<RulesHistory>;
+   * InitiativeConfigured) and every PoolUsdSet, stamped like ballots; with `after`, only
+   * what happened past that block (RoundSource.rulesHistory). */
+  rulesHistory(after?: number): Promise<RulesHistory>;
   /** Each project's ask on-chain at the head block (`initiativeUsd`'s fourth value: goal
    * less donations and open pledges), micro-USD, in manifest order, in one multicall. */
   asks(): Promise<bigint[]>;
@@ -192,6 +200,9 @@ export function createVoteChain(
   const pinned = pinnedReads(pub, m, memo.pins);
   const account = relayerKey ? privateKeyToAccount(relayerKey) : null;
   const wallet = account ? createWalletClient({ account, chain, transport }) : null;
+  /** Where logs are read from: the deploy block, or the one after `after`. */
+  const firstBlock = (after?: number) =>
+    BigInt(Math.max(m.deployBlock, after === undefined ? 0 : after + 1));
   const read = <T>(functionName: string, args: readonly unknown[], blockNumber?: bigint) =>
     pub.readContract({
       address: m.contract,
@@ -416,10 +427,10 @@ export function createVoteChain(
       })) as unknown as [Hex, bigint, ...Hex[]];
       return { transcript: r[0], recordCount: BigInt(r[1]), hashes: r.slice(2) as Hex[] };
     },
-    async ballots() {
+    async ballots(after) {
       if (pinned) {
         // The head's hash is checked by the call `committed` makes next, by that hash.
-        const logs = (await pinned.logs()).filter((l) =>
+        const logs = (await pinned.logs(after)).filter((l) =>
           l.eventName === "BallotRecorded" || l.eventName === "RegistrationRevoked"
         );
         const times = await stampLogs(
@@ -463,7 +474,7 @@ export function createVoteChain(
       const head = headBlock.number!;
       const headTime = Number(headBlock.timestamp);
       const out: BallotEvent[] = [];
-      for (let from = BigInt(m.deployBlock); from <= head; from += LOG_CHUNK) {
+      for (let from = firstBlock(after); from <= head; from += LOG_CHUNK) {
         const to = from + LOG_CHUNK - 1n < head ? from + LOG_CHUNK - 1n : head;
         const range = { address: m.contract, fromBlock: from, toBlock: to } as const;
         const [votes, revokes] = await Promise.all([
@@ -522,10 +533,10 @@ export function createVoteChain(
       } as never)) as unknown as (readonly bigint[])[];
       return r.map((x) => BigInt(x[3]));
     },
-    async rulesHistory() {
+    async rulesHistory(after) {
       if (pinned) {
         const out: RulesHistory = { addedAt: [], pool: [] };
-        for (const l of await pinned.logs()) {
+        for (const l of await pinned.logs(after)) {
           if (l.eventName === "InitiativeConfigured") {
             out.addedAt[Number(l.args.initiativeId)] ??= { block: l.block, logIndex: l.logIndex };
           } else if (l.eventName === "PoolUsdSet") {
@@ -538,7 +549,7 @@ export function createVoteChain(
       // contract saw them (a pool raise in a ballot's own block may come after it).
       const head = m.readAt ? BigInt(m.readAt.block) : await pub.getBlockNumber();
       const out: RulesHistory = { addedAt: [], pool: [] };
-      for (let from = BigInt(m.deployBlock); from <= head; from += LOG_CHUNK) {
+      for (let from = firstBlock(after); from <= head; from += LOG_CHUNK) {
         const to = from + LOG_CHUNK - 1n < head ? from + LOG_CHUNK - 1n : head;
         const range = { address: m.contract, fromBlock: from, toBlock: to } as const;
         const [added, pools] = await Promise.all([
@@ -618,6 +629,23 @@ const NATIVE = /^0x0{40}$/i;
 const BALANCE_READS = 8;
 /** Addresses in one log filter: publicnode, Sepolia's default, takes ten at most. */
 const LOG_ADDRESSES = 10;
+/** The addresses in lots a filter can name. */
+const logFilters = (addresses: Hex[]): Hex[][] =>
+  Array.from(
+    { length: Math.ceil(addresses.length / LOG_ADDRESSES) },
+    (_, i) => addresses.slice(i * LOG_ADDRESSES, (i + 1) * LOG_ADDRESSES),
+  );
+
+/** An account history stored by another run: data, so every field is checked. */
+const isAccountPrefix = (x: unknown): x is AccountPrefix => {
+  const p = x as AccountPrefix | null | undefined;
+  return typeof p === "object" && p !== null && Number.isSafeInteger(p.from) &&
+    Number.isSafeInteger(p.to) && typeof p.hash === "string" && Array.isArray(p.changes) &&
+    p.changes.every((c) =>
+      [c?.block, c?.logIndex, c?.id].every((n) => Number.isSafeInteger(n) && n >= 0) &&
+      /^0x[0-9a-f]{40}$/i.test(c.account)
+    );
+};
 
 /** The round's chain states read from an RPC (an archive node, for past blocks):
  * shared/vote/chain-states.ts turns them into the replay's states. Every read names its
@@ -682,6 +710,52 @@ export function createStateSource(
     return [...out].sort((x, y) => x - y);
   };
 
+  /** The blocks in [from, to] with a log of any of these addresses. Asked for in the same
+   * tick, so one HTTP request (voteTransport batches). */
+  const loggedBy = async (from: number, to: number, addresses: Hex[]) =>
+    (await Promise.all(
+      logFilters(addresses).map((address) =>
+        logBlocks(from, to, (fromBlock, toBlock) => pub.getLogs({ address, fromBlock, toBlock }))
+      ),
+    )).flat();
+  /** The round's ERC-20 currencies. */
+  const tokens = () =>
+    (m.currencies ?? []).slice(1).filter((c) => !c.disabled && !NATIVE.test(c.asset))
+      .map((c) => c.asset);
+  /** The blocks in [from, to] where one of them was sent by or to an account. */
+  const transferBlocks = async (from: number, to: number, accounts: Hex[]) => {
+    const out: number[] = [];
+    for (const address of logFilters(tokens())) {
+      for (const side of ["from", "to"] as const) {
+        out.push(
+          ...await logBlocks(from, to, (fromBlock, toBlock) =>
+            pub.getLogs({
+              address,
+              event: ERC20_TRANSFER,
+              args: { [side]: accounts },
+              fromBlock,
+              toBlock,
+            })),
+        );
+      }
+    }
+    return out;
+  };
+  /** The accounts' ETH balances at a block, as one string. */
+  const ethAt = async (block: number, accounts: Hex[]) =>
+    (await pub.multicall({
+      blockNumber: BigInt(block),
+      batchSize: 0,
+      multicallAddress: MULTICALL3,
+      allowFailure: false,
+      contracts: accounts.map((a) => ({
+        address: MULTICALL3,
+        abi: multicall3Abi,
+        functionName: "getEthBalance",
+        args: [a],
+      })),
+    }) as bigint[]).join();
+
   /** The blocks in [from, to] where an account's ETH balance changed. The accounts are
    * Safes (v1.3.0 or later): one logs when ETH arrives by a call (SafeReceived, internal
    * transfers too) and whenever it sends (ExecutionSuccess or Failure, or a module's). So
@@ -694,39 +768,13 @@ export function createStateSource(
     to: number,
     accounts: Hex[],
   ): Promise<number[]> => {
-    const groups = Array.from(
-      { length: Math.ceil(accounts.length / LOG_ADDRESSES) },
-      (_, i) => accounts.slice(i * LOG_ADDRESSES, (i + 1) * LOG_ADDRESSES),
-    );
-    // In the same tick, so one HTTP request (voteTransport batches).
-    const logged = new Set(
-      (await Promise.all(groups.map((address) =>
-        logBlocks(
-          from,
-          to,
-          (fromBlock, toBlock) => pub.getLogs({ address, fromBlock, toBlock }),
-        )
-      ))).flat(),
-    );
-    const ethAt = async (block: number) =>
-      (await pub.multicall({
-        blockNumber: BigInt(block),
-        batchSize: 0,
-        multicallAddress: MULTICALL3,
-        allowFailure: false,
-        contracts: accounts.map((a) => ({
-          address: MULTICALL3,
-          abi: multicall3Abi,
-          functionName: "getEthBalance",
-          args: [a],
-        })),
-      }) as bigint[]).join();
+    const logged = new Set(await loggedBy(from, to, accounts));
     const balances = new Map<number, string>();
     const read = async (blocks: number[]) => {
       const missing = [...new Set(blocks)].filter((b) => !balances.has(b));
       for (let i = 0; i < missing.length; i += BALANCE_READS) {
         const batch = missing.slice(i, i + BALANCE_READS);
-        const got = await Promise.all(batch.map(ethAt));
+        const got = await Promise.all(batch.map((b) => ethAt(b, accounts)));
         for (const [k, b] of batch.entries()) balances.set(b, got[k]);
       }
     };
@@ -754,64 +802,102 @@ export function createStateSource(
     const currencies = (m.currencies ?? []).slice(1).filter((c) => !c.disabled);
     if (!currencies.length) return [];
     if (!accounts.length) return [];
-    const tokens = currencies.map((c) => c.asset).filter((a) => !NATIVE.test(a));
-    const out = new Set<number>();
-    if (tokens.length) {
-      for (const side of ["from", "to"] as const) {
-        const blocks = await logBlocks(from, to, (fromBlock, toBlock) =>
-          pub.getLogs({
-            address: tokens,
-            event: ERC20_TRANSFER,
-            args: { [side]: accounts },
-            fromBlock,
-            toBlock,
-          }));
-        for (const b of blocks) out.add(b);
-      }
-    }
+    const out = new Set(await transferBlocks(from, to, accounts));
     if (currencies.some((c) => NATIVE.test(c.asset))) {
       for (const b of await nativeChanges(from, to, accounts)) out.add(b);
     }
     return [...out].sort((x, y) => x - y);
   };
-  const accountHistory = (to: number): Promise<AccountChange[]> => {
+  /** InitiativeConfigured logs alone, in [first, to]. */
+  const readAccounts = async (first: number, to: number): Promise<AccountChange[]> => {
+    const out: AccountChange[] = [];
+    for (let from = first; from <= to; from += Number(LOG_CHUNK)) {
+      const logs = await pub.getLogs({
+        address: m.contract,
+        event: INITIATIVE_CONFIGURED,
+        fromBlock: BigInt(from),
+        toBlock: BigInt(Math.min(to, from + Number(LOG_CHUNK) - 1)),
+      });
+      for (const log of logs) {
+        out.push({
+          block: Number(log.blockNumber),
+          logIndex: log.logIndex!,
+          id: Number(log.args.initiativeId!),
+          account: log.args.account!,
+        });
+      }
+    }
+    return out;
+  };
+  /** The accounts' history up to a finalized block, read once: kept in the isolate and, with
+   * a cache, in KV. */
+  const accountPrefix = async (
+    { finalized }: PinnedReads,
+    cache?: StateCache,
+  ): Promise<AccountPrefix> => {
+    const f = await finalized();
+    const key = `accounts:${m.contract.toLowerCase()}`;
+    let known = memo.pins.accounts;
+    if (!known) {
+      const stored = await cache?.get(key);
+      if (
+        isAccountPrefix(stored) && stored.from === m.deployBlock && stored.to <= f.block &&
+        (await blockAt(stored.to)).hash === stored.hash
+      ) known = stored;
+    }
+    if (known && known.to >= f.block) return memo.pins.accounts = known;
+    const next: AccountPrefix = {
+      from: m.deployBlock,
+      to: f.block,
+      hash: f.hash!,
+      changes: [
+        ...(known?.changes ?? []),
+        ...await readAccounts((known?.to ?? m.deployBlock - 1) + 1, f.block),
+      ],
+    };
+    memo.pins.accounts = next;
+    await cache?.set(key, next);
+    return next;
+  };
+  const accountHistory = async (to: number, cache?: StateCache): Promise<AccountChange[]> => {
     if (pinned && to <= pinned.head.block) {
-      return pinned.logs().then((logs) =>
-        logs.filter((l) => l.eventName === "InitiativeConfigured" && l.block <= to).map((l) => ({
+      // The round's logs, if they were read; else the history's final part, and the logs
+      // after it.
+      const whole = pinned.askedWhole();
+      const prefix = whole ? undefined : await accountPrefix(pinned, cache);
+      const logs = await (whole ?? pinned.logs(prefix!.to));
+      return [
+        ...(prefix?.changes ?? []),
+        ...logs.filter((l) => l.eventName === "InitiativeConfigured").map((l) => ({
           block: l.block,
           logIndex: l.logIndex,
           id: Number(l.args.initiativeId),
           account: l.args.account,
-        }))
-      );
+        })),
+      ].filter((c) => c.block <= to);
     }
     let p = histories.get(to);
     if (!p) {
-      p = (async () => {
-        const out: AccountChange[] = [];
-        for (let from = m.deployBlock; from <= to; from += Number(LOG_CHUNK)) {
-          const logs = await pub.getLogs({
-            address: m.contract,
-            event: INITIATIVE_CONFIGURED,
-            fromBlock: BigInt(from),
-            toBlock: BigInt(Math.min(to, from + Number(LOG_CHUNK) - 1)),
-          });
-          for (const log of logs) {
-            out.push({
-              block: Number(log.blockNumber),
-              logIndex: log.logIndex!,
-              id: Number(log.args.initiativeId!),
-              account: log.args.account!,
-            });
-          }
-        }
-        return out;
-      })();
+      p = readAccounts(m.deployBlock, to);
       if (histories.size >= 4) histories.delete(histories.keys().next().value!);
       histories.set(to, p);
       p.catch(() => histories.delete(to));
     }
-    return p;
+    return await p;
+  };
+  /** The accounts in force over [from, to], corrections included. */
+  const accountsOver = async (
+    from: number,
+    to: number,
+    cache?: StateCache,
+  ): Promise<AccountPeriod[]> => {
+    if (m.configRevision === undefined) {
+      if (m.currencies && m.currencies.length > 1 && m.accounts?.length !== m.slugs.length) {
+        throw new Error("vote manifest: currencies need one account per project");
+      }
+      return [{ from, to, accounts: m.accounts ?? [] }];
+    }
+    return accountPeriods(await accountHistory(m.readAt?.block ?? to, cache), from, to);
   };
 
   return {
@@ -900,20 +986,26 @@ export function createStateSource(
             fromBlock,
             toBlock,
           })),
-    async balanceChangeBlocks(from, to) {
-      if (m.configRevision === undefined) {
-        if (m.currencies && m.currencies.length > 1 && m.accounts?.length !== m.slugs.length) {
-          throw new Error("vote manifest: currencies need one account per project");
-        }
-        return await scanBalances(from, to, m.accounts ?? []);
-      }
-      const history = await accountHistory(m.readAt?.block ?? to);
-      const periods = accountPeriods(history, from, to);
+    async balanceChangeBlocks(from, to, cache) {
       const blocks = new Set<number>();
-      for (const p of periods) {
+      for (const p of await accountsOver(from, to, cache)) {
         for (const b of await scanBalances(p.from, p.to, p.accounts)) blocks.add(b);
       }
       return [...blocks].sort((a, b) => a - b);
+    },
+    async activity(from, to) {
+      const periods = await accountsOver(from, to);
+      const accounts = [...new Set(periods.flatMap((p) => p.accounts))];
+      const found = await Promise.all([
+        loggedBy(from, to, [m.contract, ...accounts]),
+        // No accounts: no filter to ask with.
+        accounts.length ? transferBlocks(from, to, accounts) : [],
+      ]);
+      return found.some((blocks) => blocks.length > 0);
+    },
+    async ethBalances(block) {
+      const [{ accounts }] = await accountsOver(block, block);
+      return accounts.length ? await ethAt(block, accounts) : "";
     },
   };
 }
@@ -930,9 +1022,9 @@ export function createRoundSource(
   const chain = createVoteChain(m, rpcUrl, null, transport, undefined, memo);
   return {
     ...createStateSource(m, rpcUrl, transport, memo),
-    ballots: () => chain.ballots(),
+    ballots: (after) => chain.ballots(after),
     committed: (block, tokenIds) => chain.committed(block, tokenIds),
-    rulesHistory: () => chain.rulesHistory(),
+    rulesHistory: (after) => chain.rulesHistory(after),
   };
 }
 

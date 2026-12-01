@@ -5,7 +5,8 @@
  * - One eth_getLogs for every event of the round's contract (ballots, revokes, projects,
  *   pool, pledges, withdrawals), deploy block to head. Logs up to a finalized block
  *   are kept across pins: a later pin reads only what came after. Each log carries its
- *   block's timestamp where the node includes it (`blockTimestamp`).
+ *   block's timestamp where the node includes it (`blockTimestamp`). A replay resumed
+ *   after a block reads only the logs past it (`logs(after)`).
  * - One head multicall, called by the head's hash with `requireCanonical` (EIP-1898):
  *   what the contract committed to, the head state, and the finalized block's hash as the
  *   head sees it (Multicall3's getBlockHash). The node refuses a head that is no longer
@@ -23,6 +24,7 @@ import {
   type PublicClient,
 } from "viem";
 import { SIGNED_BALLOTS_ABI } from "../../shared/vote/abi.ts";
+import type { AccountChange } from "../../shared/vote/account-history.ts";
 import type { ChainBlock } from "../../shared/vote/chain-states.ts";
 import type { VoteManifest } from "../../shared/vote/manifest.ts";
 import type { ValuationEvidence } from "../../shared/vote/quiet-ending.ts";
@@ -94,6 +96,8 @@ type Snapshot = {
 };
 type Pin = {
   logs?: Promise<RoundLog[]>;
+  /** The logs past a block (the key) up to the head, for a replay resumed after it. */
+  tails: Map<number, Promise<RoundLog[]>>;
   finalized?: Promise<ChainBlock>;
   snapshots: Map<string, Promise<Snapshot>>;
   /** The head answered a call by its hash: canonical as of then. */
@@ -114,7 +118,12 @@ export type PinMemo = {
   finalAnchors: Set<string>;
   /** Blocks read at or below a finalized block: they never change. */
   finalBlocks: Map<number, ChainBlock>;
+  /** The projects' accounts as set up to a finalized block (./vote-chain.ts). */
+  accounts?: AccountPrefix;
 };
+/** Every InitiativeConfigured from the deploy block (`from`) to `to`, a finalized block
+ * with this hash: what a resumed replay knows of the accounts from before it. */
+export type AccountPrefix = { from: number; to: number; hash: Hex; changes: AccountChange[] };
 export const pinMemo = (): PinMemo => ({
   pins: new Map(),
   finalizedSeen: -1,
@@ -248,7 +257,7 @@ export function pinnedReads(pub: PublicClient, m: VoteManifest, memo: PinMemo) {
   const head: ChainBlock = { block: readAt.block, timestamp: readAt.timestamp, hash: readAt.hash };
   let pin = memo.pins.get(readAt.hash);
   if (!pin) {
-    pin = { snapshots: new Map(), checked: false };
+    pin = { tails: new Map(), snapshots: new Map(), checked: false };
     memo.pins.set(readAt.hash, pin);
     if (memo.pins.size > 4) memo.pins.delete(memo.pins.keys().next().value!);
   }
@@ -273,8 +282,34 @@ export function pinnedReads(pub: PublicClient, m: VoteManifest, memo: PinMemo) {
       () => (p.finalized = undefined),
     );
 
+  /** The round's events from a block to the head, in the order the node gives them. */
+  const fetchLogs = async (start: number): Promise<RoundLog[]> => {
+    const fetched: RoundLog[] = [];
+    for (let from = start; from <= head.block; from += LOG_CHUNK) {
+      const got = await pub.getLogs({
+        address: m.contract,
+        events: ROUND_EVENTS,
+        fromBlock: BigInt(from),
+        toBlock: BigInt(Math.min(head.block, from + LOG_CHUNK - 1)),
+      });
+      for (const l of got) {
+        const t = (l as { blockTimestamp?: bigint | null }).blockTimestamp;
+        fetched.push({
+          eventName: l.eventName,
+          args: l.args,
+          block: Number(l.blockNumber),
+          blockHash: l.blockHash!,
+          logIndex: l.logIndex!,
+          ...(t == null ? {} : { timestamp: Number(t) }),
+        });
+      }
+    }
+    return fetched;
+  };
+  const inOrder = (a: RoundLog, b: RoundLog) => a.block - b.block || a.logIndex - b.logIndex;
+
   /** Every log of the round's contract from its deploy block to the head, in chain order. */
-  const logs = (): Promise<RoundLog[]> =>
+  const whole = (): Promise<RoundLog[]> =>
     p.logs ??= forget(
       (async () => {
         const prefix = memo.logPrefix;
@@ -285,33 +320,8 @@ export function pinnedReads(pub: PublicClient, m: VoteManifest, memo: PinMemo) {
         // block finalized during the read may have been read from a fork just before.
         const finalAtStart = memo.finalizedSeen;
         finalized().catch(() => {}); // Alongside the logs, for the replay.
-        const fetched: RoundLog[] = [];
-        for (
-          let from = (prefix?.to ?? m.deployBlock - 1) + 1;
-          from <= head.block;
-          from += LOG_CHUNK
-        ) {
-          const got = await pub.getLogs({
-            address: m.contract,
-            events: ROUND_EVENTS,
-            fromBlock: BigInt(from),
-            toBlock: BigInt(Math.min(head.block, from + LOG_CHUNK - 1)),
-          });
-          for (const l of got) {
-            const t = (l as { blockTimestamp?: bigint | null }).blockTimestamp;
-            fetched.push({
-              eventName: l.eventName,
-              args: l.args,
-              block: Number(l.blockNumber),
-              blockHash: l.blockHash!,
-              logIndex: l.logIndex!,
-              ...(t == null ? {} : { timestamp: Number(t) }),
-            });
-          }
-        }
-        const all = [...(prefix?.logs ?? []), ...fetched].sort((a, b) =>
-          a.block - b.block || a.logIndex - b.logIndex
-        );
+        const fetched = await fetchLogs((prefix?.to ?? m.deployBlock - 1) + 1);
+        const all = [...(prefix?.logs ?? []), ...fetched].sort(inOrder);
         // Up to a finalized block, the logs never change: a later pin starts after it.
         const keep = Math.min(finalAtStart, head.block);
         if (keep > (memo.logPrefix?.to ?? -1)) {
@@ -321,6 +331,27 @@ export function pinnedReads(pub: PublicClient, m: VoteManifest, memo: PinMemo) {
       })(),
       () => (p.logs = undefined),
     );
+
+  /** The logs already asked for that hold every one from `from` on: the whole, or a tail. */
+  const asked = (from: number): Promise<RoundLog[]> | undefined =>
+    p.logs ?? [...p.tails].find(([after]) => after < from)?.[1];
+  /** The round's logs in chain order: all of them or, with `after`, those past that block
+   * (read from the block after it, unless logs that hold them were read). */
+  const logs = async (after?: number): Promise<RoundLog[]> => {
+    if (after === undefined) return await whole();
+    let read = asked(after + 1);
+    // The logs kept from an earlier pin reach the block: the whole costs no more.
+    if (!read && memo.logPrefix && memo.logPrefix.to >= after) read = whole();
+    if (!read) {
+      finalized().catch(() => {}); // Alongside the logs, for the replay.
+      read = forget(
+        fetchLogs(Math.max(m.deployBlock, after + 1)).then((got) => got.sort(inOrder)),
+        () => p.tails.delete(after),
+      );
+      p.tails.set(after, read);
+    }
+    return (await read).filter((l) => l.block > after);
+  };
 
   /** What the contract committed to at the head and the head state, in one call by the
    * head's hash; with the finalized block's hash as the head sees it. */
@@ -383,6 +414,8 @@ export function pinnedReads(pub: PublicClient, m: VoteManifest, memo: PinMemo) {
     head,
     finalized,
     logs,
+    /** The whole of the round's logs, if it was asked for. */
+    askedWhole: () => p.logs,
     snapshot,
     anySnapshot,
     /** The head answered a call by its hash. */
@@ -400,7 +433,7 @@ export function pinnedReads(pub: PublicClient, m: VoteManifest, memo: PinMemo) {
     /** Blocks in [from, to] with an event that changes a chain state. */
     async accountingBlocks(from: number, to: number): Promise<number[]> {
       const out = new Set<number>();
-      for (const l of await logs()) {
+      for (const l of await (asked(from) ?? whole())) {
         if (l.block >= from && l.block <= to && ACCOUNTING.has(l.eventName)) out.add(l.block);
       }
       return [...out].sort((a, b) => a - b);

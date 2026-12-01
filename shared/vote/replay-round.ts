@@ -48,16 +48,20 @@ export type RulesHistory = {
  * the projects added on-chain, and the chain states. */
 export interface RoundSource extends StateSource {
   /** Every BallotRecorded and RegistrationRevoked since the deploy block, in chain order,
-   * up to the pinned `block` (what `committed` must be read at). */
-  ballots(): Promise<{ events: BallotEvent[]; block: bigint }>;
+   * up to the pinned `block` (what `committed` must be read at). `after`: only those past
+   * that block, and nothing earlier is read. */
+  ballots(after?: number): Promise<{ events: BallotEvent[]; block: bigint }>;
   /** What the contract committed to at `block`: its running transcript hash, its record
    * count, and each token's current ballot hash (zero when revoked). */
   committed(
     block: bigint,
     tokenIds: bigint[],
   ): Promise<{ transcript: Hex; recordCount: bigint; hashes: Hex[] }>;
-  /** When each project joined and every PoolUsdSet (rounds with the ballot rules). */
-  rulesHistory(): Promise<RulesHistory>;
+  /** When each project joined and every PoolUsdSet (rounds with the ballot rules).
+   * `after`: only what happened past that block. `addedAt` keeps its shape (its index is
+   * the project id), so a project that joined earlier is an empty slot, or its first
+   * correction past the block: only the ids past those known at the block were added. */
+  rulesHistory(after?: number): Promise<RulesHistory>;
 }
 
 /** Why a replay has no result, apart from a failed read (which is thrown as it is). */

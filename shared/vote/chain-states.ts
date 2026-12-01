@@ -39,8 +39,16 @@ export interface StateSource {
   accountingEventBlocks(from: number, to: number): Promise<number[]>;
   /** Blocks in [from, to] where any account's balance in any registered currency changed:
    * ERC-20 Transfer logs to or from an account, and native balances compared around the
-   * accounts' own logs. */
-  balanceChangeBlocks(from: number, to: number): Promise<number[]>;
+   * accounts' own logs. `cache` (finalized reads only): where the source may keep the
+   * accounts' history, so a scan of the tail needn't read it from the deploy block. */
+  balanceChangeBlocks(from: number, to: number, cache?: StateCache): Promise<number[]>;
+  /** Whether [from, to] holds anything that could change the round, from logs alone: any
+   * log of the round's contract, any Transfer of a round currency to or from an account,
+   * or any log an account emitted. A failed read rejects: it is never "no activity". */
+  activity?(from: number, to: number): Promise<boolean>;
+  /** The accounts' ETH balances at `block`, in project order, as one string to compare
+   * with another block's (ETH may arrive without a log). */
+  ethBalances?(block: number): Promise<string>;
 }
 /** Finality evidence must identify a canonical block hash within this replay's head. */
 export async function finalizedBlock(
@@ -131,6 +139,11 @@ function merge(ranges: [number, number][]): [number, number][] {
  *    receipt block (`event: false` unless it also holds an ask-side event) and each
  *    block with a pledge, a pool change or a balance change (`event: true`);
  * 3. the head: the last block before `now`.
+ * `after` (a block the caller already replayed up to) leaves out every point, receipt and
+ * event at or before it; the head always stays, and that block is not sampled for itself.
+ * `eventsFrom` widens 2 to everything from that time (never before the round's deploy
+ * block) to the round's last cutoff, between the tiers' spans too; it adds no points, and
+ * no settlement reads those states.
  * `now` is judged at the head's time (`judgedAt`): a tally time the head hasn't reached
  * hasn't passed yet.
  * Persistent reads are keyed by canonical block hash and only written through the
@@ -143,7 +156,13 @@ function merge(ranges: [number, number][]): [number, number][] {
 export async function chainStates(
   m: VoteManifest,
   src: StateSource,
-  opts: { now: number; receiptBlocks: number[]; cache?: StateCache },
+  opts: {
+    now: number;
+    receiptBlocks: number[];
+    cache?: StateCache;
+    after?: ChainBlock;
+    eventsFrom?: number;
+  },
 ): Promise<ChainState[]> {
   // Cache failures and entries too large for KV never prevent a chain-derived result.
   const cache: StateCache | undefined = opts.cache
@@ -206,7 +225,8 @@ export async function chainStates(
    * cutoffs; and each started tier's span up to `time`. */
   const passed = (time: number) => {
     const points: number[] = [];
-    const spans: [number, number][] = [];
+    /** From, to, and (optional) the first block it may read. */
+    const spans: [number, number, number?][] = [];
     for (let t = 0; t < s.firstTallyAt.length; t++) {
       const start = s.firstTallyAt[t];
       if (time < start) continue;
@@ -217,6 +237,13 @@ export async function chainStates(
     return { points, spans };
   };
   const { points, spans } = passed(now);
+  // A time at or before `since`'s is judged by a block before it: no search needed.
+  const since = opts.after;
+  const isOld = (time: number) => since !== undefined && time <= since.timestamp;
+  if (opts.eventsFrom !== undefined) {
+    const end = Math.min(now, windowEnds(s, s.firstTallyAt.length - 1).at(-1)!);
+    if (opts.eventsFrom < end) spans.push([opts.eventsFrom, end, m.deployBlock]);
+  }
   // A node whose head is still behind a tally time the clock passed a while ago is
   // lagging: the round would look stuck before it. Refuse rather than serve that.
   const missed = passed(wallNow).points.filter((p) =>
@@ -230,12 +257,18 @@ export async function chainStates(
     );
   }
   const [pointBlocks, nowBlock, ranges] = await Promise.all([
-    Promise.all(points.map((p) => lastBefore(p))),
+    Promise.all(points.filter((p) => !isOld(p)).map((p) => lastBefore(p))),
     lastBefore(now),
-    Promise.all(spans.map(async ([a, b]): Promise<[number, number]> => [
-      (await lastBefore(a)).block + 1,
-      (await lastBefore(b)).block,
-    ])),
+    Promise.all(
+      spans.filter(([, b]) => !isOld(b)).map(async ([a, b, least]): Promise<[number, number]> => [
+        Math.max(
+          least ?? 0,
+          since ? since.block + 1 : 0,
+          isOld(a) ? 0 : (await lastBefore(a)).block + 1,
+        ),
+        (await lastBefore(b)).block,
+      ]),
+    ),
   ]);
   const scanned = merge(ranges.filter(([a, b]) => a <= b));
   const inRange = (b: number) => scanned.some(([lo, hi]) => b >= lo && b <= hi);
@@ -258,7 +291,8 @@ export async function chainStates(
   }
 
   /** The balance-change blocks in [from, to], chunk after chunk; a chunk's final part is
-   * cached and only the blocks after it are scanned again. */
+   * cached and only the blocks after it are scanned again: from its end, also when
+   * [from, to] starts later, so that a chunk's record has no gaps. */
   async function balanceBlocks(from: number, to: number): Promise<number[]> {
     const out: number[] = [];
     const first = Math.floor(from / SCAN_CHUNK) * SCAN_CHUNK;
@@ -268,7 +302,7 @@ export async function chainStates(
       const lo = Math.max(from, c);
       const hi = Math.min(to, c + SCAN_CHUNK - 1);
       const finalHi = Math.min(hi, finalBlock);
-      const key = `balances:${m.chainId}:${contract}:accounts3:${m.configRevision ?? "legacy"}:${
+      const key = `balances:${m.chainId}:${contract}:accounts4:${m.configRevision ?? "legacy"}:${
         m.configAnchor?.hash ?? ""
       }:${c}`;
       const stored = cache && finalHi >= lo
@@ -278,10 +312,9 @@ export async function chainStates(
       const known = stored && stored.from <= lo && anchor?.hash === stored.hash
         ? stored
         : undefined;
-      const scanFrom = known ? Math.max(lo, known.to + 1) : lo;
-      const found = scanFrom <= hi ? await src.balanceChangeBlocks(scanFrom, hi) : [];
-      for (const b of known?.blocks ?? []) if (b >= lo && b <= hi) out.push(b);
-      out.push(...found.filter((b) => b >= scanFrom && b <= hi));
+      const scanFrom = known ? known.to + 1 : lo;
+      const found = scanFrom <= hi ? await src.balanceChangeBlocks(scanFrom, hi, cache) : [];
+      for (const b of [...(known?.blocks ?? []), ...found]) if (b >= lo && b <= hi) out.push(b);
       if (cache && finalHi >= lo && finalHi > (known?.to ?? -1)) {
         await cache.set(
           key,
@@ -298,7 +331,7 @@ export async function chainStates(
   }
 
   const wanted = new Set<number>([
-    ...pointBlocks.map((b) => b.block),
+    ...pointBlocks.map((b) => b.block).filter((b) => !since || b > since.block),
     ...opts.receiptBlocks.filter(inRange),
     ...events,
     nowBlock.block,

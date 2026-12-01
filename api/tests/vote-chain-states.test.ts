@@ -66,8 +66,10 @@ function node(o: {
   initialized?: boolean;
   ethOf?: (block: number, account: Hex) => bigint;
   logs?: Log[];
+  logsDown?: (address: Hex[]) => boolean;
 }) {
   const calls: { method: string; block?: string }[] = [];
+  const filters: { address: Hex[]; topics?: (Hex | Hex[] | null)[] }[] = [];
   const block = (n: number) => ({
     number: toHex(n),
     timestamp: toHex(n * SECS),
@@ -174,7 +176,9 @@ function node(o: {
           fromBlock: Hex;
           toBlock: Hex;
         };
+        if (o.logsDown?.([f.address].flat())) return Promise.reject(new Error("logs unavailable"));
         const addrs = [f.address].flat().map((a) => a.toLowerCase());
+        filters.push({ address: [f.address].flat(), topics: f.topics });
         if (addrs.length > 10) return Promise.reject(new Error("too many addresses"));
         const match = (want: Hex | Hex[] | null | undefined, got: Hex | undefined) =>
           want == null || [want].flat().map((x) => x.toLowerCase()).includes(got!.toLowerCase());
@@ -198,7 +202,7 @@ function node(o: {
       return Promise.reject(new Error("unexpected " + method));
     },
   }, { retryCount: 0 });
-  return { transport, calls };
+  return { transport, calls, filters };
 }
 
 Deno.test("a pruned RPC error on a past block propagates", async () => {
@@ -619,4 +623,164 @@ Deno.test("stateAt and stateAtHash preserve an uninitialized pool", async () => 
   const src = createStateSource(manifest(), "http://unused", transport);
   assertEquals((await src.stateAt(400)).poolInitialized, false);
   assertEquals((await src.stateAtHash!(400, toHex(400, { size: 32 }))).poolInitialized, false);
+});
+
+const ERC20 = parseAbiItem(
+  "event Transfer(address indexed from, address indexed to, uint256 value)",
+);
+const OTHER: Hex = "0x5000000000000000000000000000000000000005";
+const sentBy = (from: Hex, to: Hex, block: number, address: Hex = TOKEN): Log => ({
+  address,
+  block,
+  topics: encodeEventTopics({ abi: [ERC20], args: { from, to } }) as Hex[],
+  data: encodeAbiParameters([{ type: "uint256" }], [1n]),
+});
+const anyLog = (address: Hex, block: number): Log => ({
+  address,
+  block,
+  topics: [toEventSelector("SomethingElse()")],
+  data: "0x",
+});
+const accountSet = (id: bigint, account: Hex, block: number): Log => ({
+  address: CONTRACT,
+  block,
+  topics: encodeEventTopics({
+    abi: [parseAbiItem(
+      "event InitiativeConfigured(uint256 indexed initiativeId, address indexed account, uint256 goalUsd, bool rfp, uint256 groups)",
+    )],
+    args: { initiativeId: id, account },
+  }) as Hex[],
+  data: encodeAbiParameters([{ type: "uint256" }, { type: "bool" }, { type: "uint256" }], [
+    100n,
+    false,
+    0n,
+  ]),
+});
+const activityOf = (logs: Log[], m = manifest([{ asset: ZERO }, { asset: TOKEN }])) =>
+  createStateSource(m, "http://unused", node({ head: 1000, logs }).transport).activity!(100, 200);
+
+Deno.test("activity: true for each kind of log", async () => {
+  const kinds: Record<string, Log> = {
+    "any log of the round's contract": anyLog(CONTRACT, 150),
+    "a currency sent to an account": sentBy(OTHER, ACCOUNTS[1], 150),
+    "a currency sent by an account": sentBy(ACCOUNTS[0], OTHER, 150),
+    "ETH received by an account": safeLog("SafeReceived", ACCOUNTS[1], 150),
+    "an account's transaction": safeLog("ExecutionSuccess", ACCOUNTS[0], 150),
+  };
+  for (const [kind, log] of Object.entries(kinds)) {
+    assertEquals(await activityOf([log]), true, kind);
+    // Both ends of the range count, the blocks around it don't.
+    assertEquals(await activityOf([{ ...log, block: 100 }]), true, kind);
+    assertEquals(await activityOf([{ ...log, block: 200 }]), true, kind);
+    assertEquals(await activityOf([{ ...log, block: 99 }, { ...log, block: 201 }]), false, kind);
+  }
+});
+
+Deno.test("activity: false for an unrelated token, other people's transfers and a disabled currency", async () => {
+  const quiet = [
+    sentBy(OTHER, ACCOUNTS[0], 150, "0x6000000000000000000000000000000000000006"),
+    sentBy(OTHER, OTHER, 150),
+    anyLog(TOKEN, 150),
+    anyLog(OTHER, 150),
+  ];
+  assertEquals(await activityOf(quiet), false);
+  const m = manifest([{ asset: ZERO }, { asset: TOKEN }]);
+  const disabled = {
+    ...m,
+    currencies: m.currencies!.map((c) => c.asset === TOKEN ? { ...c, disabled: true } : c),
+  };
+  assertEquals(await activityOf([sentBy(OTHER, ACCOUNTS[0], 150)], disabled), false);
+  // A range with no block in it holds nothing.
+  const { transport } = node({ head: 1000, logs: [anyLog(CONTRACT, 150)] });
+  assertEquals(await createStateSource(m, "http://unused", transport).activity!(151, 150), false);
+});
+
+Deno.test("activity: the accounts in force over the range, corrections included", async () => {
+  const m = { ...manifest([{ asset: ZERO }, { asset: TOKEN }]), configRevision: "3" };
+  const setUp = [
+    accountSet(0n, ACCOUNTS[0], 1),
+    accountSet(1n, ACCOUNTS[1], 1),
+    accountSet(0n, OTHER, 50),
+  ];
+  assertEquals(await activityOf(setUp, m), false);
+  assertEquals(await activityOf([...setUp, sentBy(CONTRACT, OTHER, 150)], m), true);
+  assertEquals(await activityOf([...setUp, safeLog("SafeReceived", OTHER, 150)], m), true);
+  // The account it replaced is nobody's any more.
+  assertEquals(await activityOf([...setUp, safeLog("SafeReceived", ACCOUNTS[0], 150)], m), false);
+});
+
+Deno.test("activity: a failed read rejects, whichever it is", async () => {
+  const m = manifest([{ asset: ZERO }, { asset: TOKEN }]);
+  for (const down of [CONTRACT, TOKEN, ACCOUNTS[1]]) {
+    const { transport } = node({
+      head: 1000,
+      logsDown: (address) => address.some((a) => a.toLowerCase() === down.toLowerCase()),
+    });
+    await assertRejects(
+      () => createStateSource(m, "http://unused", transport).activity!(100, 200),
+      Error,
+      "logs unavailable",
+    );
+  }
+});
+
+Deno.test("ten addresses a filter", async () => {
+  const many = Array.from({ length: 35 }, (_, i) => toHex(0xa000 + i, { size: 20 }));
+  const tokens = Array.from({ length: 12 }, (_, i) => toHex(0xb000 + i, { size: 20 }));
+  const m = {
+    ...manifest(tokens.map((asset) => ({ asset }))),
+    slugs: many.map((_, i) => `s${i}`),
+    accounts: many,
+  };
+  const read = async (logs: Log[]) => {
+    const { transport, filters } = node({ head: 1000, logs });
+    const got = await createStateSource(m, "http://unused", transport).activity!(100, 200);
+    return { got, filters };
+  };
+  const { got, filters } = await read([]);
+  assertEquals(got, false);
+  assertEquals(filters.every((f) => f.address.length <= 10), true);
+  // Topic lists hold every account, as the balance scan's.
+  assertEquals(
+    filters.flatMap((f) => (f.topics ?? []).slice(1)).filter(Array.isArray).every((t) =>
+      t!.length === many.length
+    ),
+    true,
+  );
+  for (
+    const last of [
+      anyLog(CONTRACT, 150),
+      safeLog("SafeReceived", many[34], 150),
+      sentBy(OTHER, many[34], 150, tokens[11]),
+      sentBy(many[34], OTHER, 150, tokens[11]),
+    ]
+  ) assertEquals((await read([last])).got, true);
+});
+
+Deno.test("ethBalances: the accounts' balances at the block, in project order, as one string", async () => {
+  const ethOf = (b: number, a: Hex) =>
+    a.toLowerCase() === ACCOUNTS[0] ? 5n : a === ACCOUNTS[1] ? (b >= 150 ? 2n : 1n) : 9n;
+  const { transport, calls } = node({ head: 1000, ethOf });
+  const src = createStateSource(manifest([{ asset: ZERO }]), "http://unused", transport);
+  assertEquals([await src.ethBalances!(149), await src.ethBalances!(150)], ["5,1", "5,2"]);
+  assertEquals(calls, [{ method: "eth_call", block: toHex(149) }, {
+    method: "eth_call",
+    block: toHex(150),
+  }]);
+  // Corrections: the accounts in force at that block.
+  const m = { ...manifest([{ asset: ZERO }]), configRevision: "3" };
+  const logs = [
+    accountSet(1n, ACCOUNTS[1], 1),
+    accountSet(0n, ACCOUNTS[0], 2),
+    accountSet(0n, OTHER, 150),
+  ];
+  const fixed = createStateSource(m, "http://unused", node({ head: 1000, logs, ethOf }).transport);
+  assertEquals([await fixed.ethBalances!(149), await fixed.ethBalances!(150)], ["5,1", "9,2"]);
+  // A block the node can't serve is a failed read.
+  const pruned = node({ head: 1000, pruned: true, ethOf });
+  await assertRejects(
+    () =>
+      createStateSource(manifest([{ asset: ZERO }]), "http://unused", pruned.transport)
+        .ethBalances!(150),
+  );
 });

@@ -8,6 +8,7 @@ import {
   type Hex,
   multicall3Abi,
   parseAbiItem,
+  toEventSelector,
   toHex,
 } from "viem";
 import { SIGNED_BALLOTS_ABI } from "../../shared/vote/abi.ts";
@@ -174,12 +175,13 @@ function node(o: {
           toBlock: Hex;
         };
         const addrs = [f.address].flat().map((a) => a.toLowerCase());
+        if (addrs.length > 10) return Promise.reject(new Error("too many addresses"));
         const match = (want: Hex | Hex[] | null | undefined, got: Hex | undefined) =>
           want == null || [want].flat().map((x) => x.toLowerCase()).includes(got!.toLowerCase());
         const out = (o.logs ?? []).filter((l) =>
           addrs.includes(l.address.toLowerCase()) &&
           l.block >= Number(f.fromBlock) && l.block <= Number(f.toBlock) &&
-          f.topics.every((t, i) => match(t, l.topics[i]))
+          (f.topics ?? []).every((t, i) => match(t, l.topics[i]))
         );
         return Promise.resolve(out.map((l, i) => ({
           address: l.address,
@@ -285,40 +287,172 @@ Deno.test("replay refuses a pinned head replaced by a reorganization", async () 
   await assertRejects(() => src.head(), Error, "vote head changed during replay");
 });
 
-Deno.test("native balances: a block where an account's ETH balance changed, one multicall per block", async () => {
-  const { transport, calls } = node({
-    head: 1000,
-    ethOf: (b, a) => (a === ACCOUNTS[1] && b >= 105 ? 2n : 1n) + (b >= 108 ? 5n : 0n),
+/** A log a Safe emits: ETH in (SafeReceived), or a transaction or a module's. */
+const safeLog = (
+  event: "SafeReceived" | "ExecutionSuccess" | "ExecutionFromModuleSuccess",
+  account: Hex,
+  block: number,
+): Log => ({
+  address: account,
+  block,
+  topics: [toEventSelector(
+    {
+      SafeReceived: "SafeReceived(address,uint256)",
+      ExecutionSuccess: "ExecutionSuccess(bytes32,uint256)",
+      ExecutionFromModuleSuccess: "ExecutionFromModuleSuccess(address)",
+    }[event],
+  )],
+  data: "0x",
+});
+const ethScan = (o: Parameters<typeof node>[0], m = manifest([{ asset: ZERO }])) => {
+  const { transport, calls } = node(o);
+  return {
+    src: createStateSource(m, "http://unused", transport),
+    reads: () => calls.filter((c) => c.method === "eth_call").length,
+  };
+};
+
+Deno.test("native balances: the Safes' logs say where to look, not every block", async () => {
+  const { src, reads } = ethScan({
+    head: 5000,
+    logs: [
+      safeLog("SafeReceived", ACCOUNTS[1], 105),
+      safeLog("ExecutionSuccess", ACCOUNTS[0], 2108),
+      safeLog("ExecutionFromModuleSuccess", ACCOUNTS[0], 2500),
+    ],
+    ethOf: (b, a) =>
+      a === ACCOUNTS[1] ? (b >= 105 ? 2n : 1n) : 9n - (b >= 2108 ? 5n : 0n) - (b >= 2500 ? 1n : 0n),
   });
-  const src = createStateSource(manifest([{ asset: ZERO }]), "http://unused", transport);
-  assertEquals(await src.balanceChangeBlocks(100, 110), [105, 108]);
-  // Blocks 99..110: 99 is the one each change is compared with.
-  assertEquals(calls.filter((c) => c.method === "eth_call").length, 12);
+  assertEquals(await src.balanceChangeBlocks(100, 4000), [105, 2108, 2500]);
+  // 99 and 4000, and each logged block with the one before it.
+  assertEquals(reads(), 8);
 });
 
-Deno.test("native balances: a second scan reads only new blocks and the last few again", async () => {
-  // A change at 950, and one at 995 that a reorg moves to 996 before the second scan.
-  let moved = false;
-  const at = { head: 1000 };
-  const { transport, calls } = node({
+Deno.test("native balances: a log in a block that changed no balance is no event", async () => {
+  const { src } = ethScan({
+    head: 1000,
+    logs: [
+      safeLog("ExecutionSuccess", ACCOUNTS[0], 103),
+      safeLog("SafeReceived", ACCOUNTS[0], 105),
+    ],
+    ethOf: (b) => (b >= 105 ? 2n : 1n),
+  });
+  assertEquals(await src.balanceChangeBlocks(100, 110), [105]);
+});
+
+Deno.test("native balances: ETH that arrives without a log is still found", async () => {
+  // 1200 and 1201 leave no log (a validator withdrawal, a selfdestruct).
+  const { src } = ethScan({
+    head: 5000,
+    logs: [safeLog("SafeReceived", ACCOUNTS[0], 900)],
+    ethOf: (b, a) =>
+      a === ACCOUNTS[0]
+        ? (b >= 900 ? 3n : 1n) + (b >= 1201 ? 1n : 0n)
+        : (b >= 1200 ? 7n : 0n) + (b >= 3000 ? 1n : 0n),
+  });
+  assertEquals(await src.balanceChangeBlocks(100, 4000), [900, 1200, 1201, 3000]);
+});
+
+Deno.test("native balances: an unlogged arrival spent later in full is found at both blocks", async () => {
+  const { src } = ethScan({
+    head: 1000,
+    logs: [safeLog("ExecutionSuccess", ACCOUNTS[0], 180)],
+    ethOf: (b, a) => (a === ACCOUNTS[0] && b >= 150 && b < 180 ? 6n : 1n),
+  });
+  assertEquals(await src.balanceChangeBlocks(100, 200), [150, 180]);
+});
+
+Deno.test("native balances: a later scan follows a reorganization", async () => {
+  const at = { head: 1000, block: 995 };
+  const { src } = ethScan({
     get head() {
       return at.head;
     },
-    ethOf: (b) => (b >= 950 ? 2n : 1n) + (b >= (moved ? 996 : 995) ? 5n : 0n),
+    get logs() {
+      return [safeLog("SafeReceived", ACCOUNTS[0], at.block)];
+    },
+    ethOf: (b, a) => (a === ACCOUNTS[0] && b >= at.block ? 5n : 1n),
   });
-  const src = createStateSource(manifest([{ asset: ZERO }]), "http://unused", transport);
-  const ethCalls = () => calls.filter((c) => c.method === "eth_call").length;
-  assertEquals(await src.balanceChangeBlocks(900, 1000), [950, 995]);
-  assertEquals(ethCalls(), 102); // 899..1000
-  moved = true;
-  at.head = 1005;
-  assertEquals(await src.balanceChangeBlocks(900, 1005), [950, 996]);
-  // Blocks to 988 were 12 deep at the first scan: kept. 989..1005 again, against 988.
-  assertEquals(ethCalls() - 102, 18);
-  // Nothing new: only the shallow tail again.
-  const before = ethCalls();
-  assertEquals(await src.balanceChangeBlocks(900, 1005), [950, 996]);
-  assertEquals(ethCalls() - before, 13); // 994..1005, against 993
+  assertEquals(await src.balanceChangeBlocks(900, 1000), [995]);
+  Object.assign(at, { head: 1005, block: 996 });
+  assertEquals(await src.balanceChangeBlocks(900, 1005), [996]);
+});
+
+Deno.test("native balances: the same blocks as reading every block, over random histories", async () => {
+  let seed = 7;
+  const rand = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  for (let round = 0; round < 40; round++) {
+    const logs: Log[] = [];
+    const balances = new Map(ACCOUNTS.map((a) => [a, [0n]]));
+    for (let b = 1; b <= 300; b++) {
+      for (const a of ACCOUNTS) {
+        const own = balances.get(a)!;
+        let x = own[b - 1];
+        if (rand(40) === 0) {
+          x += BigInt(1 + rand(3));
+          if (rand(2)) logs.push(safeLog("SafeReceived", a, b));
+        }
+        if (x > 0n && rand(40) === 0) {
+          x -= BigInt(1 + rand(Number(x)));
+          logs.push(safeLog("ExecutionSuccess", a, b));
+        }
+        if (rand(60) === 0) logs.push(safeLog("ExecutionSuccess", a, b));
+        own.push(x);
+      }
+    }
+    const ethOf = (b: number, a: Hex) =>
+      balances.get(ACCOUNTS.find((x) => x === a.toLowerCase())!)![Math.min(b, 300)];
+    const every = Array.from({ length: 281 }, (_, i) => i + 10).filter((b) =>
+      ACCOUNTS.some((a) => ethOf(b, a) !== ethOf(b - 1, a))
+    );
+    const { src } = ethScan({ head: 320, logs, ethOf });
+    assertEquals(await src.balanceChangeBlocks(10, 290), every);
+  }
+});
+
+Deno.test("native balances: the logs of many accounts are read ten at a time", async () => {
+  const many = Array.from({ length: 150 }, (_, i) => toHex(0xa000 + i, { size: 20 }));
+  const { src, reads } = ethScan({
+    head: 1000,
+    logs: [safeLog("SafeReceived", many[140], 105)],
+    ethOf: (b, a) => (a.toLowerCase() === many[140] && b >= 105 ? 2n : 1n),
+  }, {
+    ...manifest([{ asset: ZERO }]),
+    slugs: many.map((_, i) => `s${i}`),
+    accounts: many,
+  });
+  assertEquals(await src.balanceChangeBlocks(100, 900), [105]);
+  assertEquals(reads(), 4);
+});
+
+Deno.test("a Safe that wraps its ETH and sells it in a TWAP: the wrap and each part are events", async () => {
+  // The round counts ETH and DAI (TOKEN), not WETH. Wrapping is one Safe transaction (its
+  // WETH deposit is no Transfer); CoW settles each part with no Safe transaction at all.
+  const WETH: Hex = "0x6000000000000000000000000000000000000006";
+  const SETTLEMENT: Hex = "0x7000000000000000000000000000000000000007";
+  const transfer = parseAbiItem(
+    "event Transfer(address indexed from, address indexed to, uint256 value)",
+  );
+  const sent = (address: Hex, from: Hex, to: Hex, block: number): Log => ({
+    address,
+    block,
+    topics: encodeEventTopics({ abi: [transfer], args: { from, to } }) as Hex[],
+    data: encodeAbiParameters([{ type: "uint256" }], [1n]),
+  });
+  const [safe] = ACCOUNTS;
+  const { src, reads } = ethScan({
+    head: 1000,
+    logs: [
+      safeLog("ExecutionSuccess", safe, 110),
+      sent(WETH, safe, SETTLEMENT, 115),
+      sent(TOKEN, SETTLEMENT, safe, 115),
+      sent(WETH, safe, SETTLEMENT, 415),
+      sent(TOKEN, SETTLEMENT, safe, 415),
+    ],
+    ethOf: (b, a) => (a === safe && b < 110 ? 8n : 0n),
+  }, manifest([{ asset: ZERO }, { asset: TOKEN }]));
+  assertEquals(await src.balanceChangeBlocks(100, 500), [110, 115, 415]);
+  assertEquals(reads(), 4);
 });
 
 Deno.test("ERC-20 balances: a Transfer to or from an account; others are not seen", async () => {

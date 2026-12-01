@@ -38,8 +38,8 @@ export interface StateSource {
   stateAtHash?(block: number, hash: `0x${string}`): ReturnType<StateSource["stateAt"]>;
   accountingEventBlocks(from: number, to: number): Promise<number[]>;
   /** Blocks in [from, to] where any account's balance in any registered currency changed:
-   * ERC-20 Transfer logs to or from an account, and native balances read block by block
-   * (a source may keep blocks it has scanned deep enough, and read only the rest again). */
+   * ERC-20 Transfer logs to or from an account, and native balances compared around the
+   * accounts' own logs. */
   balanceChangeBlocks(from: number, to: number): Promise<number[]>;
 }
 /** Finality evidence must identify a canonical block hash within this replay's head. */

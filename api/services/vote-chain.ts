@@ -616,23 +616,19 @@ const ERC20_TRANSFER = parseAbiItem(
 const NATIVE = /^0x0{40}$/i;
 /** Native balance multicalls in flight at once (one per block). */
 const BALANCE_READS = 8;
-/** Most blocks whose native scan is kept in memory (the oldest go first). */
-const NATIVE_MEMO = 20_000;
+/** Addresses in one log filter: publicnode, Sepolia's default, takes ten at most. */
+const LOG_ADDRESSES = 10;
 
 /** The round's chain states read from an RPC (an archive node, for past blocks):
  * shared/vote/chain-states.ts turns them into the replay's states. Every read names its
  * block; a node that can't serve it fails the read. */
 export type StateSourceMemo = {
-  nativeScans: Map<string, Map<number, boolean>>;
   histories: Map<number, Promise<AccountChange[]>>;
-  anchors: Map<string, { block: number; hash: Hex }>;
   /** A pinned manifest's shared reads, and what outlives a pin (./vote-pinned.ts). */
   pins: PinMemo;
 };
 export const stateSourceMemo = (): StateSourceMemo => ({
-  nativeScans: new Map(),
   histories: new Map(),
-  anchors: new Map(),
   pins: pinMemo(),
 });
 
@@ -644,9 +640,7 @@ export function createStateSource(
 ): StateSource {
   const pub = createPublicClient({ chain: voteChain(m), transport }) as PublicClient;
   const pinned = pinnedReads(pub, m, memo.pins);
-  /** Native balance scans through a canonical finalized anchor are reused. Newer
-   * blocks are scanned again; the KV cache shares finalized scans across instances. */
-  const { nativeScans, histories } = memo;
+  const { histories } = memo;
   const before = memo.pins.before;
   const final = memo.pins.finalBlocks;
   const readBlock = async (n: number) => {
@@ -688,13 +682,78 @@ export function createStateSource(
     return [...out].sort((x, y) => x - y);
   };
 
+  /** The blocks in [from, to] where an account's ETH balance changed. The accounts are
+   * Safes (v1.3.0 or later): one logs when ETH arrives by a call (SafeReceived, internal
+   * transfers too) and whenever it sends (ExecutionSuccess or Failure, or a module's). So
+   * balances are compared around the blocks with a log of an account, whichever it is.
+   * Between two of those ETH can only arrive (a validator withdrawal, a selfdestruct): equal
+   * balances mean no change, and unequal ones are halved down to the blocks. A test round's
+   * placeholder accounts, which nobody controls, only receive too. */
+  const nativeChanges = async (
+    from: number,
+    to: number,
+    accounts: Hex[],
+  ): Promise<number[]> => {
+    const groups = Array.from(
+      { length: Math.ceil(accounts.length / LOG_ADDRESSES) },
+      (_, i) => accounts.slice(i * LOG_ADDRESSES, (i + 1) * LOG_ADDRESSES),
+    );
+    // In the same tick, so one HTTP request (voteTransport batches).
+    const logged = new Set(
+      (await Promise.all(groups.map((address) =>
+        logBlocks(
+          from,
+          to,
+          (fromBlock, toBlock) => pub.getLogs({ address, fromBlock, toBlock }),
+        )
+      ))).flat(),
+    );
+    const ethAt = async (block: number) =>
+      (await pub.multicall({
+        blockNumber: BigInt(block),
+        batchSize: 0,
+        multicallAddress: MULTICALL3,
+        allowFailure: false,
+        contracts: accounts.map((a) => ({
+          address: MULTICALL3,
+          abi: multicall3Abi,
+          functionName: "getEthBalance",
+          args: [a],
+        })),
+      }) as bigint[]).join();
+    const balances = new Map<number, string>();
+    const read = async (blocks: number[]) => {
+      const missing = [...new Set(blocks)].filter((b) => !balances.has(b));
+      for (let i = 0; i < missing.length; i += BALANCE_READS) {
+        const batch = missing.slice(i, i + BALANCE_READS);
+        const got = await Promise.all(batch.map(ethAt));
+        for (const [k, b] of batch.entries()) balances.set(b, got[k]);
+      }
+    };
+    const points = [
+      ...new Set([from - 1, to, ...[...logged].flatMap((b) => [b - 1, b])]),
+    ].sort((a, b) => a - b);
+    await read(points);
+    const out: number[] = [];
+    let spans = points.slice(1).map((hi, i): [number, number] => [points[i], hi]);
+    while (spans.length) {
+      const changed = spans.filter(([lo, hi]) => balances.get(lo) !== balances.get(hi));
+      const halved: [number, number][] = [];
+      for (const [lo, hi] of changed) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (hi - lo === 1) out.push(hi);
+        else halved.push([lo, mid], [mid, hi]);
+      }
+      await read(halved.map(([, hi]) => hi));
+      spans = halved;
+    }
+    return out;
+  };
+
   const scanBalances = async (from: number, to: number, accounts: Hex[]): Promise<number[]> => {
     const currencies = (m.currencies ?? []).slice(1).filter((c) => !c.disabled);
     if (!currencies.length) return [];
     if (!accounts.length) return [];
-    const key = accounts.join().toLowerCase();
-    let nativeSeen = nativeScans.get(key);
-    if (!nativeSeen) nativeScans.set(key, nativeSeen = new Map());
     const tokens = currencies.map((c) => c.asset).filter((a) => !NATIVE.test(a));
     const out = new Set<number>();
     if (tokens.length) {
@@ -711,50 +770,7 @@ export function createStateSource(
       }
     }
     if (currencies.some((c) => NATIVE.test(c.asset))) {
-      const final = await pub.getBlock({ blockTag: "finalized" });
-      const finalNumber = Number(final.number);
-      // A memo belongs to this finalized prefix; discard it if that anchor was replaced.
-      const anchorKey = `anchor:${key}`;
-      const anchor = memo.anchors.get(anchorKey);
-      if (anchor && (await blockAt(anchor.block)).hash !== anchor.hash) nativeSeen.clear();
-      memo.anchors.set(anchorKey, { block: finalNumber, hash: final.hash! });
-      // No log for an internal transfer: each block's balances against the block before.
-      const ethAt = (block: number) =>
-        pub.multicall({
-          blockNumber: BigInt(block),
-          batchSize: 0,
-          multicallAddress: MULTICALL3,
-          allowFailure: false,
-          contracts: accounts.map((a) => ({
-            address: MULTICALL3,
-            abi: multicall3Abi,
-            functionName: "getEthBalance",
-            args: [a],
-          })),
-        }) as Promise<bigint[]>;
-      // Previously finalized blocks are known; scan the unfinalized tail again.
-      let start = from;
-      for (; start <= to && nativeSeen.has(start); start++) {
-        if (nativeSeen.get(start)) out.add(start);
-      }
-      let before = start <= to ? await ethAt(start - 1) : [];
-      for (let a = start; a <= to; a += BALANCE_READS) {
-        const batch = Array.from(
-          { length: Math.min(BALANCE_READS, to - a + 1) },
-          (_, i) => a + i,
-        );
-        const reads = await Promise.all(batch.map(ethAt));
-        for (const [i, now] of reads.entries()) {
-          const changed = now.some((x, j) => x !== before[j]);
-          if (changed) out.add(batch[i]);
-          if (batch[i] <= finalNumber) nativeSeen.set(batch[i], changed);
-          before = now;
-        }
-      }
-      for (const b of nativeSeen.keys()) {
-        if (nativeSeen.size <= NATIVE_MEMO) break;
-        nativeSeen.delete(b);
-      }
+      for (const b of await nativeChanges(from, to, accounts)) out.add(b);
     }
     return [...out].sort((x, y) => x - y);
   };

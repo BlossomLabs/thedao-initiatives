@@ -50,8 +50,7 @@ export function wholeSource({ source, chain }: VoteRound): JobSource {
     /** The newest block at or before `final` whose own moment is at or before `time`. */
     async finalUpTo(final, time) {
       if (final.timestamp + 1 <= time) return final;
-      const { block, timestamp } = await blockAt((await source.blockBefore(time)).block);
-      const { hash } = await blockAt(block);
+      const { block, timestamp, hash } = await blockAt((await source.blockBefore(time)).block);
       if (!hash || timestamp >= time || block > final.block) {
         throw new Error(`no final block before ${time}`);
       }

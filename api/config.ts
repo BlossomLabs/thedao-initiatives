@@ -161,6 +161,9 @@ export interface Config {
   /** DONATION_DISCOVERY: `logs` (the default) scans the chain's event logs for every Safe at
    * once (services/donation-scan.ts); `safe-api` asks the Safe Transaction Service per Safe. */
   donationDiscovery: "safe-api" | "logs";
+  /** VOTE_CHANGES_JOB: `off` stops the vote's change log job (services/vote-changes-job.ts);
+   * the log is still served. */
+  voteChangesJob: boolean;
   /** RATE_LIMIT_MODE: `enforce` refuses over the cap; `observe` counts and logs a breach but
    * allows (except ALWAYS_ENFORCED_RATE_LIMITS); `off` neither counts nor logs (live sessions
    * where a room shares one IP). */
@@ -268,6 +271,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     operationalSigners: list(env.OPERATIONAL_SIGNERS),
     safeApiKey: (env.SAFE_API_KEY ?? "").trim(),
     donationDiscovery: (env.DONATION_DISCOVERY ?? "").trim() === "safe-api" ? "safe-api" : "logs",
+    voteChangesJob: (env.VOTE_CHANGES_JOB ?? "").trim().toLowerCase() !== "off",
     safeSyncTtlSecs: Number.isFinite(syncTtl) && syncTtl > 0
       ? Math.max(60, Math.floor(syncTtl))
       : 600,

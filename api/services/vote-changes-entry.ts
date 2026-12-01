@@ -15,7 +15,8 @@ export function entryWriter(
   { db }: Pick<Deps, "db">,
   d: VoteRound,
   src: JobSource,
-  o: { final: Pinned; confirm: () => Promise<void>; say: (e: unknown) => void },
+  /** `marks`: an entry of a final block is final at once. */
+  o: { final: Pinned; marks: boolean; confirm: () => Promise<void>; say: (e: unknown) => void },
 ) {
   const blocks = (): BlockSource => {
     if (!d.blocks) throw new Error("no block source");
@@ -46,11 +47,12 @@ export function entryWriter(
       block: { block, hash },
     });
     const { moment, at, moved, amounts } = c;
+    const final = moment <= o.final.timestamp + 1;
     const entry: Entry = {
       ...{ moment, at, moved, amounts },
       block: { block, hash },
       causes: [...causes],
-      final: moment <= o.final.timestamp + 1,
+      final: final && o.marks,
     };
     const fits = () => entry.causes.length <= MAX_CAUSES && entryFits(entry, c.picture);
     while (entry.causes.length && !fits()) {
@@ -61,7 +63,7 @@ export function entryWriter(
       o.say(`the entry at ${moment} leaves out ${entry.left} causes of ${causes.length}`);
     }
     // A block that isn't final was read by its number.
-    if (!entry.final) await o.confirm();
+    if (!final) await o.confirm();
     return entry;
   };
 }

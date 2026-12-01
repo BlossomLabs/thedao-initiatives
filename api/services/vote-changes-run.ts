@@ -83,14 +83,19 @@ const drop = async (r: Run) => {
   await dropCheckpoint(r.deps.db.kv, r.m);
 };
 /** Takes out the entries from `moment` on; a checkpoint that would then be past the log goes
- * in the same write. */
-const truncate = async (r: Run, moment: number, checkpoint: boolean) => {
+ * in the same write. Entries that are final go only for a repair. */
+const truncate = async (r: Run, moment: number, checkpoint: boolean, repair = false) => {
   await live(r.deps);
   const gone = checkpoint ? [checkpointPointer(r.m)] : [];
   // Nothing to take out from there: the next run looks at all of the log.
   if (checkpoint && moment > r.at.moment) await dropCheckpoint(r.deps.db.kv, r.m);
-  await reread(r, await r.log.truncateFrom(moment, r.at.token, gone));
+  await reread(r, await r.log.truncateFrom(moment, r.at.token, { repair, gone }));
   if (checkpoint) r.from = null;
+};
+/** What the log says up to a final block was compared with a replay: it stays. */
+const markFinal = async (r: Run, { block, timestamp }: ChainBlock) => {
+  await live(r.deps);
+  await r.log.finalize(block, r.at.token, timestamp + 1);
 };
 const replay = async (r: Run, from: Checkpoint | null) => {
   await live(r.deps);
@@ -145,10 +150,9 @@ export async function begin(deps: JobDeps, d: VoteRound): Promise<Run | null> {
   const key = checkpointKey(m);
   // Closed, all of it final.
   if (from?.fold.settled.length === 3 && !open.length) return null;
-  // Closed without a pool: a tier that settled would be in the log.
+  // Closed without a pool, all of it final: a tier that settled would be in the log.
   const { checked } = at;
-  const end = Math.max(...tallyTimes(m.schedule));
-  if (!from && !at.moment && checked?.key === key && checked.time + 1 >= end) return null;
+  if (!from && !at.moment && checked?.key === key && checked.ended) return null;
 
   const src = wholeSource(d);
   const final = await finalizedBlock(src, head);
@@ -164,7 +168,9 @@ export async function begin(deps: JobDeps, d: VoteRound): Promise<Run | null> {
 const canonical = async ({ src }: Run, b: Pick<ChainBlock, "block" | "hash">) =>
   (await src.blockAt(b.block)).hash === b.hash;
 
-/** Takes out the entries whose block is gone, and marks those whose block is final now. */
+/** Takes out the entries whose block is gone, and marks those up to the checkpoint final (a
+ * run cut short after it saved the checkpoint left them). The rest are marked once this run
+ * has compared them. */
 export async function settleOpen(r: Run): Promise<void> {
   const gone = await firstGone(r.src, r.open, r.head);
   if (gone) {
@@ -172,7 +178,7 @@ export async function settleOpen(r: Run): Promise<void> {
     await truncate(r, gone.moment, r.from !== null && gone.moment <= r.from.fold.time);
     r.open = r.open.filter((e) => e.moment < gone.moment);
   }
-  const { head, final, from, at, open } = r;
+  const { head, from, at, open } = r;
   if (
     at.moment > head.timestamp + 1 || (at.checked?.block ?? 0) > head.block ||
     (from?.block.block ?? 0) > head.block
@@ -181,12 +187,7 @@ export async function settleOpen(r: Run): Promise<void> {
     say(r, `the checkpoint's block ${from.block.block} isn't canonical: replaying it all`);
     r.from = null;
   }
-  const late = open.find((e) => e.moment > final.timestamp + 1);
-  const upTo = Math.min(final.block, late ? late.block.block - 1 : Infinity);
-  if (open.some((e) => e.block.block <= upTo)) {
-    await live(r.deps);
-    await r.log.finalize(upTo, at.token);
-  }
+  if (r.from && open.some((e) => e.moment <= r.from!.fold.time)) await markFinal(r, r.from.block);
 }
 
 /** The log was walked up to the head. */
@@ -194,21 +195,26 @@ async function setChecked(r: Run, eth: string): Promise<void> {
   await confirm(r);
   await live(r.deps);
   const { block, timestamp: time, hash } = r.head;
-  await reread(r, await r.log.setChecked({ block, hash, time, eth, key: r.key }, r.at.token));
+  const ended = r.final.timestamp + 1 >= Math.max(...tallyTimes(r.m.schedule));
+  const checked = { block, hash, time, eth, key: r.key, ...(ended ? { ended } : {}) };
+  await reread(r, await r.log.setChecked(checked, r.at.token));
 }
 
 /** Saved only while the log is as this run left it: a checkpoint never ends up past it. */
-async function save(r: Run, c: Checkpoint): Promise<void> {
+async function save(r: Run, c: Checkpoint): Promise<boolean> {
   await live(r.deps);
   try {
     await saveCheckpoint(r.deps.db.kv, r.m, c, r.log.at(r.at.token));
+    return true;
   } catch (e) {
     say(r, e); // The one before stands.
+    return false;
   }
 }
 
 /** Whether nothing happened, since the last check and in the blocks that became final. Then
- * the checked block is the head, and the checkpoint goes over the blocks that hold nothing.
+ * the checked block is the head, and the checkpoint goes over the blocks that hold nothing,
+ * nor an entry (it would be past one that was never compared).
  * (The opening is no tally: before it, nothing is checked.) */
 export async function quiet(r: Run): Promise<boolean> {
   const { m, src, head, final, from, at: { checked } } = r;
@@ -222,8 +228,9 @@ export async function quiet(r: Run): Promise<boolean> {
     !await nothing({ ...checked, timestamp: checked.time }, head)
   ) return false;
   const further = final.block > from.block.block;
+  const passed = r.open.some((e) => e.moment > from.fold.time && e.moment <= final.timestamp + 1);
   if (
-    further && (!await nothing(from.block, final) ||
+    further && (passed || !await nothing(from.block, final) ||
       await src.ethBalances(final.block) !== await src.ethBalances(from.block.block))
   ) return false;
   if (checked.hash === head.hash) await confirm(r);
@@ -237,7 +244,10 @@ export async function quiet(r: Run): Promise<boolean> {
 export async function replayHead(r: Run): Promise<Round> {
   const round = await goingOn(r, () => replay(r, r.from));
   if (round.head.block !== r.head.block) throw new Error("the replay is of another head");
-  if (!r.from) await keepConfirmed(r, round);
+  if (!r.from) {
+    await keepConfirmed(r, round);
+    await markFinal(r, r.final);
+  }
   return round;
 }
 
@@ -251,7 +261,7 @@ async function keepConfirmed(r: Run, full: Round): Promise<void> {
 }
 async function rewrite(r: Run, first: number): Promise<void> {
   say(r, `entries from ${first} on aren't the replay's: they are written again`);
-  await truncate(r, first, true);
+  await truncate(r, first, true, true);
 }
 
 /** Appends what changed since the log's head, within the budget but one entry at least.
@@ -270,6 +280,7 @@ export async function walk(r: Run, round: Round, budgetMs: number): Promise<numb
   );
   const write = entryWriter(r.deps, r.d, r.src, {
     final: r.final,
+    marks: !r.from,
     confirm: () => confirm(r),
     say: (e) => say(r, e),
   });
@@ -289,7 +300,8 @@ export async function walk(r: Run, round: Round, budgetMs: number): Promise<numb
 
 /** Moves the checkpoint to the newest final block the log was walked to: one that a replay
  * from the beginning gives too, where that is due, and whose blocks the log tells as they
- * are now that they are final. False: it was dropped instead. */
+ * are now that they are final: its entries up to there are marked. False: it was dropped
+ * instead. */
 export async function advance(r: Run, round: Round, walked: number): Promise<boolean> {
   const { m, from } = r;
   const target = await r.src.finalUpTo(r.final, walked);
@@ -322,6 +334,6 @@ export async function advance(r: Run, round: Round, walked: number): Promise<boo
       return false;
     }
   }
-  await save(r, next);
+  if (await save(r, next) && from) await markFinal(r, target);
   return true;
 }

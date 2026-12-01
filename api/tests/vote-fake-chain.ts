@@ -1,11 +1,13 @@
 /** A chain the vote's change log job runs against: blocks every 12 s, a settable head and
  * finalized block, reorganisations by hash, every kind of input, prices that drift, reads
  * that fail, and a count of every read. The state at a block is folded from its events. */
+import { assert, assertEquals } from "@std/assert";
 import { type Hex, keccak256, pad, toHex, zeroAddress, zeroHash } from "viem";
 import type { VoteManifest } from "../../shared/vote/manifest.ts";
 import type { BadgeMove, BallotEvent } from "../../shared/vote/replay-round.ts";
 import { type TranscriptEvent, transcriptOf } from "../../shared/vote/transcript.ts";
 import { TOKENS } from "../config.ts";
+import type { changeLog, Entry } from "../services/vote-change-log.ts";
 import type { BlockSource, ProjectConfig, Transfer } from "../services/vote-block-source.ts";
 import type { VoteRound } from "../services/vote-chain.ts";
 import type { RoundLog } from "../services/vote-pinned.ts";
@@ -476,4 +478,29 @@ function apply(before: State | null, n: number, events: Ev[]): State {
     }
   }
   return s;
+}
+
+/** What a reader who looks at any time sees of an entry that was ever final. */
+export function finalReader() {
+  let held: Entry[] = [];
+  let rewrites = 0;
+  return {
+    get rewrites() {
+      return rewrites;
+    },
+    get held() {
+      return held.length;
+    },
+    async look(log: ReturnType<typeof changeLog>, why = "") {
+      const { entries, head } = await log.page(0, 500);
+      assert(head.rewrites >= rewrites, `${why}: rewrites went down`);
+      if (head.rewrites === rewrites) {
+        assertEquals(entries.slice(0, held.length), held, `${why}: a final entry changed`);
+      }
+      const first = entries.findIndex((e) => !e.final);
+      held = first < 0 ? entries : entries.slice(0, first);
+      assert(entries.slice(held.length).every((e) => !e.final), `${why}: not a prefix`);
+      rewrites = head.rewrites;
+    },
+  };
 }

@@ -44,7 +44,8 @@ export interface StateSource {
   balanceChangeBlocks(from: number, to: number, cache?: StateCache): Promise<number[]>;
   /** Whether [from, to] holds anything that could change the round, from logs alone: any
    * log of the round's contract, any Transfer of a round currency to or from an account,
-   * any log an account emitted, or a burn or mint on the badge contract. A failed read rejects: it is never "no activity". */
+   * any log an account emitted, or a burn or mint on the badge contract. A failed read
+   * rejects: it is never "no activity". */
   activity?(from: number, to: number): Promise<boolean>;
   /** The accounts' ETH balances at `block`, in project order, as one string to compare
    * with another block's (ETH may arrive without a log). */

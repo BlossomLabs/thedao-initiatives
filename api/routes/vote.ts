@@ -9,6 +9,7 @@ import { isValidBallotShape, tierName } from "../../shared/vote/ballot.ts";
 import { voteTypedData } from "../../shared/vote/typed-data.ts";
 import { contractOwner, recordCall } from "../../shared/vote/record.ts";
 import { kvStateCache, type VoteRound } from "../services/vote-chain.ts";
+import { roundPrefix } from "../services/vote-checkpoint.ts";
 import { RelayBudgetError } from "../services/vote-relay-policy.ts";
 import { changeJson, changeLog, LogBusy } from "../services/vote-change-log.ts";
 import { currentVote } from "../services/vote-active.ts";
@@ -54,6 +55,9 @@ const RULE_REVERT = /\b(BallotTooSmall|TooFewIndependent|BadProof|GroupOverHalf|
  * than this many ballots' gas at the current gas price. */
 const RELAY_FLOOR_BALLOTS = 2n;
 const BALLOTS_CACHE_SECS = 5;
+/** A page of the change log is reused this long in an isolate, this many of them. */
+const CHANGES_CACHE_SECS = 5;
+const CHANGES_PAGES = 64;
 /** A replay pinned to one head block (the manifest's `readAt`: every read names that
  * block, so the replay is the same however often it runs) is reused this long. The key
  * changes with the next head, so a new ballot still shows at the next block; the cap keeps
@@ -859,6 +863,41 @@ export function voteRoutes(deps: Deps) {
     return c.json(withAhead(body, await nextFor(d, st), await finalFor(d, st, fk), ik));
   });
 
+  /** A page of the change log as the route serves it. */
+  const changesPage = async ({ manifest: m }: VoteRound, after: number, size: number) => {
+    const { entries, next, head } = await changeLog(deps.db.kv, m).page(after, size);
+    const { moment, checked, rewrites } = head;
+    return {
+      changes: entries.map((e) => changeJson(e, m)),
+      next,
+      /** How far the log runs (`checkedAt` null: nothing checked yet, or not since a
+       * truncation), and how often entries that were final were written again. */
+      head: {
+        moment,
+        checkedAt: checked && checked.time,
+        block: checked && { number: checked.block, hash: checked.hash },
+        rewrites,
+      },
+    };
+  };
+  /** The pages read in the last seconds, or being read. */
+  const changesPages = new Map<string, { at: number; page: ReturnType<typeof changesPage> }>();
+  const recentChanges = (d: VoteRound, after: number, size: number) => {
+    const key = [...roundPrefix(d.manifest), after, size].join(":");
+    const now = deps.now();
+    const known = changesPages.get(key);
+    if (known && now >= known.at && now - known.at < CHANGES_CACHE_SECS) return known.page;
+    const entry = { at: now, page: changesPage(d, after, size) };
+    changesPages.delete(key);
+    if (changesPages.size >= CHANGES_PAGES) {
+      changesPages.delete(changesPages.keys().next().value!);
+    }
+    changesPages.set(key, entry);
+    entry.page.catch(() => {
+      if (changesPages.get(key) === entry) changesPages.delete(key);
+    });
+    return entry.page;
+  };
   /** Every change to TheDAO's ballot, oldest first, from the log the minute job writes:
    * nothing is replayed. An entry that isn't final may still change or go. */
   r.get("/changes", async (c) => {
@@ -868,23 +907,11 @@ export function voteRoutes(deps: Deps) {
       throw fail(400, "bad_query", "after is a moment (0 or more), limit is 1 to 500.");
     }
     const d = await dc();
-    const { slugs } = d.manifest;
-    const { entries, next, head } = await changeLog(deps.db.kv, d.manifest).page(after, size)
-      .catch((e) => {
-        if (!(e instanceof LogBusy)) throw e;
-        throw fail(503, "busy", "The log is being written; try again in a moment.");
-      });
-    const { checked } = head;
-    return c.json({
-      changes: entries.map((e) => changeJson(e, slugs)),
-      next,
-      /** How far the log runs (null: nothing checked yet, or not since a truncation). */
-      head: checked && {
-        moment: head.moment,
-        checkedAt: checked.time,
-        block: { number: checked.block, hash: checked.hash },
-      },
+    const page = await recentChanges(d, after, size).catch((e) => {
+      if (!(e instanceof LogBusy)) throw e;
+      throw fail(503, "busy", "The log is being written; try again in a moment.");
     });
+    return c.json(page);
   });
 
   // Accepted ballots are derived from the same short-lived in-memory replay as results.

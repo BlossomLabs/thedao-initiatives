@@ -3,14 +3,15 @@
  * ballot after it and the block last checked). The head decides what is in the log: an
  * entry past it is never shown. A write is made from a head that was read earlier (its
  * token) and lands only while the log is still at it, so of two writers (a job whose lock
- * expired) one is refused and nothing of the other's is lost. Not a dataset key (api/db/dataset.ts): it is rebuilt from the chain. */
+ * expired) one is refused and nothing of the other's is lost. Not a dataset key
+ * (api/db/dataset.ts): it is rebuilt from the chain. */
 import type { Hex } from "viem";
 import type { Tier } from "../../shared/vote/ballot.ts";
 import type { Change } from "../../shared/vote/changes.ts";
 import { fromText, type Picture, toText } from "../../shared/vote/checkpoint.ts";
 import { diff } from "../../shared/vote/last-change.ts";
 import type { VoteManifest } from "../../shared/vote/manifest.ts";
-import type { LoggedCause } from "./vote-changes.ts";
+import { decimalsOf, type LoggedCause } from "./vote-changes.ts";
 import { roundPrefix } from "./vote-checkpoint.ts";
 
 export type Entry = Omit<Change, "picture" | "block" | "causes"> & {
@@ -21,7 +22,15 @@ export type Entry = Omit<Change, "picture" | "block" | "causes"> & {
   final: boolean;
 };
 /** The block the last job run looked at, and what it compares the next one with. */
-export type Checked = { block: number; hash: Hex; time: number; eth: string; key: string };
+export type Checked = {
+  block: number;
+  hash: Hex;
+  time: number;
+  eth: string;
+  key: string;
+  /** Every cutoff of the round was in final blocks by then. */
+  ended?: boolean;
+};
 /** The head as it was read: what a write made from it is checked against. Opaque. */
 export type Token = string | null;
 /** The log is not at the token a writer had. */
@@ -30,7 +39,13 @@ export class HeadMoved extends Error {}
 export class StrayEntries extends Error {}
 /** The log kept changing under a reader. */
 export class LogBusy extends Error {}
-export type LogHead = { moment: number; picture: Picture; checked: Checked | null };
+export type LogHead = {
+  moment: number;
+  picture: Picture;
+  checked: Checked | null;
+  /** How often final entries were taken out: while it stays, none of them changes. */
+  rewrites: number;
+};
 
 /** As stored: with what the entry made of each project it names (null: off the ballot). */
 type Stored = Entry & { after: Map<number, { tier: Tier; award: bigint } | null> };
@@ -44,7 +59,10 @@ const DELETES = 100;
 const READS = 5; // how often a reader tries
 const MARKS = 10; // whole entries, and an atomic holds 800 KB
 
-const EMPTY: StoredHead = { moment: 0, picture: new Map(), checked: null, stray: false };
+const EMPTY: StoredHead = {
+  ...{ moment: 0, picture: new Map(), checked: null },
+  ...{ rewrites: 0, stray: false },
+};
 
 function encode(value: Stored | StoredHead): Uint8Array {
   const bytes = new TextEncoder().encode(toText(value));
@@ -94,17 +112,14 @@ export function changeLog(kv: Deno.Kv, m: VoteManifest) {
     if (!done.ok) throw moved();
     return done.versionstamp;
   };
-  /** `gone`: keys deleted in the same write. */
+  /** `also`: what else the same write does. */
   const writeHead = async (
     read: HeadEntry,
     value: StoredHead,
-    gone: Deno.KvKey[] = [],
+    also: (op: Deno.AtomicOperation) => Deno.AtomicOperation = (op) => op,
   ): Promise<HeadEntry> => {
     const bytes = encode(value);
-    const versionstamp = await commit(
-      read,
-      (op) => gone.reduce((o, key) => o.delete(key), op.set(headKey, bytes)),
-    );
+    const versionstamp = await commit(read, (op) => also(op.set(headKey, bytes)));
     return { ...read, value, versionstamp };
   };
   /** The entries stamped from `from` to `to`, both included. */
@@ -224,21 +239,44 @@ export function changeLog(kv: Deno.Kv, m: VoteManifest) {
 
     /** Takes out the entries from `moment` on. The head goes back first, in one write: a
      * run cut short leaves only entries nobody is shown, for `tidy`. `gone`: keys deleted
-     * in that one write (what must not outlive the entries). */
-    async truncateFrom(moment: number, token: Token, gone: Deno.KvKey[] = []): Promise<Token> {
+     * in that one write (what must not outlive the entries). Final entries go only for a
+     * `repair`, and the head counts it in that write too. */
+    async truncateFrom(
+      moment: number,
+      token: Token,
+      o: { repair?: boolean; gone?: Deno.KvKey[] } = {},
+    ): Promise<Token> {
       const head = await headAt(token);
       if (moment > head.value.moment) return token;
       const { last, picture } = await ballotAt(moment - 1);
+      const checks: Deno.AtomicCheck[] = [];
+      let final = false;
+      // Final entries are a prefix: where the first one to go isn't final, none is. Marking
+      // it doesn't move the head, so it has to be as it is here when this write lands.
+      for await (const e of list(moment, head.value.moment, { limit: 1 })) {
+        final = decode<Stored>(e.value).final;
+        checks.push(e);
+      }
+      if (final && !o.repair) {
+        throw new Error(`change log: entries from ${moment} on are final, and this is no repair`);
+      }
+      const rewrites = head.value.rewrites + (final ? 1 : 0);
+      const back = { moment: last, picture, checked: null, rewrites, stray: true };
       return await tidyFrom(
-        await writeHead(head, { moment: last, picture, checked: null, stray: true }, gone),
+        await writeHead(
+          head,
+          back,
+          (op) => (o.gone ?? []).reduce((x, key) => x.delete(key), op.check(...checks)),
+        ),
       );
     },
 
-    /** Marks the entries whose block is at or before `upTo` final, oldest first. */
-    async finalize(upTo: number, token: Token): Promise<void> {
+    /** Marks the entries final whose block is at or before `upTo`, and whose moment is at or
+     * before `moment` (a settlement's may come long after its block), oldest first. */
+    async finalize(upTo: number, token: Token, moment = Infinity): Promise<void> {
       const head = await headAt(token);
       const open = await openOnes(head.value);
-      const first = open.findIndex((e) => e.value.block.block > upTo);
+      const first = open.findIndex((e) => e.value.block.block > upTo || e.value.moment > moment);
       const now = first < 0 ? open : open.slice(0, first);
       for (let i = 0; i < now.length; i += MARKS) {
         await commit(head, (op) =>
@@ -283,15 +321,22 @@ export function changeLog(kv: Deno.Kv, m: VoteManifest) {
 }
 
 /** An entry as JSON: slugs for projects, decimal strings for amounts, no token ids. What
- * names a project the round doesn't have is left out. */
-export function changeJson(e: Entry, slugs: string[]) {
+ * names a project the round doesn't have is left out, and so is an ask no log explains
+ * where the entry has another cause, unless its project is one that moved. */
+export function changeJson(e: Entry, m: VoteManifest) {
+  const { slugs } = m;
   const known = (project: number) => slugs[project] !== undefined;
+  const causes = e.causes.filter((x) => !("project" in x) || known(x.project));
+  const others = causes.some((x) => x.kind !== "ask");
+  const moved = new Set(e.moved.map((x) => x.project));
   return {
     moment: e.moment,
     at: e.at,
     block: { number: e.block.block, hash: e.block.hash },
-    causes: e.causes.filter((x) => !("project" in x) || known(x.project))
-      .map((x) => causeJson(x, slugs)),
+    causes: causes.filter((x) => x.kind !== "ask" || !others || moved.has(x.project))
+      .map((x) => causeJson(x, m)),
+    /** Causes the entry couldn't hold. */
+    ...(e.left ? { more: e.left } : {}),
     moved: e.moved.filter((x) => known(x.project))
       .map((x) => ({ slug: slugs[x.project], from: x.from, to: x.to })),
     amounts: e.amounts.filter(known).map((x) => slugs[x]),
@@ -299,7 +344,8 @@ export function changeJson(e: Entry, slugs: string[]) {
   };
 }
 
-function causeJson(x: LoggedCause, slugs: string[]) {
+function causeJson(x: LoggedCause, m: VoteManifest) {
+  const { slugs } = m;
   switch (x.kind) {
     case "ballot":
       return { kind: x.kind, first: x.first };
@@ -341,6 +387,7 @@ function causeJson(x: LoggedCause, slugs: string[]) {
         change: x.change.toString(),
         token: x.token,
         amount: x.amount === null ? null : x.amount.toString(),
+        decimals: decimalsOf(m, x.token),
         tx: x.tx,
       };
     case "wrap":

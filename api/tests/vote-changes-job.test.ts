@@ -25,7 +25,17 @@ import {
   type VoteRound,
 } from "../services/vote-chain.ts";
 import { harness } from "./app-helpers.ts";
-import { at, donor, ETHER, type Ev, FakeChain, M, type Rules, usd } from "./vote-fake-chain.ts";
+import {
+  at,
+  donor,
+  ETHER,
+  type Ev,
+  FakeChain,
+  finalReader,
+  M,
+  type Rules,
+  usd,
+} from "./vote-fake-chain.ts";
 
 const RULES: Rules = {
   first: [at(100), at(133) + 1, at(165) + 5],
@@ -799,7 +809,8 @@ Deno.test("without a checkpoint of its key, a run cut short once entries were ta
     const { chain } = w;
     const log = w.log();
     const [first] = await w.entries();
-    const token = await log.truncateFrom(first.moment, (await log.head()).token);
+    const { token: was } = await log.head();
+    const token = await log.truncateFrom(first.moment, was, { repair: true });
     const moves = first.moved.map((x) => [x.project, { tier: x.to!, award: 1n }] as const);
     await log.append(first, new Map(moves), token);
     chain.add();
@@ -995,7 +1006,7 @@ Deno.test("final: an entry whose causes were cut is confirmed, not taken out aga
   await w.log().append(
     { ...last, causes },
     picture,
-    await w.log().truncateFrom(last.moment, token),
+    await w.log().truncateFrom(last.moment, token, { repair: true }),
   );
   await dropCheckpoint(w.kv, w.m);
   chain.add();
@@ -1292,8 +1303,9 @@ Deno.test("log: whichever read fails, the run stops and the next writes what is 
   assert(reads > 25, `${reads} reads`);
 });
 
-/** A KV whose nth write from `failAt` throws, before it lands or after it did. */
-function gated(kv: Deno.Kv) {
+/** A KV whose nth write from `failAt` throws, before it lands or after it did. `look`
+ * runs around every write. */
+function gated(kv: Deno.Kv, look: () => unknown = () => {}) {
   let left = Infinity;
   let when: "before" | "after" = "before";
   let failed = false;
@@ -1307,7 +1319,9 @@ function gated(kv: Deno.Kv) {
             const fails = --left === 0;
             if (fails) failed = true;
             if (fails && when === "before") throw new Error("kv write failed");
+            await look();
             const r = await commit();
+            await look();
             if (fails) throw new Error("kv write failed");
             return r;
           };
@@ -1495,7 +1509,7 @@ Deno.test("log: an entry gone from below the checkpoint takes the checkpoint wit
     await log.append(
       { ...last, final: false },
       picture,
-      await log.truncateFrom(last.moment, token),
+      await log.truncateFrom(last.moment, token, { repair: true }),
     );
     chain.add();
     const d = chain.round();
@@ -1749,7 +1763,7 @@ Deno.test("resume: a checkpoint past what the log holds is dropped", async () =>
   await w.run();
   const last = (await w.entries()).at(-1)!;
   assertEquals(last.causes, [{ kind: "settled", tier: "S" }]);
-  await w.log().truncateFrom(last.moment, (await w.head()).token);
+  await w.log().truncateFrom(last.moment, (await w.head()).token, { repair: true });
   w.chain.add();
   assertEquals(await w.run(), "stopped");
   assertEquals(await w.checkpoint(), null);
@@ -1877,7 +1891,7 @@ Deno.test("log: a checkpoint isn't saved once another run took entries back", as
     const r = await set(key, ...a);
     if (key[4] === "checkpoint" && !truncated) {
       truncated = true;
-      await w.log().truncateFrom(1, (await w.head()).token);
+      await w.log().truncateFrom(1, (await w.head()).token, { repair: true });
     }
     return r;
   }) as typeof set;
@@ -1961,7 +1975,7 @@ Deno.test("the results are the same whatever the log and the checkpoint say", as
     assertEquals(await w.run(), "replayed");
     await spoil(w);
     const { token } = await w.head();
-    await w.log().truncateFrom((await w.entries())[2].moment, token);
+    await w.log().truncateFrom((await w.entries())[2].moment, token, { repair: true });
   });
   assert(clean.includes('"settled"'));
   assertEquals(spoiled, clean);
@@ -2044,7 +2058,14 @@ function random(seed: number) {
 for (const [seed, drift] of [[1, true], [2, false], [3, true]] as const) {
   Deno.test(`random: hundreds of runs while everything happens leave the full replay's log (seed ${seed})`, async () => {
     const r = random(seed);
-    const gate = gated(await open());
+    const raw = await open();
+    // What was final once stays, or the head counts it: after each run, and between writes.
+    const seen = finalReader();
+    const looked = async () => {
+      tally("looks");
+      await seen.look(changeLog(raw, chain.manifest()), `seed ${seed}, block ${chain.head.n}`);
+    };
+    const gate = gated(raw, looked);
     const chain = new FakeChain({ first: [at(120), at(240) + 1, at(360) + 5], window: 480, drift });
     using w = await world({ kv: gate.kv, chain });
     const did: Record<string, number> = {};
@@ -2170,6 +2191,7 @@ for (const [seed, drift] of [[1, true], [2, false], [3, true]] as const) {
         if (bad === 1 && gate.failed()) tally("write failed");
       }
       assert(chain.calls >= start);
+      await looked();
       chain.failIn = Infinity;
       gate.failAt(Infinity);
       chain.noReceipts = false;
@@ -2210,10 +2232,14 @@ for (const [seed, drift] of [[1, true], [2, false], [3, true]] as const) {
       chain.finalize();
       // Entries a hidden log was missing from are taken out once, then written again.
       if (await w.run() === "stopped") assert(i < 4, w.logged.at(-1));
+      await looked();
     }
     const again = w.logged.filter((s) => s.includes("written again")).length;
     if (hides) did["written again"] = again;
     else assertEquals(again, 0);
+    // No rules changed what was final, and no final entry was ever wrong.
+    assertEquals(seen.rewrites, 0);
+    did.held = seen.held;
     const { entries, checkpoint, full } = await assertWhole(w);
     assertEquals(checkpoint!.fold.settled.length, 3);
     assert(full.closed);
@@ -2237,6 +2263,8 @@ for (const [seed, drift] of [[1, true], [2, false], [3, true]] as const) {
       "written again": hides ? 1 : 0,
       entries: drift ? 45 : 30,
       "with amounts": drift ? 30 : 10,
+      looks: 1000,
+      held: drift ? 45 : 30,
     };
     for (const [what, n] of Object.entries(least)) {
       assert((did[what] ?? 0) >= n, `${what}: ${did[what]}`);

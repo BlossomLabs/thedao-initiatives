@@ -365,3 +365,12 @@ const symbolOf = (m: VoteManifest, t: Transfer): string | null =>
     ? "ETH"
     : (m.currencies ?? []).slice(1).find((c) => same(c.asset, t.asset))?.symbol ??
       Object.entries(TOKENS).find(([, [a]]) => same(a, t.asset))?.[0] ?? null;
+
+/** The decimals of a token named by its symbol as above; null: unknown. */
+export function decimalsOf(m: VoteManifest, symbol: string | null): number | null {
+  if (symbol === "ETH") return 18;
+  const asset = (m.currencies ?? []).slice(1).find((c) => c.symbol === symbol)?.asset ??
+    Object.entries(TOKENS).find(([name]) => name === symbol)?.[1][0];
+  if (!asset) return null;
+  return Object.values(TOKENS).find(([a]) => same(a, asset))?.[1] ?? null;
+}

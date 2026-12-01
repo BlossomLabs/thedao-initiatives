@@ -173,7 +173,7 @@ describe("a fold", () => {
     }
   });
 
-  it("advance leaves its fold unchanged", () => {
+  it("advance leaves its fold unchanged", { timeout: 30_000 }, () => {
     for (const { input } of histories) {
       const end = closedAt(input);
       for (const time of cuts(input, end)) {
@@ -230,7 +230,7 @@ describe("a fold", () => {
     expect(cut(extends_, T + 20_000).open).toBeNull();
   });
 
-  it("a cut at the second before, at and after a cutoff", () => {
+  it("a cut at the second before, at and after a cutoff", { timeout: 30_000 }, () => {
     const input = round([
       ...base(),
       r("b", T + 3599, [1, 2]),

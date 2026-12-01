@@ -254,6 +254,28 @@ uploading files. Bodyless actions accept an empty body or `{}` and reject additi
 Malformed JSON or a non-object JSON body returns 400, as do unsupported actions. No historical
 records are deleted by this API cleanup.
 
+## The vote's change log
+
+`server.ts` registers two crons, once a minute each: `log-vote-changes` (the vote) and
+`log-test-vote-changes` (the test vote). They write every change to TheDAO's ballot into KV
+(`services/vote-changes-job.ts`); only the `production` timeline does anything, and never in
+maintenance. No result depends on the log. Design:
+`docs/superpowers/specs/2026-12-01-vote-change-log-design.md`.
+
+`GET /api/vote/changes` and `GET /api/vote-test/changes` (`?after=<moment>&limit=<1-500>`) serve it,
+oldest first: `{ changes, next, head: { moment, checkedAt, block, rewrites } }`. A page is kept for
+5 seconds in each isolate's memory.
+
+- **Healthy:** `head.checkedAt` is within about two minutes of now (a closed round's stays where it
+  was). `checkedAt: null`: the log is filling, or being written again; the first fill takes a few
+  minutes. Stale: the job is stuck; its log lines begin with `vote changes (production):` or
+  `vote changes (test):`.
+- **Off:** set `VOTE_CHANGES_JOB=off` and redeploy. Both crons return at once; the log stays served.
+- **Reset:** with the job off, delete every KV key under `["vote_log", env, chainId, contract]`
+  (`env` is `"production"` or `"test"`, `contract` in lower case), then turn the job on again: it
+  fills from the opening. Deleting with the job on can leave old entries among the new ones.
+  `rewrites` starts at 0 again, so tell whoever kept entries to read again from the start.
+
 ## Maintenance mode, backup and restore
 
 **Maintenance mode** is a flag under `["meta","maintenance"]` (`{on, by, at, note}`) that an admin

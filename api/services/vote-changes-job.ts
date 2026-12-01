@@ -10,6 +10,8 @@
  *   taken out only together with it. From S-Tier's first tally on, only one that equals a
  *   replay from the beginning is saved.
  * - What the log says of a block is compared with a replay again once the block is final.
+ *   Only then is an entry marked final, and only a repair takes it out again: the log's head
+ *   counts those.
  * - A run with no checkpoint to go on from checks the log against its full replay: that is
  *   how the log is repaired after a checkpoint was dropped.
  * - Any failure stops the run where it is; every write leaves a state the next goes on from.
@@ -41,11 +43,11 @@ const BUDGET_MS = 25_000;
 
 /** One environment's cron job. */
 export async function logVoteChanges(
-  deps: JobDeps & Pick<Deps, "maintenance" | "changesRounds">,
+  deps: JobDeps & Pick<Deps, "maintenance" | "changesRounds"> & Partial<Pick<Deps, "config">>,
   timeline: string | undefined,
   env: VoteEnvironment,
 ): Promise<void> {
-  if (timeline !== "production") return;
+  if (timeline !== "production" || deps.config?.voteChangesJob === false) return;
   await withDataset(deps.db.kv, async () => {
     try {
       if (await deps.maintenance.on()) return;

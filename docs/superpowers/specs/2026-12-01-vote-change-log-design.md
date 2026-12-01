@@ -177,8 +177,8 @@ the new head.
 F is judged apart. An event already counted at the head may become final in a quiet minute, so F
 moves with the same state only when the blocks that became final since hold no event and no tally
 and the ETH balances at both blocks are equal. Otherwise the checkpoint advances over them, with the
-full replay if one is due. The marking of entries as final still runs. A failed read is not "no
-events": the run stops and the next one starts from the same block.
+full replay if one is due. The marking of entries up to the checkpoint still runs. A failed read is
+not "no events": the run stops and the next one starts from the same block.
 
 Prices are not an event (see Prices): the log's last result stands until the next one. A tally
 always reads the asks at its own block. The live amounts in `/api/vote/round` keep reading the head.
@@ -212,10 +212,17 @@ An entry holds:
   transaction, pledge with name, goal change, account change, money out) and amounts in micro-USD;
 - `moved`: each initiative with the tier it left and the tier it entered (null: no tier);
 - `amounts`: the initiatives whose award changed in the same tier;
-- `final`: whether its block is final.
+- `final`: whether its block is final and the entry was compared with a replay since ("The job").
 
-Alongside, in one key: the head of the log (the last moment, the picture after it and the block last
-checked).
+Alongside, in one key: the head of the log (the last moment, the picture after it, the block last
+checked and `rewrites`).
+
+**Final entries.** An entry is marked final once its block is final and a replay read after that
+confirmed it: with a checkpoint, when the checkpoint has passed it (compared with the walk over the
+blocks that became final, after the full replay where one is due); with none, when a full replay
+confirmed the log. From then on only a repair writes it again: a dropped checkpoint or changed
+rules, where a full replay tells it otherwise. `rewrites` counts those: it goes up in the same write
+that takes a final entry out. A reorg never takes one out.
 
 The log starts at the round's opening: the first runs fill it from there, within a time budget per
 run (25 seconds, like the donation scan), until it reaches the head. It stays once the round closes.
@@ -225,9 +232,20 @@ run (25 seconds, like the donation scan), until it reaches the head. It stays on
 - `?after=<moment>` and `?limit=` (100 by default, 500 at most) page through it; the answer carries
   the last moment to pass as the next `after`.
 - Initiatives are named by slug and amounts are decimal strings, as in `/api/vote/round`.
-- Access follows `/api/vote/round` for that environment, with the same short cache.
-- An entry that is not final may still change or go: a reader that kept entries reads again from the
-  oldest one it holds that was not final.
+- `causes` is not always all that is stored. An ask change no log explains (`ask`) is left out where
+  the entry has another cause, unless its initiative is one that moved; where all its causes are
+  `ask`, they stay. `more` says how many causes an entry couldn't hold (at most 100 are stored); it
+  is absent when none.
+- A swap's `amount` is in the base units of its `token`, with `decimals` (null: unknown).
+- `head` is always there: `{ moment, checkedAt, block, rewrites }`. `checkedAt` (unix seconds) and
+  `block` are null while nothing is checked: before the first run, while the log fills, and after
+  entries were taken out.
+- Access follows `/api/vote/round` for that environment, with the same `no-store`. An answer is a
+  few seconds old at most: a page read is kept for 5 seconds in the server's memory.
+- An entry that is not final may still change or go, and another may come before it. **A reader that
+  keeps entries reads on from the last final one it holds** (`?after=` its moment), and replaces
+  what it holds after it. If `rewrites` is not what it was, or `head.moment` is before that entry,
+  it reads again from the start.
 
 ### The job
 
@@ -237,16 +255,23 @@ never in maintenance mode. Each run, per environment that has a round:
 1. Take the KV lock (`vote_changes`, like the donation scan's). Another run holds it: stop.
 2. Check that the blocks of the entries not final yet are still canonical. If one is gone, remove
    the entries from the oldest such block on and set the head back to before it. Mark as final the
-   entries whose block now is.
+   entries up to the checkpoint's block (a run cut short may have left them).
 3. Check whether the last result still stands ("When nothing is new") and nothing was removed in
-   step 2. If so, move the checked block and skip step 4.
+   step 2. If so, move the checked block and skip step 4. (An entry the checkpoint would pass over
+   was never compared: then it replays.)
 4. Replay from the checkpoint, call `changesSince` from the log's head, resolve the causes and
    append the entries. Each entry and the new head go in one atomic KV write.
 5. Advance the checkpoint to the newest finalized block, with the full replay first when one is due
-   ("The full replay").
+   ("The full replay"), and the log's entries up to it compared. Then mark them final.
+
+A round that closed is left alone: one with a checkpoint when all three tiers are settled in it and
+every entry is final; one whose pool was never initialized when it was looked at with a finalized
+block past its end. `VOTE_CHANGES_JOB=off` stops the job for both votes; the log is still served.
 
 ## Tests
 
+- Final entries: what a reader once saw as final is never changed or preceded by a new entry unless
+  `rewrites` went up, looked at after every run and between any two writes.
 - `changes.test.ts`: fixtures for each cause; several changes between two runs; a moment with only
   tier-to-tier moves; a donation before S-Tier's first tally; a price drift folded into the next
   moment; the chain of pictures (the moves of all entries add up to first versus last).

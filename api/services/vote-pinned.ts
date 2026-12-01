@@ -3,11 +3,11 @@
  * calls instead of dozens.
  *
  * - One eth_getLogs for every event of the round's contract (ballots, revokes, projects,
- *   pool, pledges, withdrawals) and, in the real round, the badge contract's burns and mints, deploy
- *   block to head. Logs up to a finalized block
- *   are kept across pins: a later pin reads only what came after. Each log carries its
- *   block's timestamp where the node includes it (`blockTimestamp`). A replay resumed
- *   after a block reads only the logs past it (`logs(after)`).
+ *   pool, pledges, withdrawals) and, in the real round, the badge contract's burns and
+ *   mints, deploy block to head. Logs up to a finalized block are kept across pins: a later
+ *   pin reads only what came after. Each log carries its block's timestamp where the node
+ *   includes it (`blockTimestamp`). A replay resumed after a block reads only the logs past
+ *   it (`logs(after)`).
  * - One head multicall, called by the head's hash with `requireCanonical` (EIP-1898):
  *   what the contract committed to, the head state, and the finalized block's hash as the
  *   head sees it (Multicall3's getBlockHash). The node refuses a head that is no longer

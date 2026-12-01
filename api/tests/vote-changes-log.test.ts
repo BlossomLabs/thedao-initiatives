@@ -207,7 +207,7 @@ async function assertWhole(kv: Deno.Kv, steps: Step[], why: string) {
 Deno.test("changeLog: an empty log", async () => {
   const kv = await open();
   const log = changeLog(kv, m);
-  const head = { moment: 0, picture: EMPTY, checked: null, token: null };
+  const head = { moment: 0, picture: EMPTY, checked: null, rewrites: 0, token: null };
   assertEquals(await log.head(), head);
   assertEquals(await log.unfinal(), { entries: [], token: null });
   assertEquals(await log.page(0, 100), { entries: [], next: null, head });
@@ -233,7 +233,7 @@ Deno.test("changeLog: entries read back as written, under the round's own keys",
   await writer(kv).append(b);
   assertEquals((await log.page(0, 100)).entries, [a.entry, b.entry]);
   assertEquals(await unfinalOf(kv), [a.entry, b.entry]);
-  assertEquals(await headOf(kv), { moment: 20, picture: b.picture, checked: null });
+  assertEquals(await headOf(kv), { moment: 20, picture: b.picture, checked: null, rewrites: 0 });
   const keys = (await dump(kv)).map(([k]) => k);
   assertEquals(keys, [
     [...prefix, "changes", 10],
@@ -260,7 +260,7 @@ Deno.test("changeLog: an entry of 90 moves fits, and a head of 120 projects", as
   const b = step(2, a.picture, picture as Picture);
   assertEquals(b.entry.moved.length, 90);
   await fill(kv, [a, b]);
-  assertEquals(await headOf(kv), { moment: 2, picture: b.picture, checked: null });
+  assertEquals(await headOf(kv), { moment: 2, picture: b.picture, checked: null, rewrites: 0 });
   await writer(kv).truncateFrom(2);
   assertEquals([...(await headOf(kv)).picture], [...a.picture]);
   kv.close();
@@ -356,12 +356,12 @@ Deno.test("changeLog: setChecked is kept by append, dropped by truncateFrom, and
   await log.setChecked(checked);
   const [a, b, c] = run([10, 20, 30]);
   await fill(kv, [a, b]);
-  assertEquals(await headOf(kv), { moment: 20, picture: b.picture, checked });
+  assertEquals(await headOf(kv), { moment: 20, picture: b.picture, checked, rewrites: 0 });
   await log.setChecked(null);
   assertEquals((await headOf(kv)).checked, null);
   await log.setChecked(checked);
   await log.truncateFrom(20);
-  assertEquals(await headOf(kv), { moment: 10, picture: a.picture, checked: null });
+  assertEquals(await headOf(kv), { moment: 10, picture: a.picture, checked: null, rewrites: 0 });
   // Past the head there is nothing to take out.
   await log.setChecked(checked);
   const was = await changeLog(kv, m).head();
@@ -417,7 +417,7 @@ Deno.test("changeLog: truncate to empty", async () => {
   await fill(kv, steps);
   await writer(kv).truncateFrom(10);
   assertEquals((await dump(kv)).length, 1);
-  assertEquals(await headOf(kv), { moment: 0, picture: EMPTY, checked: null });
+  assertEquals(await headOf(kv), { moment: 0, picture: EMPTY, checked: null, rewrites: 0 });
   await fill(kv, steps);
   await assertWhole(kv, steps, "filled again");
   kv.close();
@@ -855,7 +855,8 @@ Deno.test("GET changes: an empty log, with the cache header of every live read",
     const res = await get(h);
     assertEquals(res.status, 200);
     assertEquals(res.headers.get("Cache-Control"), "no-store");
-    assertEquals(await j(res), { changes: [], next: null, head: null });
+    const head = { moment: 0, checkedAt: null, block: null, rewrites: 0 };
+    assertEquals(await j(res), { changes: [], next: null, head });
     // The round object has no chain to read: nothing is replayed.
     assertEquals(h.script.calls, []);
   } finally {
@@ -876,6 +877,7 @@ Deno.test("GET changes: pages by after and limit, 100 by default, with the head"
         moment: 105,
         checkedAt: 9000,
         block: { number: 900, hash: hash(900) },
+        rewrites: 0,
       });
       return [b.changes[0]?.moment, b.changes.length, b.next];
     };
@@ -944,10 +946,15 @@ Deno.test("GET changes: slugs and decimal strings; no bigint, index or token id 
           { kind: "goal", slug: "bar", from: "1", to: "2" },
           { kind: "account", slug: "baz" },
           { kind: "moneyOut", slug: "baz", usd: "3" },
-          { kind: "swap", slug: "foo", change: "-4", token: "DAI", amount: "5", tx: hash(2) },
-          { kind: "swap", slug: "foo", change: "4", token: null, amount: null, tx: hash(2) },
+          {
+            ...{ kind: "swap", slug: "foo", change: "-4", token: "DAI", amount: "5" },
+            ...{ decimals: 18, tx: hash(2) },
+          },
+          {
+            ...{ kind: "swap", slug: "foo", change: "4", token: null, amount: null },
+            ...{ decimals: null, tx: hash(2) },
+          },
           { kind: "wrap", slug: "foo", wei: "8", tx: hash(3) },
-          { kind: "ask", slug: "foo", from: "1", to: "0" },
           { kind: "pool", from: "1", to: "2" },
           { kind: "withdrawn", slug: "bar", withdrawn: true },
           { kind: "settled", tier: "S" },
@@ -1102,7 +1109,7 @@ Deno.test("GET changes: a log that keeps moving: 503", async () => {
   }
 });
 
-Deno.test("GET changes: never an entry past the head it returns; after a truncation no head", async () => {
+Deno.test("GET changes: never an entry past the head it returns; after a truncation nothing checked", async () => {
   const h = await harness();
   const { kv } = h.db;
   try {
@@ -1110,18 +1117,23 @@ Deno.test("GET changes: never an entry past the head it returns; after a truncat
     const [a, b] = run([10, 20]);
     await fill(kv, [a, b]);
     await writer(kv).setChecked(checked);
-    type Body = { changes: { moment: number }[]; head: { moment: number } | null };
+    type Body = {
+      changes: { moment: number }[];
+      head: { moment: number; checkedAt: number | null };
+    };
     const ask = async () => {
       const b = await j(await get(h)) as Body;
-      return [b.changes.map((x) => x.moment), b.head?.moment];
+      return [b.changes.map((x) => x.moment), b.head.moment, b.head.checkedAt];
     };
     // One more lands after the head was read.
     const [late] = run([30], b.picture, 5);
     h.db.kv = listing(kv, (n, read) => n === 1 && !read ? fill(kv, [late]) : undefined);
-    assertEquals(await ask(), [[10, 20, 30], 30]);
+    assertEquals(await ask(), [[10, 20, 30], 30, 9000]);
     h.db.kv = kv;
     await writer(kv).truncateFrom(20);
-    assertEquals(await ask(), [[10], undefined]);
+    // The page is read again after 5 seconds.
+    h.clock.now += 5;
+    assertEquals(await ask(), [[10], 10, null]);
   } finally {
     h.db.kv = kv;
     h.close();

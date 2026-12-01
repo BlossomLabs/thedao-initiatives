@@ -20,7 +20,8 @@ export type Schedule = {
   initialWindow: number;
   maxWindows: number;
 };
-/** A BallotRecorded (ballot) or RegistrationRevoked (null) event, in chain order. */
+/** A BallotRecorded (ballot), or a badge burned (null: RegistrationRevoked, or a burn on the
+ * badge contract), in chain order. */
 export type Receipt = {
   tokenId: string;
   nonce: number;
@@ -173,7 +174,8 @@ export type Fold = {
   /** When each badge's first ballot was recorded, counted or not (a ballot taken back
    * keeps it): what tells a first ballot from a revision. Nothing is tallied from it. */
   firstBallots: Map<string, number>;
-  /** The badges that may vote once registration closed. */
+  /** The badges the pool is split among: fixed when registration closed, and one burned
+   * since stays. */
   roll: Set<string>;
   rejected: Rejection[];
   settled: Settled[];
@@ -224,7 +226,9 @@ function reader(f: Fold, m: number) {
     const { poolUsd } = state;
     const costs = Array.from({ length: m }, (_, c) => state.asks[c] ?? 0n);
     const voters = [...f.roll].filter((t) => f.accepted.has(t)).sort();
-    const n = BigInt(voters.length);
+    // Every badge on the roll, a burned one too: one leaving after S-Tier settled must not
+    // enlarge the others' shares past what the settled tiers left.
+    const n = BigInt(f.roll.size);
     const each = n ? poolUsd / n : 0n;
     const weights = voters.map((t) => {
       let w = each;
@@ -318,14 +322,19 @@ export function advance(fold: Fold, input: ReplayInput, time: number): Fold {
 
   const apply = (r: Receipt) => {
     if (r.ballot === null) {
+      // Each settled tier keeps its charges; once the last one settled, nothing is left to
+      // take the ballot out of.
+      if (f.settled.length === TIERS.length) return;
       f.accepted.delete(r.tokenId);
       f.acceptedNonces.delete(r.tokenId);
       f.acceptedLengths.delete(r.tokenId);
+      // After S-Tier settles the badge stays on the roll: the pool was split with it, and
+      // what it had left is withheld.
       if (r.timestamp < rollClosesAt()) f.roll.delete(r.tokenId);
       return;
     }
     if (!f.firstBallots.has(r.tokenId)) f.firstBallots.set(r.tokenId, r.timestamp);
-    if (!f.roll.has(r.tokenId) && r.timestamp >= rollClosesAt()) {
+    if (!f.accepted.has(r.tokenId) && r.timestamp >= rollClosesAt()) {
       f.rejected.push({ tokenId: r.tokenId, nonce: r.nonce, reason: "registration_closed" });
       return;
     }
@@ -466,7 +475,6 @@ export function view(fold: Fold, input: ReplayInput, now: number): RoundState {
     };
   });
 
-  const voters = [...f.roll].filter((t) => f.accepted.has(t)).length;
   const firstOpen = f.settled.length;
   const live = {
     order: [] as number[],
@@ -497,7 +505,7 @@ export function view(fold: Fold, input: ReplayInput, now: number): RoundState {
     acceptedLengths: f.acceptedLengths,
     rejected: f.rejected,
     closed: f.settled.length === TIERS.length,
-    share: voters ? head.poolUsd / BigInt(voters) : 0n,
+    share: f.roll.size ? head.poolUsd / BigInt(f.roll.size) : 0n,
     live,
     liveInputs: firstOpen < TIERS.length ? inputs(head) : null,
     firstOpen,

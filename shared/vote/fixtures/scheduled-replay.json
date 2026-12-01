@@ -19412,6 +19412,10719 @@
   }
  },
  {
+  "name": "seed 16112026, burns 0",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 5,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "125",
+      "127",
+      "128",
+      "137",
+      "122"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "75",
+      "95",
+      "84",
+      "75",
+      "94"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "42",
+      "31",
+      "113",
+      "133",
+      "146"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "23",
+      "139",
+      "32",
+      "121",
+      "77"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "45",
+      "120",
+      "50",
+      "21",
+      "57"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "77",
+      "70",
+      "24",
+      "27",
+      "118"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      255,
+      4,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      1,
+      4,
+      4,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      3,
+      3,
+      255,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 500,
+     "timestamp": 500,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "block": 505,
+     "timestamp": 505,
+     "ballot": [
+      1,
+      3,
+      1,
+      3,
+      3
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 0,
+     "block": 1099,
+     "timestamp": 1099,
+     "ballot": null
+    },
+    {
+     "tokenId": "3",
+     "nonce": 2,
+     "block": 1104,
+     "timestamp": 1104,
+     "ballot": [
+      2,
+      255,
+      255,
+      1,
+      255
+     ]
+    }
+   ],
+   "now": 1140
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settling",
+     "window": 2,
+     "windowEndsAt": 1150,
+     "latestEndAt": 1175,
+     "quiet": false,
+     "funded": [
+      0,
+      3
+     ],
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "waiting",
+     "startsAt": 2000
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "1": [
+     1,
+     255,
+     4,
+     1,
+     1
+    ],
+    "2": [
+     1,
+     3,
+     1,
+     3,
+     3
+    ],
+    "3": [
+     2,
+     255,
+     255,
+     1,
+     255
+    ]
+   },
+   "rejected": [],
+   "share": "100",
+   "registrationClosesAt": 1175,
+   "live": {
+    "stages": [
+     {
+      "funded": [
+       0,
+       3
+      ],
+      "shares": {
+       "0": {
+        "1": "37",
+        "2": "38"
+       },
+       "3": {
+        "1": "28",
+        "3": "47"
+       }
+      },
+      "awards": {
+       "0": "75",
+       "3": "75"
+      }
+     },
+     {
+      "funded": [
+       4
+      ],
+      "shares": {
+       "4": {
+        "1": "33",
+        "2": "61"
+       }
+      },
+      "awards": {
+       "4": "94"
+      }
+     },
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 1",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 5,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "88",
+      "132",
+      "139",
+      "86",
+      "118"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "132",
+      "56",
+      "111",
+      "40",
+      "66"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "21",
+      "31",
+      "87",
+      "137",
+      "101"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "55",
+      "35",
+      "41",
+      "95",
+      "136"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "76",
+      "49",
+      "75",
+      "106",
+      "98"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "141",
+      "134",
+      "59",
+      "109",
+      "115"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      1,
+      4,
+      1,
+      4
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      2,
+      5,
+      1,
+      2,
+      2
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      1,
+      1,
+      3,
+      4,
+      4
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      2,
+      255,
+      1,
+      255,
+      2
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 0,
+     "block": 1500,
+     "timestamp": 1500,
+     "ballot": null
+    },
+    {
+     "tokenId": "4",
+     "nonce": 0,
+     "block": 2500,
+     "timestamp": 2500,
+     "ballot": null
+    },
+    {
+     "tokenId": "4",
+     "nonce": 2,
+     "block": 2505,
+     "timestamp": 2505,
+     "ballot": [
+      4,
+      5,
+      1,
+      1,
+      1
+     ]
+    }
+   ],
+   "now": 1800
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1150,
+     "forced": false,
+     "funded": [
+      1,
+      2,
+      0
+     ],
+     "shares": {
+      "1": {
+       "1": "28",
+       "3": "28"
+      },
+      "2": {
+       "2": "55",
+       "4": "56"
+      },
+      "0": {
+       "1": "66",
+       "3": "66"
+      }
+     },
+     "awards": {
+      "1": "56",
+      "2": "111",
+      "0": "132"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "waiting",
+     "startsAt": 2000
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "1": [
+     1,
+     1,
+     4,
+     1,
+     4
+    ],
+    "2": [
+     2,
+     5,
+     1,
+     2,
+     2
+    ],
+    "3": [
+     1,
+     1,
+     3,
+     4,
+     4
+    ]
+   },
+   "rejected": [],
+   "share": "100",
+   "registrationClosesAt": 1150,
+   "live": {
+    "stages": [
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     },
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 2",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 2,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "66",
+      "84"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "50",
+      "40"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "109",
+      "64"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "69",
+      "35"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "22",
+      "67"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "141",
+      "135"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      255
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 1099,
+     "timestamp": 1099,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 2100,
+     "timestamp": 2100,
+     "ballot": null
+    }
+   ],
+   "now": 2150
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1100,
+     "forced": false,
+     "funded": [
+      1,
+      0
+     ],
+     "shares": {
+      "1": {
+       "1": "20",
+       "3": "20"
+      },
+      "0": {
+       "1": "25",
+       "3": "25"
+      }
+     },
+     "awards": {
+      "1": "40",
+      "0": "50"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "1": [
+     1,
+     1
+    ],
+    "3": [
+     1,
+     1
+    ]
+   },
+   "rejected": [],
+   "share": "150",
+   "registrationClosesAt": 1100,
+   "live": {
+    "stages": [
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 3",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 6,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "127",
+      "41",
+      "129",
+      "111",
+      "115",
+      "105"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "46",
+      "66",
+      "105",
+      "59",
+      "31",
+      "127"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "84",
+      "146",
+      "112",
+      "131",
+      "86",
+      "96"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "139",
+      "44",
+      "48",
+      "103",
+      "119",
+      "67"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "126",
+      "90",
+      "73",
+      "128",
+      "109",
+      "45"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "121",
+      "126",
+      "23",
+      "33",
+      "92",
+      "124"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      255,
+      4,
+      3,
+      1,
+      255,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      1,
+      4,
+      5,
+      1,
+      255
+     ]
+    },
+    {
+     "tokenId": "1",
+     "nonce": 0,
+     "block": 1500,
+     "timestamp": 1500,
+     "ballot": null
+    },
+    {
+     "tokenId": "1",
+     "nonce": 2,
+     "block": 1505,
+     "timestamp": 1505,
+     "ballot": [
+      1,
+      1,
+      1,
+      1,
+      5,
+      5
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 2100,
+     "timestamp": 2100,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "block": 2105,
+     "timestamp": 2105,
+     "ballot": [
+      1,
+      255,
+      3,
+      3,
+      255,
+      1
+     ]
+    }
+   ],
+   "now": 3500
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1150,
+     "forced": false,
+     "funded": [
+      4,
+      3,
+      0
+     ],
+     "shares": {
+      "4": {
+       "2": "31"
+      },
+      "3": {
+       "1": "59"
+      },
+      "0": {
+       "2": "46"
+      }
+     },
+     "awards": {
+      "4": "31",
+      "3": "59",
+      "0": "46"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "settled",
+     "at": 3100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    }
+   ],
+   "accepted": {},
+   "rejected": [
+    {
+     "tokenId": "1",
+     "nonce": 2,
+     "reason": "registration_closed"
+    },
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "reason": "registration_closed"
+    }
+   ],
+   "share": "100",
+   "registrationClosesAt": 1150,
+   "live": {
+    "stages": [],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 4",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 3,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "105",
+      "85",
+      "73"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "143",
+      "42",
+      "128"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "142",
+      "133",
+      "50"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "111",
+      "144",
+      "40"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "106",
+      "141",
+      "150"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "97",
+      "133",
+      "60"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      2,
+      1,
+      255
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      1,
+      3
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      1,
+      2,
+      2
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      255,
+      2,
+      1
+     ]
+    },
+    {
+     "tokenId": "5",
+     "nonce": 1,
+     "block": 104,
+     "timestamp": 104,
+     "ballot": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 1050,
+     "timestamp": 1050,
+     "ballot": null
+    },
+    {
+     "tokenId": "4",
+     "nonce": 0,
+     "block": 2500,
+     "timestamp": 2500,
+     "ballot": null
+    }
+   ],
+   "now": 3500
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1100,
+     "forced": false,
+     "funded": [
+      1,
+      2,
+      0
+     ],
+     "shares": {
+      "1": {
+       "1": "21",
+       "5": "21"
+      },
+      "2": {
+       "4": "69",
+       "5": "59"
+      },
+      "0": {
+       "3": "105",
+       "5": "38"
+      }
+     },
+     "awards": {
+      "1": "42",
+      "2": "128",
+      "0": "143"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "settled",
+     "at": 3100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    }
+   ],
+   "accepted": {
+    "1": [
+     2,
+     1,
+     255
+    ],
+    "3": [
+     1,
+     2,
+     2
+    ],
+    "5": [
+     1,
+     1,
+     1
+    ]
+   },
+   "rejected": [],
+   "share": "125",
+   "registrationClosesAt": 1100,
+   "live": {
+    "stages": [],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 5",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 6,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "97",
+      "39",
+      "84",
+      "138",
+      "70",
+      "144"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "47",
+      "117",
+      "86",
+      "104",
+      "141",
+      "124"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "86",
+      "95",
+      "82",
+      "143",
+      "35",
+      "69"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "113",
+      "63",
+      "73",
+      "129",
+      "86",
+      "142"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "90",
+      "86",
+      "40",
+      "113",
+      "49",
+      "39"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "79",
+      "122",
+      "112",
+      "42",
+      "52",
+      "77"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      3,
+      3,
+      3,
+      3,
+      2
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      5,
+      4,
+      5,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "1",
+     "nonce": 0,
+     "block": 500,
+     "timestamp": 500,
+     "ballot": null
+    },
+    {
+     "tokenId": "1",
+     "nonce": 0,
+     "block": 3100,
+     "timestamp": 3100,
+     "ballot": null
+    }
+   ],
+   "now": 1140
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settling",
+     "window": 2,
+     "windowEndsAt": 1150,
+     "latestEndAt": 1175,
+     "quiet": true,
+     "funded": [
+      0,
+      5
+     ],
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "waiting",
+     "startsAt": 2000
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "2": [
+     1,
+     5,
+     4,
+     5,
+     1,
+     1
+    ]
+   },
+   "rejected": [],
+   "share": "200",
+   "registrationClosesAt": 1175,
+   "live": {
+    "stages": [
+     {
+      "funded": [
+       0,
+       5
+      ],
+      "shares": {
+       "0": {
+        "2": "47"
+       },
+       "5": {
+        "2": "124"
+       }
+      },
+      "awards": {
+       "0": "47",
+       "5": "124"
+      }
+     },
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     },
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 6",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 3,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "146",
+      "125",
+      "135"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "62",
+      "126",
+      "35"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "147",
+      "40",
+      "74"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "116",
+      "43",
+      "77"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "140",
+      "90",
+      "137"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "140",
+      "112",
+      "31"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      3,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      255,
+      1,
+      255
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      2,
+      3,
+      1
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      2,
+      2,
+      1
+     ]
+    },
+    {
+     "tokenId": "5",
+     "nonce": 1,
+     "block": 104,
+     "timestamp": 104,
+     "ballot": [
+      2,
+      255,
+      1
+     ]
+    },
+    {
+     "tokenId": "6",
+     "nonce": 1,
+     "block": 105,
+     "timestamp": 105,
+     "ballot": [
+      1,
+      2,
+      3
+     ]
+    },
+    {
+     "tokenId": "6",
+     "nonce": 0,
+     "block": 1099,
+     "timestamp": 1099,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 2050,
+     "timestamp": 2050,
+     "ballot": null
+    }
+   ],
+   "now": 1800
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1100,
+     "forced": false,
+     "funded": [
+      2,
+      0
+     ],
+     "shares": {
+      "2": {
+       "1": "8",
+       "3": "9",
+       "4": "9",
+       "5": "9"
+      },
+      "0": {
+       "1": "62"
+      }
+     },
+     "awards": {
+      "2": "35",
+      "0": "62"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "waiting",
+     "startsAt": 2000
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "1": [
+     1,
+     3,
+     1
+    ],
+    "2": [
+     255,
+     1,
+     255
+    ],
+    "3": [
+     2,
+     3,
+     1
+    ],
+    "4": [
+     2,
+     2,
+     1
+    ],
+    "5": [
+     2,
+     255,
+     1
+    ]
+   },
+   "rejected": [],
+   "share": "120",
+   "registrationClosesAt": 1100,
+   "live": {
+    "stages": [
+     {
+      "funded": [
+       1
+      ],
+      "shares": {
+       "1": {
+        "2": "40"
+       }
+      },
+      "awards": {
+       "1": "40"
+      }
+     },
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 7",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 6,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "121",
+      "82",
+      "79",
+      "85",
+      "124",
+      "65"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "98",
+      "47",
+      "45",
+      "46",
+      "43",
+      "44"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "79",
+      "141",
+      "27",
+      "23",
+      "54",
+      "101"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "56",
+      "82",
+      "128",
+      "108",
+      "138",
+      "90"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "75",
+      "33",
+      "77",
+      "112",
+      "48",
+      "78"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "75",
+      "123",
+      "36",
+      "95",
+      "82",
+      "142"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      2,
+      255,
+      255,
+      2,
+      255
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      3,
+      3,
+      3,
+      1,
+      255
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      255,
+      1,
+      2,
+      255,
+      2,
+      2
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      1,
+      5,
+      1,
+      1,
+      5,
+      1
+     ]
+    },
+    {
+     "tokenId": "5",
+     "nonce": 1,
+     "block": 104,
+     "timestamp": 104,
+     "ballot": [
+      1,
+      1,
+      6,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 500,
+     "timestamp": 500,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "block": 505,
+     "timestamp": 505,
+     "ballot": [
+      4,
+      1,
+      1,
+      255,
+      1,
+      255
+     ]
+    },
+    {
+     "tokenId": "5",
+     "nonce": 0,
+     "block": 1050,
+     "timestamp": 1050,
+     "ballot": null
+    }
+   ],
+   "now": 2150
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1150,
+     "forced": false,
+     "funded": [
+      2,
+      1,
+      0,
+      4,
+      5
+     ],
+     "shares": {
+      "2": {
+       "2": "22",
+       "4": "23"
+      },
+      "1": {
+       "2": "21",
+       "3": "26"
+      },
+      "0": {
+       "1": "53",
+       "4": "45"
+      },
+      "4": {
+       "2": "43"
+      },
+      "5": {
+       "4": "44"
+      }
+     },
+     "awards": {
+      "2": "45",
+      "1": "47",
+      "0": "98",
+      "4": "43",
+      "5": "44"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "1": [
+     1,
+     2,
+     255,
+     255,
+     2,
+     255
+    ],
+    "3": [
+     255,
+     1,
+     2,
+     255,
+     2,
+     2
+    ],
+    "4": [
+     1,
+     5,
+     1,
+     1,
+     5,
+     1
+    ],
+    "2": [
+     4,
+     1,
+     1,
+     255,
+     1,
+     255
+    ]
+   },
+   "rejected": [],
+   "share": "125",
+   "registrationClosesAt": 1150,
+   "live": {
+    "stages": [
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 8",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 6,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "140",
+      "139",
+      "39",
+      "144",
+      "39",
+      "73"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "141",
+      "86",
+      "118",
+      "119",
+      "126",
+      "137"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "25",
+      "121",
+      "26",
+      "40",
+      "86",
+      "77"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "128",
+      "83",
+      "53",
+      "89",
+      "140",
+      "29"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "104",
+      "131",
+      "56",
+      "134",
+      "84",
+      "71"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "118",
+      "125",
+      "146",
+      "122",
+      "57",
+      "112"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      1,
+      4,
+      255,
+      1,
+      4
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      1,
+      3,
+      255,
+      255,
+      3
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      2,
+      4,
+      1,
+      2,
+      255,
+      255
+     ]
+    },
+    {
+     "tokenId": "1",
+     "nonce": 0,
+     "block": 500,
+     "timestamp": 500,
+     "ballot": null
+    },
+    {
+     "tokenId": "1",
+     "nonce": 2,
+     "block": 505,
+     "timestamp": 505,
+     "ballot": [
+      1,
+      1,
+      1,
+      6,
+      1,
+      5
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 1500,
+     "timestamp": 1500,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "block": 1505,
+     "timestamp": 1505,
+     "ballot": [
+      3,
+      1,
+      3,
+      1,
+      255,
+      255
+     ]
+    }
+   ],
+   "now": 3500
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1100,
+     "forced": false,
+     "funded": [
+      1,
+      2
+     ],
+     "shares": {
+      "1": {
+       "1": "43",
+       "2": "43"
+      },
+      "2": {
+       "1": "42",
+       "3": "76"
+      }
+     },
+     "awards": {
+      "1": "86",
+      "2": "118"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2150,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "settled",
+     "at": 3100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    }
+   ],
+   "accepted": {
+    "3": [
+     2,
+     4,
+     1,
+     2,
+     255,
+     255
+    ],
+    "1": [
+     1,
+     1,
+     1,
+     6,
+     1,
+     5
+    ]
+   },
+   "rejected": [
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "reason": "registration_closed"
+    }
+   ],
+   "share": "100",
+   "registrationClosesAt": 1100,
+   "live": {
+    "stages": [],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 9",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 4,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "50",
+      "114",
+      "46",
+      "140"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "122",
+      "52",
+      "59",
+      "23"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "98",
+      "107",
+      "77",
+      "149"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "69",
+      "42",
+      "40",
+      "61"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "36",
+      "48",
+      "123",
+      "144"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "123",
+      "44",
+      "110",
+      "52"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      1,
+      255,
+      3
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      4,
+      1,
+      3,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      3,
+      1,
+      255,
+      1
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      2,
+      255,
+      3,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 1500,
+     "timestamp": 1500,
+     "ballot": null
+    },
+    {
+     "tokenId": "4",
+     "nonce": 0,
+     "block": 3300,
+     "timestamp": 3300,
+     "ballot": null
+    },
+    {
+     "tokenId": "4",
+     "nonce": 2,
+     "block": 3305,
+     "timestamp": 3305,
+     "ballot": [
+      3,
+      1,
+      1,
+      3
+     ]
+    }
+   ],
+   "now": 3500
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1150,
+     "forced": false,
+     "funded": [
+      3,
+      1
+     ],
+     "shares": {
+      "3": {
+       "2": "7",
+       "3": "8",
+       "4": "8"
+      },
+      "1": {
+       "1": "18",
+       "2": "17",
+       "3": "17"
+      }
+     },
+     "awards": {
+      "3": "23",
+      "1": "52"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2150,
+     "forced": false,
+     "funded": [
+      0,
+      2
+     ],
+     "shares": {
+      "0": {
+       "1": "69"
+      },
+      "2": {
+       "4": "40"
+      }
+     },
+     "awards": {
+      "0": "69",
+      "2": "40"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "settled",
+     "at": 3100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    }
+   ],
+   "accepted": {
+    "1": [
+     1,
+     1,
+     255,
+     3
+    ],
+    "3": [
+     3,
+     1,
+     255,
+     1
+    ],
+    "4": [
+     2,
+     255,
+     3,
+     1
+    ]
+   },
+   "rejected": [
+    {
+     "tokenId": "4",
+     "nonce": 2,
+     "reason": "tier_settled"
+    }
+   ],
+   "share": "100",
+   "registrationClosesAt": 1150,
+   "live": {
+    "stages": [],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 10",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 5,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "105",
+      "28",
+      "119",
+      "140",
+      "133"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "49",
+      "123",
+      "134",
+      "140",
+      "94"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "43",
+      "137",
+      "83",
+      "27",
+      "47"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "119",
+      "36",
+      "54",
+      "112",
+      "27"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "63",
+      "32",
+      "139",
+      "120",
+      "57"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "101",
+      "52",
+      "79",
+      "128",
+      "140"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      3,
+      3,
+      2,
+      255,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      4,
+      5,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      3,
+      1,
+      1,
+      3,
+      3
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      4,
+      2,
+      255,
+      2,
+      1
+     ]
+    },
+    {
+     "tokenId": "5",
+     "nonce": 1,
+     "block": 104,
+     "timestamp": 104,
+     "ballot": [
+      255,
+      1,
+      255,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "6",
+     "nonce": 1,
+     "block": 105,
+     "timestamp": 105,
+     "ballot": [
+      4,
+      3,
+      1,
+      1,
+      255
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 1099,
+     "timestamp": 1099,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "block": 1104,
+     "timestamp": 1104,
+     "ballot": [
+      3,
+      3,
+      3,
+      2,
+      1
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 0,
+     "block": 1120,
+     "timestamp": 1120,
+     "ballot": null
+    },
+    {
+     "tokenId": "4",
+     "nonce": 2,
+     "block": 1125,
+     "timestamp": 1125,
+     "ballot": [
+      4,
+      1,
+      255,
+      1,
+      1
+     ]
+    }
+   ],
+   "now": 1140
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settling",
+     "window": 2,
+     "windowEndsAt": 1150,
+     "latestEndAt": 1175,
+     "quiet": false,
+     "funded": [
+      4,
+      1,
+      3
+     ],
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "waiting",
+     "startsAt": 2000
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "1": [
+     3,
+     3,
+     2,
+     255,
+     1
+    ],
+    "3": [
+     3,
+     1,
+     1,
+     3,
+     3
+    ],
+    "5": [
+     255,
+     1,
+     255,
+     1,
+     1
+    ],
+    "6": [
+     4,
+     3,
+     1,
+     1,
+     255
+    ],
+    "2": [
+     3,
+     3,
+     3,
+     2,
+     1
+    ],
+    "4": [
+     4,
+     1,
+     255,
+     1,
+     1
+    ]
+   },
+   "rejected": [],
+   "share": "100",
+   "registrationClosesAt": 1175,
+   "live": {
+    "stages": [
+     {
+      "funded": [
+       4,
+       1,
+       3
+      ],
+      "shares": {
+       "4": {
+        "1": "23",
+        "2": "24",
+        "4": "23",
+        "5": "24"
+       },
+       "1": {
+        "3": "48",
+        "4": "38",
+        "5": "37"
+       },
+       "3": {
+        "4": "30",
+        "5": "31",
+        "6": "79"
+       }
+      },
+      "awards": {
+       "4": "94",
+       "1": "123",
+       "3": "140"
+      }
+     },
+     {
+      "funded": [
+       2,
+       0
+      ],
+      "shares": {
+       "2": {
+        "1": "68",
+        "3": "47",
+        "6": "19"
+       },
+       "0": {
+        "1": "4",
+        "2": "42",
+        "3": "3"
+       }
+      },
+      "awards": {
+       "2": "134",
+       "0": "49"
+      }
+     },
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 11",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 3,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "65",
+      "118",
+      "45"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "148",
+      "56",
+      "80"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "91",
+      "131",
+      "111"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "115",
+      "23",
+      "87"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "129",
+      "62",
+      "83"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "86",
+      "67",
+      "48"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      3,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      1,
+      3
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 500,
+     "timestamp": 500,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 2050,
+     "timestamp": 2050,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "block": 2055,
+     "timestamp": 2055,
+     "ballot": [
+      2,
+      3,
+      1
+     ]
+    }
+   ],
+   "now": 1800
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1100,
+     "forced": false,
+     "funded": [
+      1,
+      2
+     ],
+     "shares": {
+      "1": {
+       "1": "56"
+      },
+      "2": {
+       "1": "80"
+      }
+     },
+     "awards": {
+      "1": "56",
+      "2": "80"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "waiting",
+     "startsAt": 2000
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "1": [
+     3,
+     1,
+     1
+    ]
+   },
+   "rejected": [],
+   "share": "200",
+   "registrationClosesAt": 1100,
+   "live": {
+    "stages": [
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     },
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 12",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 4,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "92",
+      "120",
+      "86",
+      "138"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "99",
+      "43",
+      "25",
+      "132"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "50",
+      "65",
+      "146",
+      "127"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "100",
+      "143",
+      "149",
+      "40"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "109",
+      "122",
+      "22",
+      "91"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "99",
+      "30",
+      "108",
+      "93"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      255,
+      1,
+      2,
+      2
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      4,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      1,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      1,
+      4,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "5",
+     "nonce": 1,
+     "block": 104,
+     "timestamp": 104,
+     "ballot": [
+      1,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "6",
+     "nonce": 1,
+     "block": 105,
+     "timestamp": 105,
+     "ballot": [
+      2,
+      3,
+      3,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 500,
+     "timestamp": 500,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "block": 505,
+     "timestamp": 505,
+     "ballot": [
+      255,
+      2,
+      2,
+      1
+     ]
+    },
+    {
+     "tokenId": "1",
+     "nonce": 0,
+     "block": 1120,
+     "timestamp": 1120,
+     "ballot": null
+    }
+   ],
+   "now": 2150
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1150,
+     "forced": false,
+     "funded": [
+      3,
+      2,
+      0,
+      1
+     ],
+     "shares": {
+      "3": {
+       "2": "26",
+       "3": "26",
+       "4": "27",
+       "5": "26",
+       "6": "27"
+      },
+      "2": {
+       "3": "8",
+       "4": "8",
+       "5": "9"
+      },
+      "0": {
+       "3": "33",
+       "4": "33",
+       "5": "33"
+      },
+      "1": {
+       "3": "21",
+       "5": "22"
+      }
+     },
+     "awards": {
+      "3": "132",
+      "2": "25",
+      "0": "99",
+      "1": "43"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "3": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "4": [
+     1,
+     4,
+     1,
+     1
+    ],
+    "5": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "6": [
+     2,
+     3,
+     3,
+     1
+    ],
+    "2": [
+     255,
+     2,
+     2,
+     1
+    ]
+   },
+   "rejected": [],
+   "share": "120",
+   "registrationClosesAt": 1150,
+   "live": {
+    "stages": [
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 13",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 3,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "82",
+      "66",
+      "148"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "117",
+      "73",
+      "66"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "40",
+      "139",
+      "122"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "28",
+      "126",
+      "84"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "32",
+      "92",
+      "86"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "45",
+      "104",
+      "82"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      2,
+      255
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      3,
+      2
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      1,
+      1,
+      3
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      255,
+      1,
+      2
+     ]
+    },
+    {
+     "tokenId": "5",
+     "nonce": 1,
+     "block": 104,
+     "timestamp": 104,
+     "ballot": [
+      1,
+      255,
+      255
+     ]
+    },
+    {
+     "tokenId": "1",
+     "nonce": 0,
+     "block": 1050,
+     "timestamp": 1050,
+     "ballot": null
+    },
+    {
+     "tokenId": "3",
+     "nonce": 0,
+     "block": 3100,
+     "timestamp": 3100,
+     "ballot": null
+    }
+   ],
+   "now": 3500
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1100,
+     "forced": false,
+     "funded": [
+      0,
+      1
+     ],
+     "shares": {
+      "0": {
+       "2": "39",
+       "3": "39",
+       "5": "39"
+      },
+      "1": {
+       "3": "29",
+       "4": "44"
+      }
+     },
+     "awards": {
+      "0": "117",
+      "1": "73"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2100,
+     "forced": false,
+     "funded": [
+      2
+     ],
+     "shares": {
+      "2": {
+       "2": "43",
+       "4": "41"
+      }
+     },
+     "awards": {
+      "2": "84"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "settled",
+     "at": 3100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    }
+   ],
+   "accepted": {
+    "2": [
+     1,
+     3,
+     2
+    ],
+    "3": [
+     1,
+     1,
+     3
+    ],
+    "4": [
+     255,
+     1,
+     2
+    ],
+    "5": [
+     1,
+     255,
+     255
+    ]
+   },
+   "rejected": [],
+   "share": "125",
+   "registrationClosesAt": 1100,
+   "live": {
+    "stages": [],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 14",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 5,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "58",
+      "31",
+      "102",
+      "75",
+      "109"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "53",
+      "85",
+      "22",
+      "29",
+      "71"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "131",
+      "142",
+      "142",
+      "32",
+      "78"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "143",
+      "106",
+      "105",
+      "106",
+      "20"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "106",
+      "149",
+      "124",
+      "69",
+      "94"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "150",
+      "147",
+      "35",
+      "107",
+      "136"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      255,
+      1,
+      3,
+      3,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      255,
+      255,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      3,
+      1,
+      2,
+      255,
+      3
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 0,
+     "block": 2500,
+     "timestamp": 2500,
+     "ballot": null
+    },
+    {
+     "tokenId": "1",
+     "nonce": 0,
+     "block": 3100,
+     "timestamp": 3100,
+     "ballot": null
+    }
+   ],
+   "now": 3500
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1150,
+     "forced": false,
+     "funded": [
+      4,
+      1,
+      3
+     ],
+     "shares": {
+      "4": {
+       "1": "35",
+       "2": "36"
+      },
+      "1": {
+       "1": "33",
+       "3": "52"
+      },
+      "3": {
+       "2": "29"
+      }
+     },
+     "awards": {
+      "4": "71",
+      "1": "85",
+      "3": "29"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "settled",
+     "at": 3100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    }
+   ],
+   "accepted": {
+    "1": [
+     255,
+     1,
+     3,
+     3,
+     1
+    ],
+    "2": [
+     1,
+     255,
+     255,
+     1,
+     1
+    ]
+   },
+   "rejected": [],
+   "share": "100",
+   "registrationClosesAt": 1150,
+   "live": {
+    "stages": [],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 15",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 2,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "136",
+      "92"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "120",
+      "117"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "103",
+      "143"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "47",
+      "72"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "94",
+      "38"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "103",
+      "135"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      255
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 1500,
+     "timestamp": 1500,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "block": 1505,
+     "timestamp": 1505,
+     "ballot": [
+      1,
+      2
+     ]
+    },
+    {
+     "tokenId": "1",
+     "nonce": 0,
+     "block": 2050,
+     "timestamp": 2050,
+     "ballot": null
+    },
+    {
+     "tokenId": "1",
+     "nonce": 2,
+     "block": 2055,
+     "timestamp": 2055,
+     "ballot": [
+      1,
+      2
+     ]
+    }
+   ],
+   "now": 1140
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1100,
+     "forced": false,
+     "funded": [
+      0
+     ],
+     "shares": {
+      "0": {
+       "1": "60",
+       "2": "60"
+      }
+     },
+     "awards": {
+      "0": "120"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "waiting",
+     "startsAt": 2000
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "1": [
+     1,
+     255
+    ],
+    "2": [
+     1,
+     1
+    ]
+   },
+   "rejected": [],
+   "share": "100",
+   "registrationClosesAt": 1100,
+   "live": {
+    "stages": [
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     },
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 16",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 5,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "142",
+      "71",
+      "105",
+      "32",
+      "68"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "69",
+      "140",
+      "63",
+      "142",
+      "27"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "120",
+      "118",
+      "110",
+      "125",
+      "134"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "82",
+      "95",
+      "31",
+      "120",
+      "28"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "76",
+      "94",
+      "58",
+      "144",
+      "101"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "133",
+      "89",
+      "43",
+      "69",
+      "146"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      3,
+      1,
+      4,
+      255
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      4,
+      2,
+      4,
+      2,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      1,
+      3,
+      255,
+      1,
+      3
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      255,
+      1,
+      1,
+      255,
+      1
+     ]
+    },
+    {
+     "tokenId": "5",
+     "nonce": 1,
+     "block": 104,
+     "timestamp": 104,
+     "ballot": [
+      1,
+      3,
+      1,
+      255,
+      255
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 2050,
+     "timestamp": 2050,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "block": 2055,
+     "timestamp": 2055,
+     "ballot": [
+      1,
+      255,
+      3,
+      3,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 0,
+     "block": 3100,
+     "timestamp": 3100,
+     "ballot": null
+    }
+   ],
+   "now": 1800
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1150,
+     "forced": false,
+     "funded": [
+      2,
+      0,
+      4
+     ],
+     "shares": {
+      "2": {
+       "1": "21",
+       "4": "21",
+       "5": "21"
+      },
+      "0": {
+       "1": "21",
+       "3": "26",
+       "5": "22"
+      },
+      "4": {
+       "2": "15",
+       "4": "12"
+      }
+     },
+     "awards": {
+      "2": "63",
+      "0": "69",
+      "4": "27"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "waiting",
+     "startsAt": 2000
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "1": [
+     1,
+     3,
+     1,
+     4,
+     255
+    ],
+    "2": [
+     4,
+     2,
+     4,
+     2,
+     1
+    ],
+    "3": [
+     1,
+     3,
+     255,
+     1,
+     3
+    ],
+    "4": [
+     255,
+     1,
+     1,
+     255,
+     1
+    ],
+    "5": [
+     1,
+     3,
+     1,
+     255,
+     255
+    ]
+   },
+   "rejected": [],
+   "share": "100",
+   "registrationClosesAt": 1150,
+   "live": {
+    "stages": [
+     {
+      "funded": [
+       3,
+       1
+      ],
+      "shares": {
+       "3": {
+        "2": "66",
+        "3": "59"
+       },
+       "1": {
+        "1": "31",
+        "2": "11",
+        "3": "8",
+        "4": "36",
+        "5": "32"
+       }
+      },
+      "awards": {
+       "3": "125",
+       "1": "118"
+      }
+     },
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 17",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 2,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "131",
+      "44"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "90",
+      "118"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "41",
+      "144"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "124",
+      "27"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "75",
+      "92"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "108",
+      "82"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      2
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      1,
+      2
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "5",
+     "nonce": 1,
+     "block": 104,
+     "timestamp": 104,
+     "ballot": [
+      1,
+      255
+     ]
+    },
+    {
+     "tokenId": "6",
+     "nonce": 1,
+     "block": 105,
+     "timestamp": 105,
+     "ballot": [
+      1,
+      2
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 1050,
+     "timestamp": 1050,
+     "ballot": null
+    },
+    {
+     "tokenId": "6",
+     "nonce": 0,
+     "block": 3100,
+     "timestamp": 3100,
+     "ballot": null
+    }
+   ],
+   "now": 2150
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1100,
+     "forced": false,
+     "funded": [
+      0,
+      1
+     ],
+     "shares": {
+      "0": {
+       "1": "18",
+       "3": "18",
+       "4": "18",
+       "5": "18",
+       "6": "18"
+      },
+      "1": {
+       "1": "59",
+       "4": "59"
+      }
+     },
+     "awards": {
+      "0": "90",
+      "1": "118"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "1": [
+     1,
+     1
+    ],
+    "3": [
+     1,
+     2
+    ],
+    "4": [
+     1,
+     1
+    ],
+    "5": [
+     1,
+     255
+    ],
+    "6": [
+     1,
+     2
+    ]
+   },
+   "rejected": [],
+   "share": "120",
+   "registrationClosesAt": 1100,
+   "live": {
+    "stages": [
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 18",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 3,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "74",
+      "138",
+      "126"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "150",
+      "86",
+      "56"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "118",
+      "147",
+      "100"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "150",
+      "145",
+      "130"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "67",
+      "20",
+      "108"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "106",
+      "41",
+      "73"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      2,
+      255,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      255,
+      255,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      255,
+      1,
+      2
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      1,
+      255,
+      1
+     ]
+    },
+    {
+     "tokenId": "5",
+     "nonce": 1,
+     "block": 104,
+     "timestamp": 104,
+     "ballot": [
+      1,
+      2,
+      2
+     ]
+    },
+    {
+     "tokenId": "6",
+     "nonce": 1,
+     "block": 105,
+     "timestamp": 105,
+     "ballot": [
+      255,
+      1,
+      255
+     ]
+    },
+    {
+     "tokenId": "1",
+     "nonce": 0,
+     "block": 2100,
+     "timestamp": 2100,
+     "ballot": null
+    },
+    {
+     "tokenId": "1",
+     "nonce": 2,
+     "block": 2105,
+     "timestamp": 2105,
+     "ballot": [
+      1,
+      2,
+      2
+     ]
+    },
+    {
+     "tokenId": "6",
+     "nonce": 0,
+     "block": 3100,
+     "timestamp": 3100,
+     "ballot": null
+    },
+    {
+     "tokenId": "6",
+     "nonce": 2,
+     "block": 3105,
+     "timestamp": 3105,
+     "ballot": [
+      1,
+      1,
+      3
+     ]
+    }
+   ],
+   "now": 3500
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1100,
+     "forced": false,
+     "funded": [
+      2,
+      1,
+      0
+     ],
+     "shares": {
+      "2": {
+       "1": "18",
+       "2": "19",
+       "4": "19"
+      },
+      "1": {
+       "3": "43",
+       "6": "43"
+      },
+      "0": {
+       "4": "67",
+       "5": "83"
+      }
+     },
+     "awards": {
+      "2": "56",
+      "1": "86",
+      "0": "150"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "settled",
+     "at": 3100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    }
+   ],
+   "accepted": {
+    "2": [
+     255,
+     255,
+     1
+    ],
+    "3": [
+     255,
+     1,
+     2
+    ],
+    "4": [
+     1,
+     255,
+     1
+    ],
+    "5": [
+     1,
+     2,
+     2
+    ],
+    "6": [
+     255,
+     1,
+     255
+    ]
+   },
+   "rejected": [
+    {
+     "tokenId": "1",
+     "nonce": 2,
+     "reason": "registration_closed"
+    },
+    {
+     "tokenId": "6",
+     "nonce": 2,
+     "reason": "tier_settled"
+    }
+   ],
+   "share": "100",
+   "registrationClosesAt": 1100,
+   "live": {
+    "stages": [],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 19",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 3,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "129",
+      "84",
+      "85"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "100",
+      "139",
+      "79"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "65",
+      "25",
+      "45"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "150",
+      "68",
+      "29"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "126",
+      "71",
+      "75"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "35",
+      "78",
+      "110"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      255,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 500,
+     "timestamp": 500,
+     "ballot": null
+    },
+    {
+     "tokenId": "1",
+     "nonce": 0,
+     "block": 1099,
+     "timestamp": 1099,
+     "ballot": null
+    },
+    {
+     "tokenId": "1",
+     "nonce": 2,
+     "block": 1104,
+     "timestamp": 1104,
+     "ballot": [
+      255,
+      1,
+      1
+     ]
+    }
+   ],
+   "now": 3500
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1175,
+     "forced": false,
+     "funded": [
+      2
+     ],
+     "shares": {
+      "2": {
+       "1": "79"
+      }
+     },
+     "awards": {
+      "2": "79"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2100,
+     "forced": false,
+     "funded": [
+      1
+     ],
+     "shares": {
+      "1": {
+       "1": "68"
+      }
+     },
+     "awards": {
+      "1": "68"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "settled",
+     "at": 3100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    }
+   ],
+   "accepted": {
+    "1": [
+     255,
+     1,
+     1
+    ]
+   },
+   "rejected": [],
+   "share": "200",
+   "registrationClosesAt": 1175,
+   "live": {
+    "stages": [],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 20",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 3,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "32",
+      "54",
+      "42"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "109",
+      "43",
+      "82"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "41",
+      "146",
+      "73"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "56",
+      "53",
+      "81"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "137",
+      "27",
+      "147"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "143",
+      "69",
+      "79"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      3,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      255,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      1,
+      3,
+      2
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "5",
+     "nonce": 1,
+     "block": 104,
+     "timestamp": 104,
+     "ballot": [
+      2,
+      1,
+      2
+     ]
+    },
+    {
+     "tokenId": "6",
+     "nonce": 1,
+     "block": 105,
+     "timestamp": 105,
+     "ballot": [
+      1,
+      2,
+      3
+     ]
+    },
+    {
+     "tokenId": "6",
+     "nonce": 0,
+     "block": 1500,
+     "timestamp": 1500,
+     "ballot": null
+    },
+    {
+     "tokenId": "3",
+     "nonce": 0,
+     "block": 3300,
+     "timestamp": 3300,
+     "ballot": null
+    },
+    {
+     "tokenId": "3",
+     "nonce": 2,
+     "block": 3305,
+     "timestamp": 3305,
+     "ballot": [
+      1,
+      255,
+      1
+     ]
+    }
+   ],
+   "now": 1140
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1100,
+     "forced": false,
+     "funded": [
+      0,
+      1,
+      2
+     ],
+     "shares": {
+      "0": {
+       "2": "27",
+       "3": "27",
+       "4": "27",
+       "6": "28"
+      },
+      "1": {
+       "1": "15",
+       "4": "12",
+       "5": "16"
+      },
+      "2": {
+       "1": "31",
+       "2": "28",
+       "4": "23"
+      }
+     },
+     "awards": {
+      "0": "109",
+      "1": "43",
+      "2": "82"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "waiting",
+     "startsAt": 2000
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "1": [
+     3,
+     1,
+     1
+    ],
+    "2": [
+     1,
+     255,
+     1
+    ],
+    "3": [
+     1,
+     3,
+     2
+    ],
+    "4": [
+     1,
+     1,
+     1
+    ],
+    "5": [
+     2,
+     1,
+     2
+    ],
+    "6": [
+     1,
+     2,
+     3
+    ]
+   },
+   "rejected": [],
+   "share": "100",
+   "registrationClosesAt": 1100,
+   "live": {
+    "stages": [
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     },
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 21",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 5,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "132",
+      "145",
+      "63",
+      "131",
+      "135"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "38",
+      "50",
+      "85",
+      "80",
+      "148"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "141",
+      "116",
+      "142",
+      "86",
+      "65"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "52",
+      "54",
+      "20",
+      "144",
+      "133"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "114",
+      "147",
+      "138",
+      "64",
+      "34"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "138",
+      "130",
+      "27",
+      "104",
+      "54"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      1,
+      255,
+      4,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      255,
+      1,
+      1,
+      4
+     ]
+    },
+    {
+     "tokenId": "1",
+     "nonce": 0,
+     "block": 500,
+     "timestamp": 500,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 2050,
+     "timestamp": 2050,
+     "ballot": null
+    }
+   ],
+   "now": 1800
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1150,
+     "forced": false,
+     "funded": [
+      0,
+      3
+     ],
+     "shares": {
+      "0": {
+       "2": "38"
+      },
+      "3": {
+       "2": "80"
+      }
+     },
+     "awards": {
+      "0": "38",
+      "3": "80"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "waiting",
+     "startsAt": 2000
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "2": [
+     1,
+     255,
+     1,
+     1,
+     4
+    ]
+   },
+   "rejected": [],
+   "share": "200",
+   "registrationClosesAt": 1150,
+   "live": {
+    "stages": [
+     {
+      "funded": [
+       4
+      ],
+      "shares": {
+       "4": {
+        "2": "65"
+       }
+      },
+      "awards": {
+       "4": "65"
+      }
+     },
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 22",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 5,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "142",
+      "65",
+      "58",
+      "135",
+      "49"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "145",
+      "147",
+      "138",
+      "68",
+      "46"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "83",
+      "120",
+      "79",
+      "137",
+      "112"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "97",
+      "42",
+      "81",
+      "145",
+      "92"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "150",
+      "110",
+      "145",
+      "70",
+      "92"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "118",
+      "25",
+      "45",
+      "78",
+      "59"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      4,
+      1,
+      4,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      2,
+      255,
+      1,
+      255,
+      3
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      4,
+      1,
+      1,
+      255,
+      3
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      1,
+      1,
+      3,
+      255,
+      3
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 0,
+     "block": 2050,
+     "timestamp": 2050,
+     "ballot": null
+    },
+    {
+     "tokenId": "4",
+     "nonce": 2,
+     "block": 2055,
+     "timestamp": 2055,
+     "ballot": [
+      2,
+      2,
+      255,
+      1,
+      2
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 0,
+     "block": 3300,
+     "timestamp": 3300,
+     "ballot": null
+    }
+   ],
+   "now": 2150
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1150,
+     "forced": false,
+     "funded": [
+      2,
+      0
+     ],
+     "shares": {
+      "2": {
+       "1": "46",
+       "2": "46",
+       "3": "46"
+      },
+      "0": {
+       "1": "50",
+       "4": "95"
+      }
+     },
+     "awards": {
+      "2": "138",
+      "0": "145"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2150,
+     "forced": false,
+     "funded": [
+      1
+     ],
+     "shares": {
+      "1": {
+       "3": "42"
+      }
+     },
+     "awards": {
+      "1": "42"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "1": [
+     1,
+     4,
+     1,
+     4,
+     1
+    ],
+    "2": [
+     2,
+     255,
+     1,
+     255,
+     3
+    ],
+    "3": [
+     4,
+     1,
+     1,
+     255,
+     3
+    ]
+   },
+   "rejected": [
+    {
+     "tokenId": "4",
+     "nonce": 2,
+     "reason": "registration_closed"
+    }
+   ],
+   "share": "100",
+   "registrationClosesAt": 1150,
+   "live": {
+    "stages": [
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 23",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 3,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "61",
+      "57",
+      "73"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "102",
+      "76",
+      "138"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "147",
+      "22",
+      "85"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "22",
+      "134",
+      "57"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "63",
+      "27",
+      "41"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "22",
+      "141",
+      "54"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      255,
+      2
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      2,
+      2
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      255,
+      2,
+      1
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      1,
+      1,
+      3
+     ]
+    },
+    {
+     "tokenId": "5",
+     "nonce": 1,
+     "block": 104,
+     "timestamp": 104,
+     "ballot": [
+      2,
+      2,
+      1
+     ]
+    },
+    {
+     "tokenId": "6",
+     "nonce": 1,
+     "block": 105,
+     "timestamp": 105,
+     "ballot": [
+      3,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 0,
+     "block": 2100,
+     "timestamp": 2100,
+     "ballot": null
+    },
+    {
+     "tokenId": "4",
+     "nonce": 2,
+     "block": 2105,
+     "timestamp": 2105,
+     "ballot": [
+      2,
+      255,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 0,
+     "block": 2500,
+     "timestamp": 2500,
+     "ballot": null
+    }
+   ],
+   "now": 3500
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1100,
+     "forced": false,
+     "funded": [
+      0,
+      2,
+      1
+     ],
+     "shares": {
+      "0": {
+       "1": "34",
+       "2": "34",
+       "4": "34"
+      },
+      "2": {
+       "3": "46",
+       "5": "46",
+       "6": "46"
+      },
+      "1": {
+       "4": "41",
+       "6": "35"
+      }
+     },
+     "awards": {
+      "0": "102",
+      "2": "138",
+      "1": "76"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "settled",
+     "at": 3100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    }
+   ],
+   "accepted": {
+    "1": [
+     1,
+     255,
+     2
+    ],
+    "2": [
+     1,
+     2,
+     2
+    ],
+    "5": [
+     2,
+     2,
+     1
+    ],
+    "6": [
+     3,
+     1,
+     1
+    ]
+   },
+   "rejected": [
+    {
+     "tokenId": "4",
+     "nonce": 2,
+     "reason": "registration_closed"
+    }
+   ],
+   "share": "100",
+   "registrationClosesAt": 1100,
+   "live": {
+    "stages": [],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 24",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 6,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "100",
+      "61",
+      "86",
+      "79",
+      "109",
+      "65"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "92",
+      "141",
+      "144",
+      "133",
+      "111",
+      "28"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "121",
+      "50",
+      "53",
+      "114",
+      "99",
+      "81"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "27",
+      "54",
+      "114",
+      "118",
+      "42",
+      "39"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "133",
+      "54",
+      "103",
+      "57",
+      "62",
+      "150"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "128",
+      "119",
+      "126",
+      "94",
+      "81",
+      "120"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      4,
+      255,
+      4,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      255,
+      2,
+      2,
+      1,
+      255,
+      255
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      6,
+      1,
+      1,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      3,
+      1,
+      2,
+      255,
+      255,
+      3
+     ]
+    },
+    {
+     "tokenId": "5",
+     "nonce": 1,
+     "block": 104,
+     "timestamp": 104,
+     "ballot": [
+      2,
+      255,
+      255,
+      1,
+      3,
+      255
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 2500,
+     "timestamp": 2500,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "block": 2505,
+     "timestamp": 2505,
+     "ballot": [
+      255,
+      3,
+      1,
+      3,
+      255,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 3300,
+     "timestamp": 3300,
+     "ballot": null
+    }
+   ],
+   "now": 3500
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1100,
+     "forced": false,
+     "funded": [
+      3,
+      1,
+      5
+     ],
+     "shares": {
+      "3": {
+       "1": "33",
+       "2": "33",
+       "3": "33",
+       "5": "34"
+      },
+      "1": {
+       "3": "56",
+       "4": "85"
+      },
+      "5": {
+       "1": "24",
+       "3": "4"
+      }
+     },
+     "awards": {
+      "3": "133",
+      "1": "141",
+      "5": "28"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2150,
+     "forced": false,
+     "funded": [
+      4,
+      0
+     ],
+     "shares": {
+      "4": {
+       "1": "36",
+       "3": "6"
+      },
+      "0": {
+       "5": "27"
+      }
+     },
+     "awards": {
+      "4": "42",
+      "0": "27"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "settled",
+     "at": 3100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    }
+   ],
+   "accepted": {
+    "1": [
+     4,
+     255,
+     4,
+     1,
+     1,
+     1
+    ],
+    "3": [
+     6,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    "4": [
+     3,
+     1,
+     2,
+     255,
+     255,
+     3
+    ],
+    "5": [
+     2,
+     255,
+     255,
+     1,
+     3,
+     255
+    ]
+   },
+   "rejected": [
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "reason": "registration_closed"
+    }
+   ],
+   "share": "100",
+   "registrationClosesAt": 1100,
+   "live": {
+    "stages": [],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 25",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 4,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "69",
+      "64",
+      "126",
+      "108"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "25",
+      "116",
+      "22",
+      "131"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "57",
+      "78",
+      "26",
+      "121"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "66",
+      "112",
+      "44",
+      "127"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "122",
+      "134",
+      "75",
+      "84"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "131",
+      "79",
+      "113",
+      "27"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      3,
+      1,
+      4,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      255,
+      3,
+      2,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      3,
+      1,
+      3,
+      1
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      1,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 1100,
+     "timestamp": 1100,
+     "ballot": null
+    },
+    {
+     "tokenId": "4",
+     "nonce": 0,
+     "block": 1120,
+     "timestamp": 1120,
+     "ballot": null
+    },
+    {
+     "tokenId": "4",
+     "nonce": 2,
+     "block": 1125,
+     "timestamp": 1125,
+     "ballot": [
+      255,
+      255,
+      1,
+      2
+     ]
+    }
+   ],
+   "now": 1140
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settling",
+     "window": 2,
+     "windowEndsAt": 1150,
+     "latestEndAt": 1175,
+     "quiet": false,
+     "funded": [
+      1,
+      3,
+      2
+     ],
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "waiting",
+     "startsAt": 2000
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "1": [
+     3,
+     1,
+     4,
+     1
+    ],
+    "3": [
+     3,
+     1,
+     3,
+     1
+    ],
+    "4": [
+     255,
+     255,
+     1,
+     2
+    ]
+   },
+   "rejected": [],
+   "share": "133",
+   "registrationClosesAt": 1175,
+   "live": {
+    "stages": [
+     {
+      "funded": [
+       1,
+       3,
+       2
+      ],
+      "shares": {
+       "1": {
+        "1": "58",
+        "3": "58"
+       },
+       "3": {
+        "1": "65",
+        "3": "66"
+       },
+       "2": {
+        "4": "22"
+       }
+      },
+      "awards": {
+       "1": "116",
+       "3": "131",
+       "2": "22"
+      }
+     },
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     },
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 26",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 2,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "134",
+      "76"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "139",
+      "148"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "36",
+      "100"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "98",
+      "133"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "78",
+      "39"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "123",
+      "105"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      255
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "5",
+     "nonce": 1,
+     "block": 104,
+     "timestamp": 104,
+     "ballot": [
+      255,
+      1
+     ]
+    },
+    {
+     "tokenId": "6",
+     "nonce": 1,
+     "block": 105,
+     "timestamp": 105,
+     "ballot": [
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "6",
+     "nonce": 0,
+     "block": 2100,
+     "timestamp": 2100,
+     "ballot": null
+    },
+    {
+     "tokenId": "3",
+     "nonce": 0,
+     "block": 2500,
+     "timestamp": 2500,
+     "ballot": null
+    }
+   ],
+   "now": 1800
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1100,
+     "forced": false,
+     "funded": [
+      0,
+      1
+     ],
+     "shares": {
+      "0": {
+       "1": "27",
+       "2": "28",
+       "3": "28",
+       "4": "28",
+       "6": "28"
+      },
+      "1": {
+       "1": "27",
+       "3": "28",
+       "4": "27",
+       "5": "38",
+       "6": "28"
+      }
+     },
+     "awards": {
+      "0": "139",
+      "1": "148"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "waiting",
+     "startsAt": 2000
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "1": [
+     1,
+     1
+    ],
+    "2": [
+     1,
+     255
+    ],
+    "3": [
+     1,
+     1
+    ],
+    "4": [
+     1,
+     1
+    ],
+    "5": [
+     255,
+     1
+    ],
+    "6": [
+     1,
+     1
+    ]
+   },
+   "rejected": [],
+   "share": "100",
+   "registrationClosesAt": 1100,
+   "live": {
+    "stages": [
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     },
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 27",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 2,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "75",
+      "102"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "73",
+      "122"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "125",
+      "85"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "82",
+      "94"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "59",
+      "102"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "104",
+      "74"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      2,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      2,
+      1
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      1,
+      255
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 1120,
+     "timestamp": 1120,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "block": 1125,
+     "timestamp": 1125,
+     "ballot": [
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 0,
+     "block": 2100,
+     "timestamp": 2100,
+     "ballot": null
+    }
+   ],
+   "now": 2150
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1100,
+     "forced": false,
+     "funded": [
+      1,
+      0
+     ],
+     "shares": {
+      "1": {
+       "1": "40",
+       "2": "41",
+       "3": "41"
+      },
+      "0": {
+       "2": "27",
+       "4": "46"
+      }
+     },
+     "awards": {
+      "1": "122",
+      "0": "73"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "1": [
+     2,
+     1
+    ],
+    "3": [
+     2,
+     1
+    ]
+   },
+   "rejected": [
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "reason": "registration_closed"
+    }
+   ],
+   "share": "100",
+   "registrationClosesAt": 1100,
+   "live": {
+    "stages": [
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 28",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 6,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "66",
+      "71",
+      "22",
+      "60",
+      "93",
+      "147"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "60",
+      "81",
+      "92",
+      "131",
+      "145",
+      "34"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "139",
+      "82",
+      "136",
+      "84",
+      "137",
+      "45"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "69",
+      "127",
+      "32",
+      "77",
+      "149",
+      "131"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "129",
+      "147",
+      "128",
+      "27",
+      "133",
+      "110"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "144",
+      "137",
+      "114",
+      "66",
+      "106",
+      "61"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      1,
+      6,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      255,
+      1,
+      4,
+      5,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      2,
+      255,
+      1,
+      255,
+      255,
+      255
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      255,
+      255,
+      3,
+      1,
+      255,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 0,
+     "block": 1120,
+     "timestamp": 1120,
+     "ballot": null
+    },
+    {
+     "tokenId": "3",
+     "nonce": 2,
+     "block": 1125,
+     "timestamp": 1125,
+     "ballot": [
+      1,
+      1,
+      255,
+      255,
+      1,
+      4
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 1500,
+     "timestamp": 1500,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "block": 1505,
+     "timestamp": 1505,
+     "ballot": [
+      5,
+      4,
+      5,
+      1,
+      1,
+      1
+     ]
+    }
+   ],
+   "now": 3500
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1175,
+     "forced": false,
+     "funded": [
+      5,
+      0,
+      3,
+      1
+     ],
+     "shares": {
+      "5": {
+       "1": "11",
+       "2": "11",
+       "4": "12"
+      },
+      "0": {
+       "1": "19",
+       "2": "19",
+       "3": "22"
+      },
+      "3": {
+       "1": "58",
+       "4": "73"
+      },
+      "1": {
+       "1": "10",
+       "3": "71"
+      }
+     },
+     "awards": {
+      "5": "34",
+      "0": "60",
+      "3": "131",
+      "1": "81"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "settled",
+     "at": 3100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    }
+   ],
+   "accepted": {
+    "1": [
+     1,
+     1,
+     6,
+     1,
+     1,
+     1
+    ],
+    "4": [
+     255,
+     255,
+     3,
+     1,
+     255,
+     1
+    ],
+    "3": [
+     1,
+     1,
+     255,
+     255,
+     1,
+     4
+    ]
+   },
+   "rejected": [
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "reason": "registration_closed"
+    }
+   ],
+   "share": "100",
+   "registrationClosesAt": 1175,
+   "live": {
+    "stages": [],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 29",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 6,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "104",
+      "129",
+      "56",
+      "119",
+      "114",
+      "32"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "62",
+      "111",
+      "35",
+      "129",
+      "131",
+      "45"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "47",
+      "71",
+      "101",
+      "121",
+      "132",
+      "32"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "53",
+      "59",
+      "30",
+      "112",
+      "122",
+      "84"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "87",
+      "83",
+      "48",
+      "91",
+      "46",
+      "63"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "136",
+      "128",
+      "142",
+      "96",
+      "99",
+      "72"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      3,
+      5,
+      3,
+      1,
+      255
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      3,
+      255,
+      1,
+      1,
+      3,
+      5
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      2,
+      255,
+      1,
+      5,
+      2,
+      2
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      6,
+      4,
+      1,
+      1,
+      4,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 0,
+     "block": 1099,
+     "timestamp": 1099,
+     "ballot": null
+    },
+    {
+     "tokenId": "1",
+     "nonce": 0,
+     "block": 1100,
+     "timestamp": 1100,
+     "ballot": null
+    },
+    {
+     "tokenId": "1",
+     "nonce": 2,
+     "block": 1105,
+     "timestamp": 1105,
+     "ballot": [
+      6,
+      2,
+      2,
+      2,
+      1,
+      2
+     ]
+    }
+   ],
+   "now": 3500
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1175,
+     "forced": false,
+     "funded": [
+      2,
+      3,
+      4,
+      5
+     ],
+     "shares": {
+      "2": {
+       "2": "17",
+       "4": "18"
+      },
+      "3": {
+       "2": "64",
+       "4": "65"
+      },
+      "4": {
+       "1": "131"
+      },
+      "5": {
+       "4": "45"
+      }
+     },
+     "awards": {
+      "2": "35",
+      "3": "129",
+      "4": "131",
+      "5": "45"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2150,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "settled",
+     "at": 3100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    }
+   ],
+   "accepted": {
+    "2": [
+     3,
+     255,
+     1,
+     1,
+     3,
+     5
+    ],
+    "4": [
+     6,
+     4,
+     1,
+     1,
+     4,
+     1
+    ],
+    "1": [
+     6,
+     2,
+     2,
+     2,
+     1,
+     2
+    ]
+   },
+   "rejected": [],
+   "share": "133",
+   "registrationClosesAt": 1175,
+   "live": {
+    "stages": [],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 30",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 3,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "113",
+      "86",
+      "22"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "93",
+      "46",
+      "140"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "91",
+      "21",
+      "63"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "110",
+      "51",
+      "58"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "43",
+      "81",
+      "40"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "62",
+      "110",
+      "81"
+     ],
+     "poolUsd": "300",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      3,
+      2,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      2,
+      1,
+      3
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      255,
+      1,
+      2
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 0,
+     "block": 1099,
+     "timestamp": 1099,
+     "ballot": null
+    },
+    {
+     "tokenId": "3",
+     "nonce": 2,
+     "block": 1104,
+     "timestamp": 1104,
+     "ballot": [
+      255,
+      1,
+      255
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 3100,
+     "timestamp": 3100,
+     "ballot": null
+    }
+   ],
+   "now": 1140
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settling",
+     "window": 2,
+     "windowEndsAt": 1150,
+     "latestEndAt": 1175,
+     "quiet": false,
+     "funded": [
+      1
+     ],
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "waiting",
+     "startsAt": 2000
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "1": [
+     3,
+     2,
+     1
+    ],
+    "2": [
+     2,
+     1,
+     3
+    ],
+    "3": [
+     255,
+     1,
+     255
+    ]
+   },
+   "rejected": [],
+   "share": "100",
+   "registrationClosesAt": 1175,
+   "live": {
+    "stages": [
+     {
+      "funded": [
+       1
+      ],
+      "shares": {
+       "1": {
+        "2": "23",
+        "3": "23"
+       }
+      },
+      "awards": {
+       "1": "46"
+      }
+     },
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     },
+     {
+      "funded": [
+       0
+      ],
+      "shares": {
+       "0": {
+        "1": "52",
+        "2": "41"
+       }
+      },
+      "awards": {
+       "0": "93"
+      }
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 31",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 3,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "109",
+      "72",
+      "120"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "79",
+      "57",
+      "37"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "89",
+      "78",
+      "48"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "67",
+      "93",
+      "123"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "28",
+      "60",
+      "38"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "105",
+      "131",
+      "143"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      255,
+      2,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      2,
+      255,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 500,
+     "timestamp": 500,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 1099,
+     "timestamp": 1099,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "block": 1104,
+     "timestamp": 1104,
+     "ballot": [
+      1,
+      2,
+      3
+     ]
+    }
+   ],
+   "now": 1800
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1100,
+     "forced": false,
+     "funded": [
+      2
+     ],
+     "shares": {
+      "2": {
+       "1": "37"
+      }
+     },
+     "awards": {
+      "2": "37"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "waiting",
+     "startsAt": 2000
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "1": [
+     255,
+     2,
+     1
+    ]
+   },
+   "rejected": [
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "reason": "registration_closed"
+    }
+   ],
+   "share": "200",
+   "registrationClosesAt": 1100,
+   "live": {
+    "stages": [
+     {
+      "funded": [
+       1
+      ],
+      "shares": {
+       "1": {
+        "1": "78"
+       }
+      },
+      "awards": {
+       "1": "78"
+      }
+     },
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 32",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 6,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "118",
+      "97",
+      "149",
+      "29",
+      "54",
+      "140"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "114",
+      "51",
+      "100",
+      "51",
+      "107",
+      "95"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "49",
+      "94",
+      "127",
+      "103",
+      "138",
+      "150"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "89",
+      "91",
+      "59",
+      "32",
+      "113",
+      "34"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "118",
+      "72",
+      "112",
+      "141",
+      "82",
+      "120"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "137",
+      "101",
+      "95",
+      "59",
+      "143",
+      "37"
+     ],
+     "poolUsd": "600",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      255,
+      2,
+      2,
+      255,
+      4
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      4,
+      255,
+      1,
+      1,
+      4
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      255,
+      255,
+      1,
+      1,
+      3,
+      3
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      1,
+      4,
+      5,
+      1,
+      5,
+      1
+     ]
+    },
+    {
+     "tokenId": "5",
+     "nonce": 1,
+     "block": 104,
+     "timestamp": 104,
+     "ballot": [
+      255,
+      255,
+      255,
+      2,
+      2,
+      1
+     ]
+    },
+    {
+     "tokenId": "6",
+     "nonce": 1,
+     "block": 105,
+     "timestamp": 105,
+     "ballot": [
+      4,
+      1,
+      3,
+      255,
+      1,
+      4
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 1099,
+     "timestamp": 1099,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "block": 1104,
+     "timestamp": 1104,
+     "ballot": [
+      5,
+      1,
+      1,
+      1,
+      5,
+      1
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 0,
+     "block": 3100,
+     "timestamp": 3100,
+     "ballot": null
+    }
+   ],
+   "now": 2150
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1175,
+     "forced": false,
+     "funded": [
+      3,
+      5,
+      1,
+      0,
+      2
+     ],
+     "shares": {
+      "3": {
+       "2": "17",
+       "3": "17",
+       "4": "17"
+      },
+      "5": {
+       "2": "29",
+       "4": "30",
+       "5": "36"
+      },
+      "1": {
+       "2": "17",
+       "6": "34"
+      },
+      "0": {
+       "1": "74",
+       "4": "40"
+      },
+      "2": {
+       "2": "30",
+       "3": "70"
+      }
+     },
+     "awards": {
+      "3": "51",
+      "5": "95",
+      "1": "51",
+      "0": "114",
+      "2": "100"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2100,
+     "forced": false,
+     "funded": [
+      4
+     ],
+     "shares": {
+      "4": {
+       "5": "55",
+       "6": "58"
+      }
+     },
+     "awards": {
+      "4": "113"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "1": [
+     1,
+     255,
+     2,
+     2,
+     255,
+     4
+    ],
+    "3": [
+     255,
+     255,
+     1,
+     1,
+     3,
+     3
+    ],
+    "4": [
+     1,
+     4,
+     5,
+     1,
+     5,
+     1
+    ],
+    "5": [
+     255,
+     255,
+     255,
+     2,
+     2,
+     1
+    ],
+    "6": [
+     4,
+     1,
+     3,
+     255,
+     1,
+     4
+    ],
+    "2": [
+     5,
+     1,
+     1,
+     1,
+     5,
+     1
+    ]
+   },
+   "rejected": [],
+   "share": "100",
+   "registrationClosesAt": 1175,
+   "live": {
+    "stages": [
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 33",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 4,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "103",
+      "133",
+      "124",
+      "27"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "123",
+      "145",
+      "62",
+      "20"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "77",
+      "118",
+      "112",
+      "62"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "76",
+      "52",
+      "101",
+      "124"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "26",
+      "108",
+      "61",
+      "40"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "81",
+      "68",
+      "29",
+      "68"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      255,
+      3,
+      1,
+      2
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      4,
+      1,
+      1,
+      3
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      255,
+      3,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      3,
+      1,
+      3,
+      1
+     ]
+    },
+    {
+     "tokenId": "1",
+     "nonce": 0,
+     "block": 500,
+     "timestamp": 500,
+     "ballot": null
+    },
+    {
+     "tokenId": "1",
+     "nonce": 2,
+     "block": 505,
+     "timestamp": 505,
+     "ballot": [
+      1,
+      255,
+      255,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 0,
+     "block": 2100,
+     "timestamp": 2100,
+     "ballot": null
+    }
+   ],
+   "now": 3500
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1150,
+     "forced": false,
+     "funded": [
+      3,
+      2,
+      1
+     ],
+     "shares": {
+      "3": {
+       "1": "6",
+       "3": "7",
+       "4": "7"
+      },
+      "2": {
+       "2": "32",
+       "3": "30"
+      },
+      "1": {
+       "2": "61",
+       "4": "84"
+      }
+     },
+     "awards": {
+      "3": "20",
+      "2": "62",
+      "1": "145"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2100,
+     "forced": false,
+     "funded": [
+      0
+     ],
+     "shares": {
+      "0": {
+       "1": "76"
+      }
+     },
+     "awards": {
+      "0": "76"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "settled",
+     "at": 3100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    }
+   ],
+   "accepted": {
+    "2": [
+     4,
+     1,
+     1,
+     3
+    ],
+    "4": [
+     3,
+     1,
+     3,
+     1
+    ],
+    "1": [
+     1,
+     255,
+     255,
+     1
+    ]
+   },
+   "rejected": [],
+   "share": "100",
+   "registrationClosesAt": 1150,
+   "live": {
+    "stages": [],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 34",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 5,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "61",
+      "94",
+      "58",
+      "86",
+      "47"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "48",
+      "85",
+      "118",
+      "121",
+      "112"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "34",
+      "140",
+      "27",
+      "78",
+      "130"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "117",
+      "41",
+      "72",
+      "27",
+      "38"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "54",
+      "109",
+      "118",
+      "81",
+      "136"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "50",
+      "81",
+      "94",
+      "54",
+      "22"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      255,
+      1,
+      4,
+      3,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      5,
+      1,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      5,
+      1,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      255,
+      1,
+      255,
+      1,
+      255
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 0,
+     "block": 1099,
+     "timestamp": 1099,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 1500,
+     "timestamp": 1500,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "block": 1505,
+     "timestamp": 1505,
+     "ballot": [
+      3,
+      255,
+      4,
+      1,
+      1
+     ]
+    }
+   ],
+   "now": 3500
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1150,
+     "forced": false,
+     "funded": [
+      1,
+      4,
+      2
+     ],
+     "shares": {
+      "1": {
+       "1": "28",
+       "2": "28",
+       "3": "29"
+      },
+      "4": {
+       "1": "37",
+       "2": "37",
+       "3": "38"
+      },
+      "2": {
+       "2": "59",
+       "3": "59"
+      }
+     },
+     "awards": {
+      "1": "85",
+      "4": "112",
+      "2": "118"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2150,
+     "forced": false,
+     "funded": [
+      3
+     ],
+     "shares": {
+      "3": {
+       "1": "24",
+       "3": "3"
+      }
+     },
+     "awards": {
+      "3": "27"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "settled",
+     "at": 3100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    }
+   ],
+   "accepted": {
+    "1": [
+     255,
+     1,
+     4,
+     3,
+     1
+    ],
+    "3": [
+     5,
+     1,
+     1,
+     1,
+     1
+    ]
+   },
+   "rejected": [
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "reason": "registration_closed"
+    }
+   ],
+   "share": "133",
+   "registrationClosesAt": 1150,
+   "live": {
+    "stages": [],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 35",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 2,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "27",
+      "24"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "118",
+      "112"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "109",
+      "102"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "41",
+      "36"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "137",
+      "117"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "41",
+      "83"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      255,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      2,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      2,
+      1
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "5",
+     "nonce": 1,
+     "block": 104,
+     "timestamp": 104,
+     "ballot": [
+      1,
+      2
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 0,
+     "block": 1500,
+     "timestamp": 1500,
+     "ballot": null
+    },
+    {
+     "tokenId": "4",
+     "nonce": 2,
+     "block": 1505,
+     "timestamp": 1505,
+     "ballot": [
+      1,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 2050,
+     "timestamp": 2050,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "block": 2055,
+     "timestamp": 2055,
+     "ballot": [
+      2,
+      1
+     ]
+    }
+   ],
+   "now": 1140
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1100,
+     "forced": false,
+     "funded": [
+      1,
+      0
+     ],
+     "shares": {
+      "1": {
+       "1": "28",
+       "2": "28",
+       "3": "28",
+       "4": "28"
+      },
+      "0": {
+       "4": "49",
+       "5": "69"
+      }
+     },
+     "awards": {
+      "1": "112",
+      "0": "118"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "waiting",
+     "startsAt": 2000
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "1": [
+     255,
+     1
+    ],
+    "2": [
+     2,
+     1
+    ],
+    "3": [
+     2,
+     1
+    ],
+    "4": [
+     1,
+     1
+    ],
+    "5": [
+     1,
+     2
+    ]
+   },
+   "rejected": [],
+   "share": "100",
+   "registrationClosesAt": 1100,
+   "live": {
+    "stages": [
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     },
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 36",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 4,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "57",
+      "113",
+      "147",
+      "138"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "141",
+      "104",
+      "110",
+      "47"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "147",
+      "136",
+      "85",
+      "65"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "66",
+      "30",
+      "86",
+      "106"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "25",
+      "54",
+      "56",
+      "60"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "94",
+      "130",
+      "43",
+      "50"
+     ],
+     "poolUsd": "400",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      3,
+      1,
+      3,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      3,
+      1,
+      4,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      1,
+      255,
+      3,
+      1
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      1,
+      3,
+      4,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 0,
+     "block": 2050,
+     "timestamp": 2050,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 3300,
+     "timestamp": 3300,
+     "ballot": null
+    },
+    {
+     "tokenId": "2",
+     "nonce": 2,
+     "block": 3305,
+     "timestamp": 3305,
+     "ballot": [
+      1,
+      1,
+      3,
+      3
+     ]
+    }
+   ],
+   "now": 1800
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1100,
+     "forced": false,
+     "funded": [
+      3,
+      1,
+      0
+     ],
+     "shares": {
+      "3": {
+       "1": "11",
+       "2": "12",
+       "3": "12",
+       "4": "12"
+      },
+      "1": {
+       "1": "52",
+       "2": "52"
+      },
+      "0": {
+       "3": "70",
+       "4": "71"
+      }
+     },
+     "awards": {
+      "3": "47",
+      "1": "104",
+      "0": "141"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "waiting",
+     "startsAt": 2000
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "1": [
+     3,
+     1,
+     3,
+     1
+    ],
+    "2": [
+     3,
+     1,
+     4,
+     1
+    ],
+    "3": [
+     1,
+     255,
+     3,
+     1
+    ],
+    "4": [
+     1,
+     3,
+     4,
+     1
+    ]
+   },
+   "rejected": [],
+   "share": "100",
+   "registrationClosesAt": 1100,
+   "live": {
+    "stages": [
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     },
+     {
+      "funded": [
+       2
+      ],
+      "shares": {
+       "2": {
+        "1": "29",
+        "2": "28",
+        "3": "14",
+        "4": "14"
+       }
+      },
+      "awards": {
+       "2": "85"
+      }
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 37",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 4,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "140",
+      "56",
+      "39",
+      "144"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "120",
+      "103",
+      "150",
+      "95"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "120",
+      "135",
+      "47",
+      "22"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "103",
+      "90",
+      "138",
+      "45"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "123",
+      "91",
+      "128",
+      "85"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "116",
+      "53",
+      "59",
+      "41"
+     ],
+     "poolUsd": "200",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      3,
+      2,
+      255
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      1,
+      1,
+      4,
+      1
+     ]
+    },
+    {
+     "tokenId": "1",
+     "nonce": 0,
+     "block": 1100,
+     "timestamp": 1100,
+     "ballot": null
+    },
+    {
+     "tokenId": "1",
+     "nonce": 2,
+     "block": 1105,
+     "timestamp": 1105,
+     "ballot": [
+      1,
+      255,
+      2,
+      255
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 0,
+     "block": 3100,
+     "timestamp": 3100,
+     "ballot": null
+    }
+   ],
+   "now": 2150
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1100,
+     "forced": false,
+     "funded": [
+      0
+     ],
+     "shares": {
+      "0": {
+       "1": "60",
+       "2": "60"
+      }
+     },
+     "awards": {
+      "0": "120"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2150,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "waiting",
+     "startsAt": 3000
+    }
+   ],
+   "accepted": {
+    "2": [
+     1,
+     1,
+     4,
+     1
+    ]
+   },
+   "rejected": [
+    {
+     "tokenId": "1",
+     "nonce": 2,
+     "reason": "registration_closed"
+    }
+   ],
+   "share": "100",
+   "registrationClosesAt": 1100,
+   "live": {
+    "stages": [
+     {
+      "funded": [],
+      "shares": {},
+      "awards": {}
+     }
+    ],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 38",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 3,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "87",
+      "53",
+      "130"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "141",
+      "139",
+      "106"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "111",
+      "90",
+      "24"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "60",
+      "133",
+      "57"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "97",
+      "50",
+      "52"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "144",
+      "122",
+      "32"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      1,
+      1,
+      3
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      255,
+      255,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      1,
+      255,
+      2
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      255,
+      1,
+      2
+     ]
+    },
+    {
+     "tokenId": "5",
+     "nonce": 1,
+     "block": 104,
+     "timestamp": 104,
+     "ballot": [
+      2,
+      1,
+      2
+     ]
+    },
+    {
+     "tokenId": "1",
+     "nonce": 0,
+     "block": 1099,
+     "timestamp": 1099,
+     "ballot": null
+    },
+    {
+     "tokenId": "3",
+     "nonce": 0,
+     "block": 2500,
+     "timestamp": 2500,
+     "ballot": null
+    },
+    {
+     "tokenId": "3",
+     "nonce": 2,
+     "block": 2505,
+     "timestamp": 2505,
+     "ballot": [
+      3,
+      2,
+      1
+     ]
+    }
+   ],
+   "now": 3500
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1150,
+     "forced": false,
+     "funded": [
+      1,
+      2
+     ],
+     "shares": {
+      "1": {
+       "4": "69",
+       "5": "70"
+      },
+      "2": {
+       "2": "106"
+      }
+     },
+     "awards": {
+      "1": "139",
+      "2": "106"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2100,
+     "forced": false,
+     "funded": [
+      0
+     ],
+     "shares": {
+      "0": {
+       "3": "60"
+      }
+     },
+     "awards": {
+      "0": "60"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "settled",
+     "at": 3100,
+     "forced": false,
+     "funded": [],
+     "shares": {},
+     "awards": {},
+     "covered": [],
+     "withdrawn": []
+    }
+   ],
+   "accepted": {
+    "2": [
+     255,
+     255,
+     1
+    ],
+    "4": [
+     255,
+     1,
+     2
+    ],
+    "5": [
+     2,
+     1,
+     2
+    ]
+   },
+   "rejected": [
+    {
+     "tokenId": "3",
+     "nonce": 2,
+     "reason": "registration_closed"
+    }
+   ],
+   "share": "125",
+   "registrationClosesAt": 1150,
+   "live": {
+    "stages": [],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
+  "name": "seed 16112026, burns 39",
+  "history": {
+   "schedule": {
+    "opensAt": 0,
+    "firstTallyAt": [
+     1000,
+     2000,
+     3000
+    ],
+    "initialWindow": 100,
+    "maxWindows": 3
+   },
+   "m": 5,
+   "states": [
+    {
+     "block": 0,
+     "timestamp": 0,
+     "asks": [
+      "123",
+      "91",
+      "132",
+      "36",
+      "136"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": false
+    },
+    {
+     "block": 1040,
+     "timestamp": 1040,
+     "asks": [
+      "60",
+      "87",
+      "130",
+      "60",
+      "139"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 1500,
+     "timestamp": 1500,
+     "asks": [
+      "101",
+      "60",
+      "124",
+      "25",
+      "43"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2040,
+     "timestamp": 2040,
+     "asks": [
+      "114",
+      "122",
+      "90",
+      "98",
+      "67"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 2500,
+     "timestamp": 2500,
+     "asks": [
+      "38",
+      "23",
+      "124",
+      "106",
+      "131"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    },
+    {
+     "block": 3040,
+     "timestamp": 3040,
+     "asks": [
+      "70",
+      "64",
+      "57",
+      "63",
+      "25"
+     ],
+     "poolUsd": "500",
+     "withdrawn": [],
+     "event": true
+    }
+   ],
+   "receipts": [
+    {
+     "tokenId": "1",
+     "nonce": 1,
+     "block": 100,
+     "timestamp": 100,
+     "ballot": [
+      3,
+      1,
+      4,
+      255,
+      1
+     ]
+    },
+    {
+     "tokenId": "2",
+     "nonce": 1,
+     "block": 101,
+     "timestamp": 101,
+     "ballot": [
+      255,
+      1,
+      3,
+      255,
+      1
+     ]
+    },
+    {
+     "tokenId": "3",
+     "nonce": 1,
+     "block": 102,
+     "timestamp": 102,
+     "ballot": [
+      3,
+      1,
+      1,
+      3,
+      3
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 1,
+     "block": 103,
+     "timestamp": 103,
+     "ballot": [
+      3,
+      1,
+      2,
+      255,
+      255
+     ]
+    },
+    {
+     "tokenId": "5",
+     "nonce": 1,
+     "block": 104,
+     "timestamp": 104,
+     "ballot": [
+      1,
+      1,
+      4,
+      1,
+      4
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 0,
+     "block": 1120,
+     "timestamp": 1120,
+     "ballot": null
+    },
+    {
+     "tokenId": "4",
+     "nonce": 2,
+     "block": 1125,
+     "timestamp": 1125,
+     "ballot": [
+      3,
+      1,
+      255,
+      3,
+      2
+     ]
+    },
+    {
+     "tokenId": "4",
+     "nonce": 0,
+     "block": 3300,
+     "timestamp": 3300,
+     "ballot": null
+    }
+   ],
+   "now": 3500
+  },
+  "expected": {
+   "tiers": [
+    {
+     "tier": "S",
+     "status": "settled",
+     "at": 1150,
+     "forced": false,
+     "funded": [
+      1,
+      4,
+      0
+     ],
+     "shares": {
+      "1": {
+       "1": "17",
+       "2": "17",
+       "3": "18",
+       "4": "17",
+       "5": "18"
+      },
+      "4": {
+       "1": "69",
+       "2": "70"
+      },
+      "0": {
+       "5": "60"
+      }
+     },
+     "awards": {
+      "1": "87",
+      "4": "139",
+      "0": "60"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "A",
+     "status": "settled",
+     "at": 2100,
+     "forced": false,
+     "funded": [
+      3
+     ],
+     "shares": {
+      "3": {
+       "3": "42",
+       "4": "44",
+       "5": "12"
+      }
+     },
+     "awards": {
+      "3": "98"
+     },
+     "covered": [],
+     "withdrawn": []
+    },
+    {
+     "tier": "B",
+     "status": "settled",
+     "at": 3150,
+     "forced": false,
+     "funded": [
+      2
+     ],
+     "shares": {
+      "2": {
+       "1": "10",
+       "2": "9",
+       "3": "30",
+       "5": "8"
+      }
+     },
+     "awards": {
+      "2": "57"
+     },
+     "covered": [],
+     "withdrawn": []
+    }
+   ],
+   "accepted": {
+    "1": [
+     3,
+     1,
+     4,
+     255,
+     1
+    ],
+    "2": [
+     255,
+     1,
+     3,
+     255,
+     1
+    ],
+    "3": [
+     3,
+     1,
+     1,
+     3,
+     3
+    ],
+    "5": [
+     1,
+     1,
+     4,
+     1,
+     4
+    ],
+    "4": [
+     3,
+     1,
+     255,
+     3,
+     2
+    ]
+   },
+   "rejected": [],
+   "share": "100",
+   "registrationClosesAt": 1150,
+   "live": {
+    "stages": [],
+    "covered": [],
+    "withdrawn": []
+   }
+  }
+ },
+ {
   "name": "missing historical state",
   "history": {
    "schedule": {

@@ -18,7 +18,7 @@ import {
 import { SIGNED_BALLOTS_ABI } from "../../shared/vote/abi.ts";
 import { chainStates } from "../../shared/vote/chain-states.ts";
 import type { VoteManifest } from "../../shared/vote/manifest.ts";
-import { replayRound, roundJson } from "../../shared/vote/replay-round.ts";
+import { ReplayError, replayRound, roundJson } from "../../shared/vote/replay-round.ts";
 import { transcriptOf } from "../../shared/vote/transcript.ts";
 import {
   createRoundSource,
@@ -27,10 +27,17 @@ import {
   kvStateCache,
   stateSourceMemo,
 } from "../services/vote-chain.ts";
-import { BALLOT_RECORDED, INITIATIVE_CONFIGURED, POOL_USD_SET } from "../services/vote-pinned.ts";
+import {
+  BADGE_TRANSFER,
+  BALLOT_RECORDED,
+  INITIATIVE_CONFIGURED,
+  POOL_USD_SET,
+} from "../services/vote-pinned.ts";
 
 const CONTRACT: Hex = "0x1000000000000000000000000000000000000001";
 const MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11";
+const BADGE: Hex = "0x2000000000000000000000000000000000000002";
+const ZERO: Hex = "0x0000000000000000000000000000000000000000";
 const VOTER: Hex = "0x5000000000000000000000000000000000000005";
 /** Block n has timestamp 12·n and hash n; the chain starts at BASE (viem knows Multicall3
  * on Sepolia only from its deploy block on). */
@@ -77,6 +84,11 @@ function node(
     salt?: number;
     /** More logs, of the round's contract (default) or another address. */
     extra?: { block: number; topics: Hex[]; data: Hex; address?: Hex }[];
+    chainId?: number;
+    /** Transfers of the badge contract (BADGE): a burn is one to zero. */
+    transfers?: { tokenId: bigint; from: Hex; to: Hex; block: number }[];
+    /** Transfers the node knows of but leaves out of eth_getLogs. */
+    hideTransfers?: boolean;
   },
 ) {
   const hash = (n: number) => hashOf(n, o.salt);
@@ -94,6 +106,7 @@ function node(
   const logs = () =>
     [
       ...o.ballots.map((b) => ({
+        address: CONTRACT,
         block: b.block,
         topics: encodeEventTopics({
           abi: [BALLOT_RECORDED],
@@ -102,7 +115,18 @@ function node(
         }),
         data: encodeAbiParameters([{ type: "uint64" }, { type: "bytes" }], [b.nonce, b.ballot]),
       })),
+      ...(o.hideTransfers ? [] : o.transfers ?? []).map((t) => ({
+        address: BADGE,
+        block: t.block,
+        topics: encodeEventTopics({
+          abi: [BADGE_TRANSFER],
+          eventName: "Transfer",
+          args: { from: t.from, to: t.to, tokenId: t.tokenId },
+        }),
+        data: "0x" as Hex,
+      })),
       {
+        address: CONTRACT,
         block: B(50),
         topics: encodeEventTopics({ abi: [POOL_USD_SET], eventName: "PoolUsdSet" }),
         data: encodeAbiParameters([{ type: "uint256" }, { type: "uint256" }], [0n, 300n]),
@@ -115,7 +139,7 @@ function node(
   });
   const transport = custom({
     request: ({ method, params }: { method: string; params: unknown[] }) => {
-      if (method === "eth_chainId") return Promise.resolve(toHex(11155111));
+      if (method === "eth_chainId") return Promise.resolve(toHex(o.chainId ?? 11155111));
       if (method === "eth_blockNumber") return Promise.resolve(toHex(o.head));
       if (method === "eth_getBlockByNumber") {
         const tag = params[0] as string;
@@ -193,6 +217,15 @@ function node(
               n < at && at - n <= 256 ? hash(n) : `0x${"0".repeat(64)}`,
               parseAbi(["function getBlockHash(uint256) view returns (bytes32)"]),
             );
+          }
+          if (s.target.toLowerCase() === BADGE) {
+            const id = BigInt(`0x${s.callData.slice(10)}`);
+            const last = (o.transfers ?? []).filter((t) => t.tokenId === id && t.block <= at).at(
+              -1,
+            );
+            return last?.to === ZERO
+              ? { success: false, returnData: "0x" as Hex }
+              : result("ownerOf", VOTER);
           }
           const { functionName, args } = decodeFunctionData({
             abi: SIGNED_BALLOTS_ABI,
@@ -697,4 +730,78 @@ Deno.test("a replay of the whole keeps no account history in KV: its logs have i
   } finally {
     kv.close();
   }
+});
+
+/** The real round's shape: the badges are another contract's. */
+const real = (head: number, salt: number, pinned: boolean): VoteManifest => ({
+  ...(pinned ? pin(head, salt) : manifest),
+  kind: "real",
+  badge: BADGE,
+});
+const transfer = (tokenId: bigint, block: number, from: Hex, to: Hex) => ({
+  tokenId,
+  block,
+  from,
+  to,
+});
+
+for (const pinned of [true, false]) {
+  const name = pinned ? "pinned" : "unpinned";
+  const salt = pinned ? 20 : 30;
+  const chain = (o: Partial<Parameters<typeof node>[0]>, k: number) =>
+    node({ head: B(1000), finalized: B(930), ballots: BALLOTS, salt: salt + k, ...o });
+
+  Deno.test(`${name}: a ballot whose badge was burned on the badge contract is discarded`, async () => {
+    const { transport, calls } = chain({
+      transfers: [
+        transfer(9n, B(90), ZERO, VOTER),
+        transfer(2n, B(300), VOTER, ZERO),
+        // A plain transfer is no burn, and this one never voted.
+        transfer(1n, B(310), VOTER, BADGE),
+        transfer(9n, B(320), VOTER, ZERO),
+      ],
+    }, 1);
+    const st = await replay(real(B(1000), salt + 1, pinned), transport, B(1000));
+    assertEquals([...st.accepted.keys()], ["1", "3"]);
+    assertEquals(st.transcript.records, BALLOTS.length);
+    if (pinned) assertEquals(count(calls, "eth_getLogs"), 1, "still one read of the logs");
+  });
+
+  Deno.test(`${name}: a badge burned, minted again and voting counts by its new ballot`, async () => {
+    const { transport } = chain({
+      transfers: [transfer(2n, B(150), VOTER, ZERO), transfer(2n, B(160), ZERO, VOTER)],
+    }, 2);
+    const st = await replay(real(B(1000), salt + 2, pinned), transport, B(1000));
+    assertEquals([...st.accepted.keys()].sort(), ["1", "2", "3"]);
+  });
+
+  Deno.test(`${name}: a burn the node leaves out of its logs is no result`, async () => {
+    const { transport } = chain({
+      transfers: [transfer(2n, B(300), VOTER, ZERO)],
+      hideTransfers: true,
+    }, 3);
+    await assertRejects(
+      () => replay(real(B(1000), salt + 3, pinned), transport, B(1000)),
+      ReplayError,
+      "burns_mismatch",
+    );
+  });
+}
+
+Deno.test("pinned: a later pin sees a burn after the finalized block", async () => {
+  const { transport } = node({
+    head: B(1002),
+    finalized: B(930),
+    ballots: BALLOTS,
+    salt: 41,
+    transfers: [transfer(1n, B(300), VOTER, ZERO), transfer(2n, B(1001), VOTER, ZERO)],
+  });
+  const memo = stateSourceMemo();
+  const at = async (head: number) => {
+    const m = real(head, 41, true);
+    const chain = createVoteChain(m, "http://unused", null, transport, undefined, memo);
+    return (await chain.ballots()).burns!.map((b) => [b.tokenId, b.block]);
+  };
+  assertEquals(await at(B(1000)), [["1", B(300)]]);
+  assertEquals(await at(B(1002)), [["1", B(300)], ["2", B(1001)]]);
 });

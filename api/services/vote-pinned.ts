@@ -3,7 +3,8 @@
  * calls instead of dozens.
  *
  * - One eth_getLogs for every event of the round's contract (ballots, revokes, projects,
- *   pool, pledges, withdrawals), deploy block to head. Logs up to a finalized block
+ *   pool, pledges, withdrawals) and, in the real round, the badge contract's burns, deploy
+ *   block to head. Logs up to a finalized block
  *   are kept across pins: a later pin reads only what came after. Each log carries its
  *   block's timestamp where the node includes it (`blockTimestamp`). A replay resumed
  *   after a block reads only the logs past it (`logs(after)`).
@@ -22,11 +23,12 @@ import {
   parseAbi,
   parseAbiItem,
   type PublicClient,
+  zeroAddress,
 } from "viem";
 import { SIGNED_BALLOTS_ABI } from "../../shared/vote/abi.ts";
 import type { AccountChange } from "../../shared/vote/account-history.ts";
 import type { ChainBlock } from "../../shared/vote/chain-states.ts";
-import type { VoteManifest } from "../../shared/vote/manifest.ts";
+import { type VoteManifest, voterNft } from "../../shared/vote/manifest.ts";
 import type { ValuationEvidence } from "../../shared/vote/quiet-ending.ts";
 
 export const BALLOT_RECORDED = parseAbiItem(
@@ -47,6 +49,10 @@ export const INITIATIVE_WITHDRAWN = parseAbiItem(
 export const PLEDGE_SET = parseAbiItem(
   "event PledgeSet(bytes32 indexed pledgeId, uint256 indexed initiativeId, uint256 indexed currencyId, uint256 amount)",
 );
+/** The badge contract's: a burn is one to the zero address. */
+export const BADGE_TRANSFER = parseAbiItem(
+  "event Transfer(address indexed from, address indexed to, uint256 indexed tokenId)",
+);
 /** Every event of the round's contract a replay reads. */
 export const ROUND_EVENTS = [
   BALLOT_RECORDED,
@@ -64,13 +70,27 @@ const ACCOUNTING = new Set([
   "InitiativeConfigured",
 ]);
 
+const EXISTS_ABI = parseAbi(["function ownerOf(uint256) view returns (address)"]);
+
+/** The badge contract, when the badges are not the round's own. */
+export const badgeContract = (m: VoteManifest): Hex | undefined =>
+  voterNft(m).toLowerCase() === m.contract.toLowerCase() ? undefined : voterNft(m);
+
+/** A call per badge that fails when the badge doesn't exist. */
+export const existsCalls = (m: VoteManifest, tokenIds: bigint[]) => {
+  const address = badgeContract(m);
+  return address
+    ? tokenIds.map((id) => ({ address, abi: EXISTS_ABI, functionName: "ownerOf", args: [id] }))
+    : [];
+};
+
 export const MULTICALL3: Hex = "0xcA11bde05977b3631167028862bE2a173976CA11";
 const BLOCK_HASH_ABI = parseAbi(["function getBlockHash(uint256) view returns (bytes32)"]);
 /** BLOCKHASH answers only for the last 256 blocks. */
 const BLOCK_HASH_WINDOW = 256;
 const LOG_CHUNK = 50_000;
 
-/** A log of the round's contract, decoded. */
+/** A log of the round's contract, or a burn on the badge contract (Transfer), decoded. */
 export type RoundLog = {
   eventName: string;
   // deno-lint-ignore no-explicit-any
@@ -82,7 +102,7 @@ export type RoundLog = {
   timestamp?: number;
 };
 
-/** viem's log of one of ROUND_EVENTS as a RoundLog. */
+/** viem's log of one of ROUND_EVENTS, or of a burn, as a RoundLog. */
 export function toRoundLog(l: {
   eventName: string;
   args: unknown;
@@ -109,7 +129,7 @@ export type CallResult = { status: "success"; result: unknown } | {
 };
 
 type Snapshot = {
-  committed: { transcript: Hex; recordCount: bigint; hashes: Hex[] };
+  committed: { transcript: Hex; recordCount: bigint; hashes: Hex[]; exists?: boolean[] };
   state: CallResult[];
   /** The finalized block's hash in the head's own history; absent beyond 256 blocks. */
   finalizedHash?: Hex;
@@ -302,17 +322,23 @@ export function pinnedReads(pub: PublicClient, m: VoteManifest, memo: PinMemo) {
       () => (p.finalized = undefined),
     );
 
-  /** The round's events from a block to the head, in the order the node gives them. */
+  /** The round's events, and the badge contract's burns, from a block to the head, in the
+   * order the node gives them. */
   const fetchLogs = async (start: number): Promise<RoundLog[]> => {
     const fetched: RoundLog[] = [];
+    const badge = badgeContract(m);
     for (let from = start; from <= head.block; from += LOG_CHUNK) {
       const got = await pub.getLogs({
-        address: m.contract,
-        events: ROUND_EVENTS,
+        address: badge ? [m.contract, badge] : m.contract,
+        events: badge ? [...ROUND_EVENTS, BADGE_TRANSFER] : ROUND_EVENTS,
         fromBlock: BigInt(from),
         toBlock: BigInt(Math.min(head.block, from + LOG_CHUNK - 1)),
       });
       for (const l of got) {
+        // Each contract speaks only for itself: the badges' burns, the round's the rest.
+        const ofBadge = l.address.toLowerCase() === badge?.toLowerCase();
+        if (ofBadge !== (l.eventName === "Transfer")) continue;
+        if (l.eventName === "Transfer" && l.args.to !== zeroAddress) continue;
         fetched.push(toRoundLog(l));
       }
     }
@@ -320,7 +346,8 @@ export function pinnedReads(pub: PublicClient, m: VoteManifest, memo: PinMemo) {
   };
   const inOrder = (a: RoundLog, b: RoundLog) => a.block - b.block || a.logIndex - b.logIndex;
 
-  /** Every log of the round's contract from its deploy block to the head, in chain order. */
+  /** Every log of the round's contract, and every burn on the badge contract, from the
+   * deploy block to the head, in chain order. */
   const whole = (): Promise<RoundLog[]> =>
     p.logs ??= forget(
       (async () => {
@@ -381,6 +408,7 @@ export function pinnedReads(pub: PublicClient, m: VoteManifest, memo: PinMemo) {
             { ...contract, functionName: "recordCount" },
             ...tokenIds.map((id) => ({ ...contract, functionName: "ballotHashOf", args: [id] })),
           ];
+          const badgeCalls: Call[] = existsCalls(m, tokenIds);
           const stateCalls = stateContracts(m) as Call[];
           const hashCall: Call[] = depth > 0 && depth <= BLOCK_HASH_WINDOW
             ? [{
@@ -393,6 +421,7 @@ export function pinnedReads(pub: PublicClient, m: VoteManifest, memo: PinMemo) {
           const r = await multicallAtHash(pub, head.hash!, [
             ...committedCalls,
             ...stateCalls,
+            ...badgeCalls,
             ...hashCall,
           ]);
           p.checked = true;
@@ -401,13 +430,21 @@ export function pinnedReads(pub: PublicClient, m: VoteManifest, memo: PinMemo) {
             return x.result;
           });
           const last = r.at(-1)!;
+          const afterState = committedCalls.length + stateCalls.length;
           return {
             committed: {
               transcript: committed[0] as Hex,
               recordCount: BigInt(committed[1] as bigint),
               hashes: committed.slice(2) as Hex[],
+              ...(badgeContract(m)
+                ? {
+                  exists: r.slice(afterState, afterState + badgeCalls.length).map((x) =>
+                    x.status === "success"
+                  ),
+                }
+                : {}),
             },
-            state: r.slice(committedCalls.length, committedCalls.length + stateCalls.length),
+            state: r.slice(committedCalls.length, afterState),
             ...(hashCall.length && last.status === "success"
               ? { finalizedHash: last.result as Hex }
               : {}),

@@ -21,8 +21,11 @@ class ScheduledReplay(unittest.TestCase):
                     for token, amount in shares.items():
                         self.assertGreaterEqual(int(amount), 0)
                         charges[token] = charges.get(token, 0) + int(amount)
-                # A first ballot may also join during S-Tier's windows.
+                # A first ballot may also join during S-Tier's windows. A badge burned after
+                # S-Tier settled stays on the roll (the pool is constant in those histories).
                 registered = len(result["accepted"])
+                if "burn" in case["name"] and int(result["share"]):
+                    registered = pool // int(result["share"])
                 for amount in charges.values():
                     self.assertLessEqual(amount, pool // registered, case["name"])
             if history["now"] == 3500:

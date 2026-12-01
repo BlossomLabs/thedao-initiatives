@@ -22,6 +22,8 @@ def replay(history):
     states = history["states"]
     receipts = [r for r in history["receipts"] if r["timestamp"] < now]
     accepted, rejected, settled = {}, [], []
+    # The badges the pool is split among. A burn after S-Tier settles leaves the badge on it.
+    roll = set()
     events = sorted(set(r["timestamp"] for r in receipts) | {
         s["timestamp"] for s in states if s["event"] and s["timestamp"] < now
     })
@@ -50,7 +52,11 @@ def replay(history):
             applied += 1
             token = r["tokenId"]
             if r["ballot"] is None:
+                if len(settled) == 3:
+                    continue
                 accepted.pop(token, None)
+                if not settled:
+                    roll.discard(token)
                 continue
             reason = None
             if token not in accepted and r["timestamp"] >= deadline():
@@ -77,12 +83,13 @@ def replay(history):
                 rejected.append({"tokenId": token, "nonce": r["nonce"], "reason": reason})
             else:
                 accepted[token] = ballot
+                roll.add(token)
 
     def look(first, state, all_stages=False):
         costs = [int(x) for x in state["asks"]] + [0] * (m - len(state["asks"]))
         voters = sorted(accepted)
         pool = int(state["poolUsd"])
-        weights = {v: pool // len(voters) for v in voters} if voters else {}
+        weights = {v: pool // len(roll) for v in roll}
         finished = set()
         spent = 0
         for s in settled:
@@ -168,7 +175,7 @@ def replay(history):
     head = state_before(now)
     live = look(len(settled), head, True) if len(settled) < 3 else {"stages": [], "covered": [], "withdrawn": []}
     return {"tiers": tiers, "accepted": accepted, "rejected": rejected,
-            "share": str(int(head["poolUsd"]) // len(accepted)) if accepted else "0",
+            "share": str(int(head["poolUsd"]) // len(roll)) if roll else "0",
             "registrationClosesAt": deadline(), "live": live}
 
 

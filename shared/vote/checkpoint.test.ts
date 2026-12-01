@@ -326,6 +326,6 @@ describe("the engine's results", () => {
     ]);
     const hash = keccak256(stringToHex(JSON.stringify(results)));
     expect(hash, "The replay's results changed: bump ENGINE_VERSION, then update this hash.")
-      .toBe("0x0a0a343c0cc43a8ce62568c88c61a83323614b1fd93f34758e89134d0a44fa08");
+      .toBe("0x4199d48cd7cb2af35319ff876771c0d22caa31de3698d6f21649e3215b332485");
   });
 });

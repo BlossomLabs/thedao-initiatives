@@ -253,12 +253,14 @@ describe("a fold", () => {
   });
 
   it("a revocation after the cut", () => {
-    // Before S-Tier settles the badge leaves the roll; after, it may vote again.
+    // Before S-Tier settles the badge leaves the roll; after, its vote comes too late.
     const before = round([...base(), r("b", T + 50, null), r("b", T + 3700, [1, X])]);
     expect(resumed(before, T + 1, T + 3800).accepted.has("b")).toBe(false);
     expect(resumed(before, T + 1, T + 3800)).toEqual(replay(before, T + 3800));
     const late = round([...base(), r("b", T + 3700, null), r("b", T + 3800, [1, X])]);
-    expect(resumed(late, T + 3601, T + 3900).accepted.has("b")).toBe(true);
+    expect(resumed(late, T + 3601, T + 3900).accepted.has("b")).toBe(false);
+    expect(resumed(late, T + 3601, T + 3900).rejected)
+      .toEqual([{ tokenId: "b", nonce: T + 3800, reason: "registration_closed" }]);
     expect(resumed(late, T + 3601, T + 3900)).toEqual(replay(late, T + 3900));
   });
 

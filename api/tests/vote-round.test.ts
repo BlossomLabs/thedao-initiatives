@@ -104,6 +104,8 @@ function fakeChain(chainManifest: VoteManifest = manifest) {
     /** Likewise for the record count and one token's ballot hash. */
     countOverride: null as bigint | null,
     hashOverride: null as { tokenId: string; hash: Hex } | null,
+    /** Whether every badge asked about exists (the real round); undefined: not read. */
+    exists: undefined as boolean | undefined,
     /** What each project asks on-chain; "fail": the read fails. Default: its goal. */
     asks: null as bigint[] | null | "fail",
     /** The chain states the round reads, when a test sets them; else one state with
@@ -194,6 +196,7 @@ function fakeChain(chainManifest: VoteManifest = manifest) {
             ? state.hashOverride.hash
             : t.lastHash.get(id.toString()) ?? zeroHash
         ),
+        ...(state.exists === undefined ? {} : { exists: tokenIds.map(() => state.exists!) }),
       });
     },
     rulesHistory: () => Promise.resolve(state.history),
@@ -1694,6 +1697,21 @@ Deno.test("round: a record count or a token's ballot hash the contract disagrees
     assertEquals((await j(res)).code, "transcript_mismatch", wrong);
     h.close();
   }
+});
+
+Deno.test("round: a voter's badge that is gone without a burn read is a 503", async () => {
+  const { h, state } = await setup(ruled);
+  state.logs = [logOf("1", "01010101", NOW - 100, 1)];
+  state.exists = false;
+  const res = await h.req(voteRequestPath(h.deps, "/api/vote/round"));
+  assertEquals(res.status, 503);
+  const body = await j(res);
+  assertEquals(body.code, "burns_mismatch");
+  assertEquals(
+    body.error,
+    "The badges read don't match the ballots; the results are back once they do.",
+  );
+  h.close();
 });
 
 Deno.test("round: a round from before Nov 14 is read with its legacy transcript", async () => {

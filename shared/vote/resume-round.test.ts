@@ -126,7 +126,7 @@ function chainAt(head: number, o: Chain = {}) {
       return Promise.resolve({
         timestamp: ts(b),
         asks: given.slice(0, b >= 66 ? 4 : 3).map((x, c) => x + drift(c)),
-        poolUsd: b >= 171 ? 460n : b >= 50 ? 400n : 300n,
+        poolUsd: b >= 171 ? 560n : b >= 112 ? 500n : b >= 50 ? 400n : 300n,
         poolInitialized: b >= 20,
         withdrawn: b >= 105 && b < 140 ? [false, false, true] : [],
         valuation: { available: true, issues: [{ project: 0, currency: 1, flags: b }] },
@@ -675,18 +675,18 @@ describe("before S-Tier's first tally, ballots timed as in production", {
   });
 });
 
-// Taken with the code before a replay could resume.
+// Taken with main's code (7f851e6), whose replay can't resume.
 describe("without from nothing changes", () => {
   it.each([
     {
       name: "drift",
       o: { drift: true } as Chain,
-      pinned: "0x87f70a61446456838fda66bff25286c2df429ec76fd4e9c1f19937e6b28cbe54",
+      pinned: "0x50f5a59011de08c1357182a99af0584aba92ef62e6311e47ce37c34af046223e",
     },
     {
       name: "no drift",
       o: {} as Chain,
-      pinned: "0x6e539cd143b86f91740e99b8f865b524024eaa1cefed6cf5f006b1e4b3441fbe",
+      pinned: "0x274f9ccdec4509ee4c13982878d9447d9b254f9dfade3ccdc4071a693394a73a",
     },
   ])("the results and the reads in their order: $name", async ({ o, pinned }) => {
     const out: unknown[] = [];

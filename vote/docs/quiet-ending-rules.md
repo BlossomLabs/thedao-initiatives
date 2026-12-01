@@ -21,7 +21,14 @@ The contract checks ownership, authorization, nonce, ballot syntax and the ballo
 records a receipt. Accepted receipts are not rechecked against later asks, affiliations or pool
 amounts. Replay checks readability, registration and settled-tier restrictions. A rejected revision
 leaves the previous accepted ballot in place and consumes its recorded nonce. A corrected submission
-needs the next nonce. A burn discards that badge's earlier ballots.
+needs the next nonce.
+
+A burn discards that badge's earlier ballots from its block on, whether the badge is the round's own
+or another contract's. Settled tiers keep what the badge paid: a burn before S-Tier settles removes
+the badge from the roll, and the pool is split without it; a burn at or after a tier's settlement
+takes the ballot out of the tiers still open only. The roll is fixed by then, so the other badges'
+shares stay the same and the burned badge's remaining share supports nothing. After B-Tier settles a
+burn changes nothing. A badge minted again under the same ID votes anew, until S-Tier settles.
 
 First ballots count only before S-Tier actually settles. The contract permits first receipts until
 its latest possible settlement; replay determines the actual cutoff. Internal minting and burning
@@ -206,7 +213,9 @@ reads or label a settlement confirmed.
 
 Anyone can run `deno task vote:replay` with an archive RPC URL. It needs no site ledger or secret.
 The replayer verifies all BallotRecorded and RegistrationRevoked records against the contract's
-transcript, record count and last ballot hashes, then derives each checkpoint from chain states. All
+transcript, record count and last ballot hashes, then derives each checkpoint from chain states. When
+the badges are another contract's, it also reads that contract's burns (Transfer to the zero address)
+and checks that every voter's badge exists unless a burn after its last ballot was read. All
 revisions, including rejected ones, are retained. A final accepted-ballot snapshot is insufficient.
 
 The independent Python reference is `vote/reference/scheduled_replay.py`. Shared complete-history

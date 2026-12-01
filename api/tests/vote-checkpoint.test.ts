@@ -51,21 +51,77 @@ const all = async (kv: Deno.Kv) => {
   return out;
 };
 
-/** A KV whose nth write (set or delete, counted from 1) throws. */
-function failingOn(kv: Deno.Kv, n: number): Deno.Kv {
-  let writes = 0;
+type Op = "set" | "delete" | "commit" | "committed";
+/** A KV that awaits `before(op)` ahead of every write; the pointer is written by an atomic,
+ * whose commit counts as one write. */
+function gated(kv: Deno.Kv, before: (op: Op, key?: Deno.KvKey) => unknown): Deno.Kv {
   return new Proxy(kv, {
     get(t, prop) {
       if (prop === "set" || prop === "delete") {
-        return (...a: unknown[]) => {
-          if (++writes === n) throw new Error("kv write failed");
-          return (t[prop] as (...x: unknown[]) => unknown)(...a);
+        return async (key: Deno.KvKey, ...a: unknown[]) => {
+          const pointer = prop === "set" && key.length === 5; // the pointer's own key
+          await before(pointer ? "commit" : prop, key);
+          const r = await (t[prop] as (...x: unknown[]) => Promise<unknown>)(key, ...a);
+          if (pointer) await before("committed");
+          return r;
+        };
+      }
+      if (prop === "atomic") {
+        return () => {
+          const op = t.atomic();
+          const w = {
+            check: (...a: Parameters<Deno.AtomicOperation["check"]>) => (op.check(...a), w),
+            set: (...a: Parameters<Deno.AtomicOperation["set"]>) => (op.set(...a), w),
+            delete: (...a: Parameters<Deno.AtomicOperation["delete"]>) => (op.delete(...a), w),
+            commit: async () => {
+              await before("commit");
+              const r = await op.commit();
+              await before("committed");
+              return r;
+            },
+          };
+          return w;
         };
       }
       const v = Reflect.get(t, prop, t);
       return typeof v === "function" ? v.bind(t) : v;
     },
   });
+}
+
+/** A KV whose nth write (counting from 1) throws. */
+function failingOn(kv: Deno.Kv, n: number): Deno.Kv {
+  let writes = 0;
+  return gated(kv, () => {
+    if (++writes === n) throw new Error("kv write failed");
+  });
+}
+
+/** A hold: `hit` resolves when the gated code reaches it, `release()` lets it go on. */
+function hold() {
+  let release!: () => void;
+  let hit!: () => void;
+  const reached = new Promise<void>((r) => hit = r);
+  const gate = new Promise<void>((r) => release = r);
+  return { reached, release, wait: () => (hit(), gate) };
+}
+
+const pointerKeyOf = (m: VoteManifest) => [
+  "vote_log",
+  "test",
+  11155111,
+  m.contract.toLowerCase(),
+  "checkpoint",
+];
+
+/** After one more save, exactly the current generation's chunks are left. */
+async function assertTidyAfterNextSave(kv: Deno.Kv, m: VoteManifest, why: string) {
+  await saveCheckpoint(kv, m, checkpoint(99, 3000));
+  const pointer = (await kv.get<{ generation: string; chunks: number }>(pointerKeyOf(m))).value!;
+  const rest = (await all(kv)).filter((e) => e.key.length === 7);
+  assertEquals(rest.length, pointer.chunks, why);
+  assert(rest.every((e) => e.key[5] === pointer.generation), why);
+  assertEquals((await loadCheckpoint(kv, m))!.block.block, 99, why);
 }
 
 Deno.test("a checkpoint saved is loaded", async () => {
@@ -105,7 +161,7 @@ Deno.test("a save cut short at any write leaves the previous one, and a later sa
     await assertRejects(() => saveCheckpoint(failingOn(kv, n), m, after), Error, "kv write");
     const got = await loadCheckpoint(kv, m);
     // Cut before the pointer was written: the previous one, whole. After it: either.
-    if (n <= chunkCount) assertEquals(got, before, `write ${n}`);
+    if (n <= chunkCount + 1) assertEquals(got, before, `write ${n}`);
     else assert(got !== null && [before, after].some((c) => sameText(c, got)), `write ${n}`);
     await saveCheckpoint(kv, m, after);
     const pointer = (await kv.get<{ generation: string; chunks: number }>(
@@ -219,4 +275,162 @@ Deno.test("vote_log keys are not dataset keys", () => {
   const p = ["vote_log", "production", 1, "0xabc", "checkpoint"];
   assertEquals(datasetKey(p), false);
   assertEquals(datasetKey([...p, "generation", 0]), false);
+});
+
+Deno.test("a split inside a multi-byte character still reads whole", async () => {
+  const m = manifest();
+  let c: Checkpoint | null = null;
+  for (let pad = 0; pad < 8 && !c; pad++) {
+    const x = checkpoint(3, 3000);
+    x.settlementValuations = {
+      ["a".repeat(pad)]: { available: true, issues: [] },
+      ...x.settlementValuations,
+    };
+    const bytes = new TextEncoder().encode(encodeCheckpoint(x));
+    if ((bytes[60_000] & 0xc0) === 0x80) c = x; // the second chunk starts inside a character
+  }
+  assert(c, "no padding put the split inside a character");
+  const kv = await open();
+  await saveCheckpoint(kv, m, c);
+  assertEquals(await loadCheckpoint(kv, m), c);
+  kv.close();
+});
+
+Deno.test("a reader that loses its generation twice reads none", async () => {
+  const m = manifest();
+  const kv = await open();
+  await saveCheckpoint(kv, m, checkpoint(1, 3000));
+  let reads = 0;
+  const racing = gated(kv, () => {});
+  const wrapped = new Proxy(racing, {
+    get(t, prop) {
+      if (prop === "getMany") {
+        return async (keys: Deno.KvKey[]) => {
+          if (++reads <= 2) await saveCheckpoint(kv, m, checkpoint(reads + 1, 3000));
+          return kv.getMany(keys);
+        };
+      }
+      const v = Reflect.get(t, prop, t);
+      return typeof v === "function" ? v.bind(t) : v;
+    },
+  });
+  assertEquals(await loadCheckpoint(wrapped, m), null);
+  kv.close();
+});
+
+Deno.test("a pointer naming an absurd number of chunks reads as none", async () => {
+  const m = manifest();
+  const kv = await open();
+  await kv.set(pointerKeyOf(m), { key: "x", generation: "g", chunks: 1e9 });
+  const { checkpointKey } = await import("../../shared/vote/checkpoint.ts");
+  await kv.set(pointerKeyOf(m), { key: checkpointKey(m), generation: "g", chunks: 1e9 });
+  assertEquals(await loadCheckpoint(kv, m), null);
+  kv.close();
+});
+
+Deno.test("overlapping saves: the later pointer's chunks survive the earlier save's sweep", async () => {
+  const m = manifest();
+  const kv = await open();
+  await saveCheckpoint(kv, m, checkpoint(1, 3000));
+  const sweepHold = hold();
+  const a = saveCheckpoint(
+    gated(kv, (op) => op === "committed" ? sweepHold.wait() : undefined),
+    m,
+    checkpoint(2, 3000),
+  );
+  await sweepHold.reached; // A's pointer is written; its sweep is about to start
+  await saveCheckpoint(kv, m, checkpoint(3, 3000)); // B starts and finishes
+  sweepHold.release();
+  await a;
+  assertEquals((await loadCheckpoint(kv, m))!.block.block, 3);
+  await assertTidyAfterNextSave(kv, m, "A's sweep after B's pointer");
+  kv.close();
+});
+
+Deno.test("overlapping saves: a sweep does not remove chunks still being written", async () => {
+  const m = manifest();
+  const kv = await open();
+  await saveCheckpoint(kv, m, checkpoint(1, 3000));
+  const aSweep = hold();
+  const bCommit = hold();
+  const a = saveCheckpoint(
+    gated(kv, (op) => op === "committed" ? aSweep.wait() : undefined),
+    m,
+    checkpoint(2, 3000),
+  );
+  await aSweep.reached; // A's pointer is written
+  const b = saveCheckpoint(
+    gated(kv, (op) => op === "commit" ? bCommit.wait() : undefined),
+    m,
+    checkpoint(3, 3000),
+  );
+  await bCommit.reached; // B's chunks are written, its pointer is not
+  aSweep.release();
+  await a;
+  bCommit.release();
+  await b;
+  assertEquals((await loadCheckpoint(kv, m))!.block.block, 3);
+  await assertTidyAfterNextSave(kv, m, "A's sweep while B's chunks were in flight");
+  kv.close();
+});
+
+Deno.test("overlapping saves: the one whose pointer would come second fails and leaves the first", async () => {
+  const m = manifest();
+  const kv = await open();
+  await saveCheckpoint(kv, m, checkpoint(1, 3000));
+  const aCommit = hold();
+  const a = saveCheckpoint(
+    gated(kv, (op) => op === "commit" ? aCommit.wait() : undefined),
+    m,
+    checkpoint(2, 3000),
+  );
+  await aCommit.reached;
+  await saveCheckpoint(kv, m, checkpoint(3, 3000)); // B gets its pointer in first
+  aCommit.release();
+  await assertRejects(() => a, Error, "another save");
+  assertEquals((await loadCheckpoint(kv, m))!.block.block, 3);
+  await assertTidyAfterNextSave(kv, m, "A's pointer after B's");
+  kv.close();
+});
+
+Deno.test("a drop between a save's start and its pointer fails the save", async () => {
+  const m = manifest();
+  const kv = await open();
+  await saveCheckpoint(kv, m, checkpoint(1, 3000));
+  const aCommit = hold();
+  const a = saveCheckpoint(
+    gated(kv, (op) => op === "commit" ? aCommit.wait() : undefined),
+    m,
+    checkpoint(2, 3000),
+  );
+  await aCommit.reached;
+  await dropCheckpoint(kv, m);
+  aCommit.release();
+  await assertRejects(() => a, Error, "another save");
+  assertEquals(await loadCheckpoint(kv, m), null);
+  assertEquals((await all(kv)).length, 0);
+  kv.close();
+});
+
+Deno.test("a drop does not remove the chunks of a save that wrote its pointer after the drop began", async () => {
+  const m = manifest();
+  const kv = await open();
+  await saveCheckpoint(kv, m, checkpoint(1, 3000));
+  const dropped = hold();
+  let first = true;
+  const d = dropCheckpoint(
+    gated(kv, (op) => {
+      if (op === "delete" && first) {
+        first = false;
+        return dropped.wait();
+      }
+    }),
+    m,
+  );
+  await dropped.reached; // the drop is about to delete the pointer
+  dropped.release();
+  await d;
+  await saveCheckpoint(kv, m, checkpoint(4, 3000));
+  assertEquals((await loadCheckpoint(kv, m))!.block.block, 4);
+  kv.close();
 });

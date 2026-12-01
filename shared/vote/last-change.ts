@@ -4,6 +4,7 @@
  * before it. Found by replaying the round just before each input, newest first, until one
  * differs from the ballot after it. Pure: the server and the replay script share it. */
 import type { Tier } from "./ballot.ts";
+import type { Picture } from "./checkpoint.ts";
 import { replay, type RoundState } from "./quiet-ending.ts";
 
 export type ChangeCause =
@@ -34,20 +35,18 @@ type Input = Parameters<typeof replay>[0];
 /** How far back to look: each step is a replay (milliseconds each). */
 export const LAST_CHANGE_STEPS = 24;
 
-/** TheDAO's ballot as one picture: each initiative's tier and award. */
-function ballotOf(st: RoundState): Map<number, { tier: Tier; award: bigint }> {
-  const out = new Map<number, { tier: Tier; award: bigint }>();
+/** TheDAO's ballot as one picture, in project order. */
+export function ballotOf(st: RoundState): Picture {
+  const out: Picture = new Map();
   for (const t of st.tiers) {
     if (t.status !== "settled") continue;
     for (const c of t.funded) out.set(c, { tier: t.tier, award: t.awards.get(c) ?? 0n });
   }
   for (const [c, tier] of st.live.tiers) out.set(c, { tier, award: st.live.awards.get(c) ?? 0n });
-  return out;
+  return new Map([...out].sort(([x], [y]) => x - y));
 }
 
-function diff(before: RoundState, after: RoundState) {
-  const a = ballotOf(before);
-  const b = ballotOf(after);
+export function diff(a: Picture, b: Picture) {
   const moved: LastChange["moved"] = [];
   const amounts: number[] = [];
   for (const c of [...new Set([...a.keys(), ...b.keys()])].sort((x, y) => x - y)) {
@@ -60,8 +59,14 @@ function diff(before: RoundState, after: RoundState) {
 }
 
 /** The causes that take effect at `at`: what a replay at `at` sees and one at `at - 1`
- * doesn't (a receipt or a chain state stamped `at - 1`, a tier settled at `at`). */
-function causesAt(input: Input, st: RoundState, at: number, firstSeen: Map<string, number>) {
+ * doesn't (a receipt or a chain state stamped `at - 1`, a tier settled at `at`).
+ * `firstSeen`: when each badge's first ballot was recorded. */
+export function causesAt(
+  input: Input,
+  st: RoundState,
+  at: number,
+  firstSeen: Map<string, number>,
+) {
   const causes: ChangeCause[] = [];
   for (const r of input.receipts) {
     if (r.timestamp !== at - 1) continue;
@@ -148,7 +153,7 @@ function walkBack(input: Input, now: number, st: RoundState, steps: number): Las
     } catch {
       return null; // No chain state that early: nothing before it to compare with.
     }
-    const { moved, amounts } = diff(before, after);
+    const { moved, amounts } = diff(ballotOf(before), ballotOf(after));
     if (moved.length || amounts.length) {
       return {
         at: moments.get(at)!,

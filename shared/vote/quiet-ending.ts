@@ -170,6 +170,9 @@ export type Fold = {
   accepted: Map<string, number[]>;
   acceptedNonces: Map<string, number>;
   acceptedLengths: Map<string, number>;
+  /** When each badge's first ballot was recorded, counted or not (a ballot taken back
+   * keeps it): what tells a first ballot from a revision. Nothing is tallied from it. */
+  firstBallots: Map<string, number>;
   /** The badges that may vote once registration closed. */
   roll: Set<string>;
   rejected: Rejection[];
@@ -187,6 +190,7 @@ export function genesis(): Fold {
     accepted: new Map(),
     acceptedNonces: new Map(),
     acceptedLengths: new Map(),
+    firstBallots: new Map(),
     roll: new Set(),
     rejected: [],
     settled: [],
@@ -276,6 +280,7 @@ export function advance(fold: Fold, input: ReplayInput, time: number): Fold {
     accepted: new Map(fold.accepted),
     acceptedNonces: new Map(fold.acceptedNonces),
     acceptedLengths: new Map(fold.acceptedLengths),
+    firstBallots: new Map(fold.firstBallots),
     roll: new Set(fold.roll),
     rejected: [...fold.rejected],
     settled: [...fold.settled],
@@ -319,6 +324,7 @@ export function advance(fold: Fold, input: ReplayInput, time: number): Fold {
       if (r.timestamp < rollClosesAt()) f.roll.delete(r.tokenId);
       return;
     }
+    if (!f.firstBallots.has(r.tokenId)) f.firstBallots.set(r.tokenId, r.timestamp);
     if (!f.roll.has(r.tokenId) && r.timestamp >= rollClosesAt()) {
       f.rejected.push({ tokenId: r.tokenId, nonce: r.nonce, reason: "registration_closed" });
       return;

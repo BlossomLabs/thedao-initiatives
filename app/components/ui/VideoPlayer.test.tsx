@@ -17,12 +17,15 @@ it("with a mouse, the controls show only while it is over the video", () => {
   fireEvent.pointerEnter(video, { pointerType: "mouse" });
   expect(video.controls).toBe(true);
   expect(mark()).toBeNull();
+  // Playing: nothing over the picture, the mouse on it or not.
   fireEvent.play(video);
+  expect(video.controls).toBe(false);
+  expect(mark()).toBeNull();
+  // Paused: its controls again, while the mouse is on it.
+  fireEvent.pause(video);
+  expect(video.controls).toBe(true);
   fireEvent.pointerLeave(video, { pointerType: "mouse" });
   expect(video.controls).toBe(false);
-  // Playing: nothing over the picture. Paused: marked as a video again.
-  expect(mark()).toBeNull();
-  fireEvent.pause(video);
   expect(mark()).not.toBeNull();
 });
 
@@ -86,4 +89,20 @@ it("a click anywhere starts it before it has loaded", () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("while it plays, a click or the space bar pauses it, and the arrows seek", () => {
+  const video = show();
+  const pause = vi.spyOn(video, "pause").mockImplementation(() => {});
+  vi.spyOn(video, "paused", "get").mockReturnValue(false);
+  fireEvent.play(video);
+  fireEvent.click(video);
+  expect(pause).toHaveBeenCalledOnce();
+  expect(fireEvent.keyDown(video, { key: " " })).toBe(false);
+  expect(pause).toHaveBeenCalledTimes(2);
+  video.currentTime = 20;
+  fireEvent.keyDown(video, { key: "ArrowRight" });
+  expect(video.currentTime).toBe(25);
+  fireEvent.keyDown(video, { key: "ArrowLeft" });
+  expect(video.currentTime).toBe(20);
 });

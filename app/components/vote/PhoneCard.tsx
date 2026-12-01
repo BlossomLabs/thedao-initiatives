@@ -131,7 +131,7 @@ export default function PhoneCard<W extends string>(
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onCloseRef.current();
       const field = (e.target as HTMLElement | null)?.closest?.(
-        "input, textarea, select, video[controls]",
+        "input, textarea, select, video",
       );
       if (field || e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === "ArrowLeft") stepRef.current(-1);

@@ -158,7 +158,7 @@ export default function InitiativePeek<W extends string>(
       if (e.key === "Escape") onCloseRef.current();
       // ← → step through the ballot, unless a field (or a video, seeking) has the keys.
       const field = (e.target as HTMLElement | null)?.closest?.(
-        "input, textarea, select, video[controls]",
+        "input, textarea, select, video",
       );
       if (field || e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === "ArrowLeft") navRef.current?.onStep(-1);

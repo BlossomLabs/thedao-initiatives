@@ -12,8 +12,9 @@ type Props = {
 };
 
 /** A video in one or more formats, with the browser's own controls. Only its poster loads
- * until it is played; without a poster, its first frame. The controls show only while the
- * mouse or the keyboard is on it, or from a tap on it, and go with a press anywhere else. */
+ * until it is played; without a poster, its first frame. While it plays there
+ * are no controls over it: a click, a tap or the space bar pauses it. Paused, they show while
+ * the mouse or the keyboard is on it, or from a tap on it, and go with a press anywhere else. */
 export default function VideoPlayer(props: Props) {
   // A <video> keeps its first sources: other ones are another player.
   const key = props.videos.map((v) => v.cid).join(" ");
@@ -27,7 +28,7 @@ function Player({ videos, poster, label, className }: Props) {
   const [over, setOver] = useState(false);
   const [keyboard, setKeyboard] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const controls = over || keyboard;
+  const controls = !playing && (over || keyboard);
 
   useEffect(() => {
     // Back from full screen, or at the end of a drag on the controls (which keeps them),
@@ -82,14 +83,27 @@ function Player({ videos, poster, label, className }: Props) {
         onClick={(e) => {
           const video = e.currentTarget;
           setOver(true);
-          // A tap on it without its controls: the play mark's. With them it's the browser's
-          // own play and pause, except before it has loaded, when Chrome starts it only from
-          // the bar's small button.
+          // Without its controls the click is ours: pause it, or play it (the play mark's).
+          // With them it's the browser's own, except before it has loaded, when Chrome
+          // starts it only from the bar's small button.
+          if (!controls && !video.paused) return video.pause();
           if (!video.paused || (controls && video.readyState > 0)) return;
           // After the browser's own handling, so one that did start it stays so.
           setTimeout(() => {
             if (video.paused) void video.play()?.catch(() => {});
           });
+        }}
+        onKeyDown={(e) => {
+          // The browser's own keys go with its controls.
+          if (controls || e.altKey || e.ctrlKey || e.metaKey) return;
+          const video = e.currentTarget;
+          if (e.key === " " || e.key === "Enter") {
+            if (video.paused) void video.play()?.catch(() => {});
+            else video.pause();
+          } else if (e.key === "ArrowLeft") video.currentTime = Math.max(0, video.currentTime - 5);
+          else if (e.key === "ArrowRight") video.currentTime += 5;
+          else return;
+          e.preventDefault();
         }}
         onFocus={(e) => setKeyboard(e.currentTarget.matches(":focus-visible"))}
         onBlur={() => setKeyboard(false)}

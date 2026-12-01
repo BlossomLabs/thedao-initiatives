@@ -212,6 +212,68 @@ describe("what caused a change", () => {
   });
 });
 
+describe("a badge burned", () => {
+  it("is a change, caused by a ballot taken back, wherever it lands", () => {
+    const burns: [number, object][] = [
+      [T - 5, { kind: "revoked", tokenId: "b" }],
+      [T + 5, { kind: "revoked", tokenId: "b" }],
+    ];
+    for (const [time, cause] of burns) {
+      const { changes } = run(round([...split(), r("b", time, null, 0)]), 3, time + 10);
+      expect(changes).toMatchObject([{
+        moment: time + 1,
+        at: time,
+        block: blockAt(time),
+        causes: [cause],
+        moved: [{ project: 0, from: null, to: "S" }],
+      }]);
+    }
+  });
+
+  it("after S-Tier settled takes its ballot out of A-Tier; after B-Tier it is no change", () => {
+    const input = (time: number) =>
+      round(
+        [...["a", "b", "c"].map((t, i) => r(t, i + 1, [1, 2])), r("c", time, null, 0)],
+        [at(0, [150n, 140n], 300n, drift)],
+      );
+    const late = run(input(T + 5000), T + 4000, T + 5001);
+    expect(late.changes).toMatchObject([{
+      at: T + 5000,
+      causes: [{ kind: "revoked", tokenId: "c" }],
+      moved: [{ project: 1, from: "A", to: null }],
+    }]);
+    const closed = run(input(END - 10), END - 100, END);
+    expect(closed).toEqual({ changes: [], reached: END - 9 });
+  });
+
+  it("and minted again: its next ballot is not its first, also resumed between them", () => {
+    const input = round([
+      ...split(),
+      r("b", 50, null, 0),
+      r("b", 60, [X, 1], 2),
+      r("b", 70, null, 0),
+      r("b", 80, [X, 1], 3),
+    ]);
+    const whole = run(input, 3, 90).changes;
+    expect(whole.map((c) => c.causes)).toEqual([
+      [{ kind: "revoked", tokenId: "b" }],
+      [{ kind: "ballot", tokenId: "b", first: false }],
+      [{ kind: "revoked", tokenId: "b" }],
+      [{ kind: "ballot", tokenId: "b", first: false }],
+    ]);
+    for (const time of [3, 51, 61, 71]) {
+      const { changes } = changesSince(
+        cut(input, time),
+        tail(input, time),
+        time,
+        pictureAt(input, time),
+        90,
+      );
+      expect(changes, `cut at ${time}`).toEqual(whole.filter((c) => c.moment > time));
+    }
+  });
+});
+
 describe("the moments looked at", () => {
   it("several changes between two runs, oldest first", () => {
     // The input out of order: a donation between two ballots.

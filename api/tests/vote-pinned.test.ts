@@ -805,3 +805,103 @@ Deno.test("pinned: a later pin sees a burn after the finalized block", async () 
   assertEquals(await at(B(1000)), [["1", B(300)]]);
   assertEquals(await at(B(1002)), [["1", B(300)], ["2", B(1001)]]);
 });
+
+for (const pinned of [true, false]) {
+  const kind = pinned ? "pinned" : "unpinned";
+  const salt = pinned ? 60 : 61;
+  const TRANSFERS = [
+    transfer(9n, B(90), ZERO, VOTER),
+    transfer(2n, B(300), VOTER, ZERO),
+    transfer(1n, B(310), VOTER, BADGE),
+    transfer(9n, B(525), VOTER, ZERO),
+    transfer(3n, B(530), VOTER, ZERO),
+  ];
+  const burns = [["2", B(300)], ["9", B(525)], ["3", B(530)]] as [string, number][];
+  const at = (head: number, s: number): VoteManifest => ({
+    ...real(head, s, pinned),
+    readAt: { block: head, timestamp: head * SECS, ...(pinned ? { hash: hashOf(head, s) } : {}) },
+  });
+
+  Deno.test(`${kind}: burns after a block are those past it, and reach no earlier`, async () => {
+    const o = { head: B(1000), finalized: B(930), ballots: BALLOTS, salt, transfers: TRANSFERS };
+    const whole = await createRoundSource(at(B(1000), salt), "http://unused", node(o).transport)
+      .ballots();
+    assertEquals(whole.burns!.map((b) => [b.tokenId, b.block]), burns);
+    for (const b of [B(299), B(300), B(310), B(524), B(525), B(529), B(530), B(1000)]) {
+      const { transport, calls } = node(o);
+      const got = await createRoundSource(at(B(1000), salt), "http://unused", transport).ballots(b);
+      assertEquals(got.burns, whole.burns!.filter((x) => x.block > b), `after ${b - BASE}`);
+      assertEquals(got.events, whole.events.filter((x) => x.block! > b), `after ${b - BASE}`);
+      const logs = calls.filter((c) => c.method === "eth_getLogs");
+      assertEquals(logs.every((c) => c.from === b + 1), true);
+      assertEquals(logs.length, b === B(1000) ? 0 : pinned ? 1 : 3);
+    }
+  });
+
+  Deno.test(`${kind}: burns have the head's time or their blocks' own, as ballots do`, async () => {
+    for (const stamped of [true, false]) {
+      const s = salt + (stamped ? 2 : 4);
+      const read = (head: number, after?: number, exactFrom?: number) =>
+        createRoundSource(
+          at(head, s),
+          "http://unused",
+          node({
+            head,
+            finalized: head - 70,
+            ballots: BALLOTS,
+            salt: s,
+            stamped,
+            transfers: TRANSFERS,
+          }).transport,
+        ).ballots(after, exactFrom);
+      const times = async (p: ReturnType<typeof read>) => (await p).burns!.map((b) => b.timestamp);
+      // Before S-Tier's first tally (block 500).
+      assertEquals(await times(read(B(400))), [T(400)]);
+      assertEquals(await times(read(B(400), undefined, 0)), [T(300)]);
+      assertEquals(await times(read(B(400), B(150), 0)), [T(300)]);
+      // From it on.
+      assertEquals(await times(read(B(1000))), [T(300), T(525), T(530)]);
+      assertEquals(await times(read(B(1000), B(521))), [T(525), T(530)]);
+    }
+  });
+
+  Deno.test(`${kind}: each contract speaks only for itself`, async () => {
+    const topics = (tokenId: bigint) =>
+      encodeEventTopics({
+        abi: [BADGE_TRANSFER],
+        eventName: "Transfer",
+        args: { from: VOTER, to: ZERO, tokenId },
+      }) as Hex[];
+    const ballot = encodeEventTopics({
+      abi: [BALLOT_RECORDED],
+      eventName: "BallotRecorded",
+      args: { tokenId: 1n, voter: VOTER },
+    }) as Hex[];
+    const { transport } = node({
+      head: B(1000),
+      finalized: B(930),
+      ballots: BALLOTS,
+      salt: salt + 6,
+      transfers: TRANSFERS,
+      extra: [
+        // A Transfer to zero on the round's contract, and a ballot on the badge contract.
+        { block: B(600), topics: topics(3n), data: "0x" },
+        {
+          block: B(610),
+          address: BADGE,
+          topics: ballot,
+          data: encodeAbiParameters([{ type: "uint64" }, { type: "bytes" }], [9n, "0x01ffff"]),
+        },
+      ],
+    });
+    const source = createRoundSource(at(B(1000), salt + 6), "http://unused", transport);
+    for (const after of [undefined, B(521)]) {
+      const got = await source.ballots(after);
+      assertEquals(got.events.some((e) => e.block === B(610)), false);
+      assertEquals(
+        got.burns!.map((b) => [b.tokenId, b.block]),
+        burns.filter(([, b]) => b > (after ?? 0)),
+      );
+    }
+  });
+}

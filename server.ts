@@ -2,6 +2,7 @@
 /** Deno Deploy entrypoint: Hono serves both the API and the built website. */
 import { createServer } from "./api/bootstrap.ts";
 import { refreshDailyCache } from "./api/services/daily-cache.ts";
+import { recheckCowDonations } from "./api/services/cow-recheck.ts";
 import { scanDonations } from "./api/services/donation-scan.ts";
 import { withDataset } from "./api/db/dataset.ts";
 import { retryDonationMatches } from "./api/services/donation-matching.ts";
@@ -25,6 +26,7 @@ Deno.cron("scan-donation-logs", "*/5 * * * *", async () => {
   if (Deno.env.get("DENO_TIMELINE") !== "production") return;
   await withDataset(deps.db.kv, async () => {
     if (await deps.maintenance.on()) return;
+    await recheckCowDonations(deps).catch((e) => console.error("CoW donations recheck failed", e));
     const { touched } = await scanDonations(deps);
     for (const id of touched) await retryDonationMatches(deps.db, deps.chain, id);
   });

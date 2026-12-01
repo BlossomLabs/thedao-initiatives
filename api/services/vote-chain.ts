@@ -621,16 +621,16 @@ export async function stampLogs(
   return logs.map((l) => times.get(l.blockNumber!)!);
 }
 
-const ERC20_TRANSFER = parseAbiItem(
+export const ERC20_TRANSFER = parseAbiItem(
   "event Transfer(address indexed from, address indexed to, uint256 value)",
 );
-const NATIVE = /^0x0{40}$/i;
+export const NATIVE = /^0x0{40}$/i;
 /** Native balance multicalls in flight at once (one per block). */
 const BALANCE_READS = 8;
 /** Addresses in one log filter: publicnode, Sepolia's default, takes ten at most. */
 const LOG_ADDRESSES = 10;
 /** The addresses in lots a filter can name. */
-const logFilters = (addresses: Hex[]): Hex[][] =>
+export const logFilters = (addresses: Hex[]): Hex[][] =>
   Array.from(
     { length: Math.ceil(addresses.length / LOG_ADDRESSES) },
     (_, i) => addresses.slice(i * LOG_ADDRESSES, (i + 1) * LOG_ADDRESSES),

@@ -48,7 +48,7 @@ export const PLEDGE_SET = parseAbiItem(
   "event PledgeSet(bytes32 indexed pledgeId, uint256 indexed initiativeId, uint256 indexed currencyId, uint256 amount)",
 );
 /** Every event of the round's contract a replay reads. */
-const ROUND_EVENTS = [
+export const ROUND_EVENTS = [
   BALLOT_RECORDED,
   REGISTRATION_REVOKED,
   INITIATIVE_CONFIGURED,
@@ -81,6 +81,26 @@ export type RoundLog = {
   /** The block's time, when the node sends it with the log. */
   timestamp?: number;
 };
+
+/** viem's log of one of ROUND_EVENTS as a RoundLog. */
+export function toRoundLog(l: {
+  eventName: string;
+  args: unknown;
+  blockNumber: bigint | null;
+  blockHash: Hex | null;
+  logIndex: number | null;
+  blockTimestamp?: bigint | null;
+}): RoundLog {
+  const t = l.blockTimestamp;
+  return {
+    eventName: l.eventName,
+    args: l.args,
+    block: Number(l.blockNumber),
+    blockHash: l.blockHash!,
+    logIndex: l.logIndex!,
+    ...(t == null ? {} : { timestamp: Number(t) }),
+  };
+}
 
 /** One multicall result, as viem's multicall gives it with allowFailure. */
 export type CallResult = { status: "success"; result: unknown } | {
@@ -293,15 +313,7 @@ export function pinnedReads(pub: PublicClient, m: VoteManifest, memo: PinMemo) {
         toBlock: BigInt(Math.min(head.block, from + LOG_CHUNK - 1)),
       });
       for (const l of got) {
-        const t = (l as { blockTimestamp?: bigint | null }).blockTimestamp;
-        fetched.push({
-          eventName: l.eventName,
-          args: l.args,
-          block: Number(l.blockNumber),
-          blockHash: l.blockHash!,
-          logIndex: l.logIndex!,
-          ...(t == null ? {} : { timestamp: Number(t) }),
-        });
+        fetched.push(toRoundLog(l));
       }
     }
     return fetched;

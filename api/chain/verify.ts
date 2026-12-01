@@ -22,7 +22,7 @@ export const SAFE_RECEIVED_TOPIC = eventTopic("SafeReceived(address,uint256)");
 /** CoW's settlement: the order's owner, its first topic, sold one token for another. */
 const COW_TRADE_TOPIC = eventTopic("Trade(address,address,address,uint256,uint256,uint256,bytes)");
 /** A Safe ran a transaction of its own, or a module's. */
-const EXECUTED_TOPICS = new Set([
+export const EXECUTED_TOPICS = new Set([
   eventTopic("ExecutionSuccess(bytes32,uint256)"),
   eventTopic("ExecutionFromModuleSuccess(address)"),
 ]);
@@ -102,7 +102,7 @@ function ethSentBy(input: string, safe: string): bigint | null {
   }
 }
 
-type Sold = Omit<Swap, "block">;
+export type Sold = Omit<Swap, "block">;
 /** One sum when a single token was sold; unknown when several were. */
 function soldOf(sales: { token: string; raw: bigint }[]): Sold {
   const [first] = sales;
@@ -143,7 +143,7 @@ function cowSale(trades: Log[]): Sold {
  * module), from its balance around the block. A claim it ran that sends nothing out is
  * not a swap. Null: the node can't answer yet.
  */
-async function ownSwap(
+export async function ownSwap(
   rpc: Rpc,
   txHash: string,
   receipt: { blockNumber?: string; logs?: Log[] },

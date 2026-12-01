@@ -49,6 +49,8 @@ export function fullCsp(
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",
     "img-src 'self' data: blob: https:",
+    // The vote's explainer video (app/components/vote/VoteVideo.tsx).
+    "media-src 'self' https://ipfs.blossom.software",
     `connect-src 'self' ${
       [...new Set([...CONNECT_ORIGINS, ...connectOrigins.map(connectOrigin)])].join(" ")
     }`,

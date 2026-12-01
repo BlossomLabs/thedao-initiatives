@@ -25,6 +25,7 @@ export function cspRoutes(deps: Deps) {
         "script-src",
         "connect-src",
         "img-src",
+        "media-src",
         "frame-src",
         "style-src",
         "style-src-elem",

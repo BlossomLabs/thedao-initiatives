@@ -90,6 +90,7 @@ Deno.test("site headers: report-only by default, full policy enforced with CSP_E
   assertStringIncludes(full, "object-src 'none'");
   assertStringIncludes(full, "style-src 'self' 'unsafe-inline';");
   assertStringIncludes(full, "font-src 'self';");
+  assertStringIncludes(full, "media-src 'self' https://ipfs.blossom.software;");
   assertFalse(full.includes("fonts.g"), "fonts are self-hosted: no Google Fonts origins");
   assertStringIncludes(full, "connect-src 'self' https://auth.privy.io");
   assert(!full.includes(" https: "));

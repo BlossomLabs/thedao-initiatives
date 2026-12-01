@@ -39,6 +39,10 @@ export type BallotEvent =
   }
   | { tokenId: string; revoked: true; timestamp: number; block?: number };
 
+/** A badge burned on its own contract (a Transfer to zero). The round's contract never
+ * hears of it, so it is no part of the transcript. */
+export type BadgeBurn = { tokenId: string; timestamp: number; block: number; logIndex: number };
+
 export type RulesHistory = {
   addedAt: ({ block: number; logIndex: number } | null)[];
   pool: { block: number; logIndex: number; poolUsd: bigint }[];
@@ -48,14 +52,16 @@ export type RulesHistory = {
  * the projects added on-chain, and the chain states. */
 export interface RoundSource extends StateSource {
   /** Every BallotRecorded and RegistrationRevoked since the deploy block, in chain order,
-   * up to the pinned `block` (what `committed` must be read at). */
-  ballots(): Promise<{ events: BallotEvent[]; block: bigint }>;
+   * up to the pinned `block` (what `committed` must be read at). `burns`: the badge
+   * contract's, over the same blocks; absent when the badges are the round's own. */
+  ballots(): Promise<{ events: BallotEvent[]; burns?: BadgeBurn[]; block: bigint }>;
   /** What the contract committed to at `block`: its running transcript hash, its record
-   * count, and each token's current ballot hash (zero when revoked). */
+   * count, and each token's current ballot hash (zero when revoked). `exists`: whether
+   * each token has an owner then, when the badges are another contract's. */
   committed(
     block: bigint,
     tokenIds: bigint[],
-  ): Promise<{ transcript: Hex; recordCount: bigint; hashes: Hex[] }>;
+  ): Promise<{ transcript: Hex; recordCount: bigint; hashes: Hex[]; exists?: boolean[] }>;
   /** When each project joined and every PoolUsdSet (rounds with the ballot rules). */
   rulesHistory(): Promise<RulesHistory>;
 }
@@ -63,7 +69,7 @@ export interface RoundSource extends StateSource {
 /** Why a replay has no result, apart from a failed read (which is thrown as it is). */
 export class ReplayError extends Error {
   constructor(
-    readonly code: "transcript_mismatch" | "round_out_of_date" | "no_head",
+    readonly code: "transcript_mismatch" | "burns_mismatch" | "round_out_of_date" | "no_head",
     message: string,
   ) {
     super(message);
@@ -95,6 +101,21 @@ export type Round = RoundState & {
 export const errorText = (e: unknown): string =>
   String(e instanceof Error ? e.message : e).replace(/\b(?:https?|wss?):\/\/\S+/g, "<rpc>");
 
+/** `receipts` and the burns of badges that had voted, each in its place in the chain: a
+ * burn takes back the ballots before it. Other badges' burns change nothing. */
+function withBurns(receipts: Receipt[], burns: BadgeBurn[]): Receipt[] {
+  if (!burns.length) return receipts;
+  const out = [
+    ...receipts,
+    ...burns.map((b): Receipt => ({ ...b, nonce: 0, ballot: null })),
+  ].sort((a, b) => a.block - b.block || (a.logIndex ?? 0) - (b.logIndex ?? 0));
+  const voted = new Set<string>();
+  return out.filter((r) => {
+    if (r.ballot !== null) voted.add(r.tokenId);
+    return voted.has(r.tokenId);
+  });
+}
+
 /** The round at `now`, replayed from `src`. Throws a ReplayError when the ballots read
  * don't match the contract or the chain has a project the manifest lacks, and the read
  * error itself when any read fails: never a partial result. `states` replaces the plain
@@ -116,7 +137,7 @@ export async function replayRound(
   // The projects' history doesn't depend on the ballots: read alongside them.
   const history = m.ballotRules ? src.rulesHistory() : undefined;
   history?.catch(() => {}); // Awaited below; a failed ballot read must not leave it unhandled.
-  const { events, block: readAt } = await src.ballots();
+  const { events, burns = [], block: readAt } = await src.ballots();
   // The replay counts only what the contract committed to: the events read must hash
   // to its transcript, and each token's last ballot to its stored hash, at that block.
   const read = events.map((b) =>
@@ -143,14 +164,31 @@ export async function replayRound(
       `transcript_mismatch: the ${events.length} ballot events read don't match what the contract committed to at block ${readAt}`,
     );
   }
-  const receipts: Receipt[] = events.map((b, i) => ({
-    tokenId: b.tokenId,
-    nonce: "revoked" in b ? 0 : b.nonce,
-    ballot: "revoked" in b ? null : hexToBytes(b.ballot),
-    block: b.block ?? i + 1,
-    ...("logIndex" in b && b.logIndex !== undefined ? { logIndex: b.logIndex } : {}),
-    timestamp: b.timestamp,
-  }));
+  const receipts = withBurns(
+    events.map((b, i): Receipt => ({
+      tokenId: b.tokenId,
+      nonce: "revoked" in b ? 0 : b.nonce,
+      ballot: "revoked" in b ? null : hexToBytes(b.ballot),
+      block: b.block ?? i + 1,
+      ...("logIndex" in b && b.logIndex !== undefined ? { logIndex: b.logIndex } : {}),
+      timestamp: b.timestamp,
+    })),
+    burns,
+  );
+  // The transcript says nothing of burns: a voter's badge that no longer exists must have
+  // one after its last ballot, or a burn was missed.
+  const last = new Map(receipts.map((r) => [r.tokenId, r]));
+  const missed = tokenIds.filter((id, i) =>
+    onChain.exists?.[i] === false && last.get(id)!.ballot !== null
+  );
+  if (missed.length) {
+    throw new ReplayError(
+      "burns_mismatch",
+      `burns_mismatch: badges ${
+        missed.join(", ")
+      } don't exist at block ${readAt}, but no burn was read`,
+    );
+  }
   // Rounds deployed with the ballot rules: the projects added on-chain since the deploy.
   // One the manifest doesn't have yet: its ballots can't be read, so hold the round
   // rather than refuse them (or settle without them).
@@ -163,7 +201,8 @@ export async function replayRound(
       );
     }
   }
-  const receiptBlocks = events.flatMap((b) => (b.block === undefined ? [] : [b.block]));
+  const eventBlocks = events.flatMap((b) => (b.block === undefined ? [] : [b.block]));
+  const receiptBlocks = burns.length ? receipts.map((r) => r.block) : eventBlocks;
   // Finality read alongside the states (it is checked against the head after them).
   const early = src.finalized && src.blockAt ? src.finalized() : undefined;
   early?.catch(() => {});

@@ -689,3 +689,77 @@ it("keeps how many projects a ballot listed as sent, though it pads the later on
   expect(state.acceptedLengths.get("a")).toBe(1);
   expect(run([r("a", 1, [1]), r("a", 2, null)], T).acceptedLengths.has("a")).toBe(false);
 });
+
+describe("a badge burned (a null receipt)", () => {
+  // Three badges, $100 each; project 0 is S-Tier everywhere, 1 A-Tier, 2 B-Tier. S-Tier
+  // takes 50 from each badge, so 50 each is left.
+  const asks = (a: bigint, b = 1000n) => flat([150n, a, b], 300n);
+  const all = ["a", "b", "c"].map((t, i) => r(t, i + 1, [1, 2, 3]));
+  const S_AT = T + W;
+  const A_AT = T + 6300 + W;
+  const B_AT = T + 12600 + W;
+  const burned = (time: number, now: number, states = asks(90n), more: Receipt[] = []) =>
+    run([...all, r("c", time, null), ...more], now, { m: 3, states });
+
+  it("before S-Tier settles: its ballot counts nowhere and the pool splits without it", () => {
+    const st = burned(T + 10, S_AT);
+    expect([...st.accepted.keys()]).toEqual(["a", "b"]);
+    expect(st.share).toBe(150n);
+    const S = st.tiers[0];
+    expect(S.status === "settled" && [...S.shares.get(0)!.keys()]).toEqual(["a", "b"]);
+  });
+
+  it("at S-Tier's settlement second: S-Tier keeps its charge", () => {
+    const st = burned(S_AT, S_AT + 1);
+    const S = st.tiers[0];
+    expect(S.status === "settled" && Object.fromEntries(S.shares.get(0)!))
+      .toEqual({ a: 50n, b: 50n, c: 50n });
+    expect(st.accepted.has("c")).toBe(false);
+  });
+
+  it("after S-Tier settles: it backs nothing in A-Tier", () => {
+    const st = burned(S_AT + 5, A_AT);
+    const A = st.tiers[1];
+    expect(A.status === "settled" && Object.fromEntries(A.shares.get(1)!))
+      .toEqual({ a: 45n, b: 45n });
+    expect(st.accepted.has("c")).toBe(false);
+  });
+
+  it("after S-Tier settles: the other badges' shares stay what they were", () => {
+    // a and b have 50 each left, so an A-Tier project asking 110 is out of reach.
+    const st = burned(S_AT + 5, A_AT, asks(110n));
+    expect(st.share).toBe(100n);
+    expect(st.tiers[1]).toMatchObject({ status: "settled", funded: [] });
+    expect(st.liveInputs!.weights).toEqual([50n, 50n]);
+  });
+
+  it("after A-Tier settles: A-Tier keeps its charge and it backs nothing in B-Tier", () => {
+    // 20 each is left after A-Tier; B-Tier's project asks 50: a and b can't.
+    const st = burned(A_AT, B_AT, asks(90n, 50n));
+    const [, A, B] = st.tiers;
+    expect(A.status === "settled" && Object.fromEntries(A.shares.get(1)!))
+      .toEqual({ a: 30n, b: 30n, c: 30n });
+    expect(B).toMatchObject({ status: "settled", funded: [] });
+    // Not burned, all three fund it.
+    const kept = run(all, B_AT, { m: 3, states: asks(90n, 50n) });
+    expect(kept.tiers[2]).toMatchObject({ status: "settled", funded: [2] });
+  });
+
+  it("after B-Tier settles: the round is over and nothing changes", () => {
+    const st = burned(B_AT, B_AT + 100);
+    expect(st).toEqual(run(all, B_AT + 100, { m: 3, states: asks(90n) }));
+    expect(st.accepted.has("c")).toBe(true);
+  });
+
+  it("minted again: it can vote until S-Tier settles, not after", () => {
+    const before = burned(T + 10, S_AT, asks(90n), [r("c", T + 20, [1, 2, 3])]);
+    expect(before.accepted.has("c")).toBe(true);
+    const after = burned(S_AT + 5, A_AT, asks(90n), [r("c", S_AT + 10, [1, 2, 3])]);
+    expect(after.accepted.has("c")).toBe(false);
+    expect(after.rejected).toContainEqual({
+      tokenId: "c",
+      nonce: 0,
+      reason: "registration_closed",
+    });
+  });
+});

@@ -20,7 +20,8 @@ export type Schedule = {
   initialWindow: number;
   maxWindows: number;
 };
-/** A BallotRecorded (ballot) or RegistrationRevoked (null) event, in chain order. */
+/** A BallotRecorded (ballot), or a badge burned (null: RegistrationRevoked, or a burn on the
+ * badge contract), in chain order. */
 export type Receipt = {
   tokenId: string;
   nonce: number;
@@ -212,13 +213,18 @@ export function replay(
 
   const apply = (r: Receipt) => {
     if (r.ballot === null) {
+      // Each settled tier keeps its charges; once the last one settled, nothing is left to
+      // take the ballot out of.
+      if (settled.length === TIERS.length) return;
       accepted.delete(r.tokenId);
       acceptedNonces.delete(r.tokenId);
       acceptedLengths.delete(r.tokenId);
+      // After S-Tier settles the badge stays on the roll: the pool was split with it, and
+      // what it had left is withheld.
       if (r.timestamp < rollClosesAt()) roll.delete(r.tokenId);
       return;
     }
-    if (!roll.has(r.tokenId) && r.timestamp >= rollClosesAt()) {
+    if (!accepted.has(r.tokenId) && r.timestamp >= rollClosesAt()) {
       rejected.push({ tokenId: r.tokenId, nonce: r.nonce, reason: "registration_closed" });
       return;
     }
@@ -289,7 +295,9 @@ export function replay(
     const { poolUsd } = state;
     const costs = Array.from({ length: m }, (_, c) => state.asks[c] ?? 0n);
     const voters = [...roll].filter((t) => accepted.has(t)).sort();
-    const n = BigInt(voters.length);
+    // Every badge on the roll, a burned one too: one leaving after S-Tier settled must not
+    // enlarge the others' shares past what the settled tiers left.
+    const n = BigInt(roll.size);
     const each = n ? poolUsd / n : 0n;
     const weights = voters.map((t) => {
       let w = each;
@@ -393,7 +401,6 @@ export function replay(
   }
   applyBefore(now);
 
-  const voters = [...roll].filter((t) => accepted.has(t)).length;
   const firstOpen = settled.length;
   const live = {
     order: [] as number[],
@@ -424,7 +431,7 @@ export function replay(
     acceptedLengths,
     rejected,
     closed: settled.length === TIERS.length,
-    share: voters ? head.poolUsd / BigInt(voters) : 0n,
+    share: roll.size ? head.poolUsd / BigInt(roll.size) : 0n,
     live,
     liveInputs: firstOpen < TIERS.length ? inputs(head) : null,
     firstOpen,

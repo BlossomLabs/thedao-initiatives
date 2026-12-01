@@ -382,6 +382,13 @@ export function voteRoutes(deps: Deps) {
           "The ballots read don't match the contract; the results are back once they do.",
         );
       }
+      if (e.code === "burns_mismatch") {
+        throw fail(
+          503,
+          "burns_mismatch",
+          "The badges read don't match the ballots; the results are back once they do.",
+        );
+      }
       if (e.code === "round_out_of_date") {
         throw fail(
           503,

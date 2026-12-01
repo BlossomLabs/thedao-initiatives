@@ -23,6 +23,7 @@ import {
   type PublicClient,
   toHex,
   type Transport,
+  zeroAddress,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { voteTypedData } from "../../shared/vote/typed-data.ts";
@@ -31,12 +32,20 @@ import { SIGNED_BALLOTS_ABI } from "../../shared/vote/abi.ts";
 import { type AccountChange, accountPeriods } from "../../shared/vote/account-history.ts";
 import type { StateCache, StateSource } from "../../shared/vote/chain-states.ts";
 import type { ChainState } from "../../shared/vote/quiet-ending.ts";
-import type { BallotEvent, RoundSource, RulesHistory } from "../../shared/vote/replay-round.ts";
+import type {
+  BadgeBurn,
+  BallotEvent,
+  RoundSource,
+  RulesHistory,
+} from "../../shared/vote/replay-round.ts";
 import { voteChain, type VoteManifest, voterNft } from "../../shared/vote/manifest.ts";
 import {
+  BADGE_TRANSFER,
+  badgeContract,
   BALLOT_RECORDED,
   type CallResult,
   decodeState,
+  existsCalls,
   INITIATIVE_CONFIGURED,
   INITIATIVE_WITHDRAWN,
   MULTICALL3,
@@ -125,14 +134,16 @@ export interface VoteChain {
   /** The head block's number: for reads that must agree with each other. */
   blockNumber(): Promise<bigint>;
   /** Every BallotRecorded and RegistrationRevoked since the deploy block, in chain order,
-   * up to the pinned `block` (what `committed` must be read at). */
-  ballots(): Promise<{ events: BallotEvent[]; block: bigint }>;
+   * up to the pinned `block` (what `committed` must be read at). `burns`: the badge
+   * contract's, in the real round. */
+  ballots(): Promise<{ events: BallotEvent[]; burns?: BadgeBurn[]; block: bigint }>;
   /** What the contract committed to at `block`: its running transcript hash, its record
-   * count, and each token's current ballot hash (zero when revoked), in one multicall. */
+   * count, and each token's current ballot hash (zero when revoked), in one multicall.
+   * `exists`: whether each badge has an owner then, in the real round. */
   committed(
     block: bigint,
     tokenIds: bigint[],
-  ): Promise<{ transcript: Hex; recordCount: bigint; hashes: Hex[] }>;
+  ): Promise<{ transcript: Hex; recordCount: bigint; hashes: Hex[]; exists?: boolean[] }>;
   /** What the ballot rules judge by: when each project joined (`addedAt[id]`, its first
    * InitiativeConfigured) and every PoolUsdSet, stamped like ballots. */
   rulesHistory(): Promise<RulesHistory>;
@@ -161,9 +172,6 @@ export interface VoteRound {
   statesWaitMs?: number;
 }
 
-const TRANSFER = parseAbiItem(
-  "event Transfer(address indexed from, address indexed to, uint256 indexed tokenId)",
-);
 const OWNER_OF_ABI = parseAbi([
   "function ownerOf(uint256) view returns (address)",
   "error ERC721NonexistentToken(uint256 tokenId)",
@@ -388,7 +396,7 @@ export function createVoteChain(
         const to = from + LOG_CHUNK - 1n < head ? from + LOG_CHUNK - 1n : head;
         const logs = await pub.getLogs({
           address: m.contract,
-          event: TRANSFER,
+          event: BADGE_TRANSFER,
           args: { to: a },
           fromBlock: from,
           toBlock: to,
@@ -414,13 +422,34 @@ export function createVoteChain(
           ...tokenIds.map((id) => ({ ...contract, functionName: "ballotHashOf", args: [id] })),
         ] as never,
       })) as unknown as [Hex, bigint, ...Hex[]];
-      return { transcript: r[0], recordCount: BigInt(r[1]), hashes: r.slice(2) as Hex[] };
+      const committed = {
+        transcript: r[0],
+        recordCount: BigInt(r[1]),
+        hashes: r.slice(2) as Hex[],
+      };
+      if (!badgeContract(m)) return committed;
+      // Multicall3 itself, so a failed read throws and only a badge's own revert is "gone".
+      const owners = await pub.readContract({
+        address: MULTICALL3,
+        abi: multicall3Abi,
+        functionName: "aggregate3",
+        args: [
+          existsCalls(m, tokenIds).map((c) => ({
+            target: c.address,
+            allowFailure: true,
+            callData: encodeFunctionData(c as never),
+          })),
+        ],
+        blockNumber: block,
+      });
+      return { ...committed, exists: owners.map((x) => x.success) };
     },
     async ballots() {
       if (pinned) {
         // The head's hash is checked by the call `committed` makes next, by that hash.
         const logs = (await pinned.logs()).filter((l) =>
-          l.eventName === "BallotRecorded" || l.eventName === "RegistrationRevoked"
+          l.eventName === "BallotRecorded" || l.eventName === "RegistrationRevoked" ||
+          l.eventName === "Transfer"
         );
         const times = await stampLogs(
           logs.map((l) => ({ blockNumber: BigInt(l.block) })),
@@ -434,25 +463,28 @@ export function createVoteChain(
                 Number((await pub.getBlock({ blockNumber })).timestamp));
           },
         );
-        const events: BallotEvent[] = logs.map((l, i) =>
-          l.eventName === "BallotRecorded"
-            ? {
-              tokenId: l.args.tokenId.toString(),
+        const events: BallotEvent[] = [];
+        const burns: BadgeBurn[] = [];
+        for (const [i, l] of logs.entries()) {
+          const tokenId = l.args.tokenId.toString();
+          const at = { tokenId, timestamp: times[i], block: l.block };
+          if (l.eventName === "Transfer") burns.push({ ...at, logIndex: l.logIndex });
+          else if (l.eventName === "RegistrationRevoked") events.push({ ...at, revoked: true });
+          else {
+            events.push({
+              ...at,
               ballot: l.args.ballot,
               voter: l.args.voter,
-              timestamp: times[i],
-              block: l.block,
               logIndex: l.logIndex,
               nonce: Number(l.args.nonce),
-            }
-            : {
-              tokenId: l.args.tokenId.toString(),
-              revoked: true,
-              timestamp: times[i],
-              block: l.block,
-            }
-        );
-        return { events, block: BigInt(pinned.head.block) };
+            });
+          }
+        }
+        return {
+          events,
+          ...(badgeContract(m) ? { burns } : {}),
+          block: BigInt(pinned.head.block),
+        };
       }
       const headBlock = await pub.getBlock(
         m.readAt ? { blockNumber: BigInt(m.readAt.block) } : undefined,
@@ -463,14 +495,24 @@ export function createVoteChain(
       const head = headBlock.number!;
       const headTime = Number(headBlock.timestamp);
       const out: BallotEvent[] = [];
+      const burns: BadgeBurn[] = [];
+      const badge = badgeContract(m);
       for (let from = BigInt(m.deployBlock); from <= head; from += LOG_CHUNK) {
         const to = from + LOG_CHUNK - 1n < head ? from + LOG_CHUNK - 1n : head;
         const range = { address: m.contract, fromBlock: from, toBlock: to } as const;
-        const [votes, revokes] = await Promise.all([
+        const [votes, revokes, burnt] = await Promise.all([
           pub.getLogs({ ...range, event: BALLOT_RECORDED }),
           pub.getLogs({ ...range, event: REGISTRATION_REVOKED }),
+          badge
+            ? pub.getLogs({
+              ...range,
+              address: badge,
+              event: BADGE_TRANSFER,
+              args: { to: zeroAddress },
+            })
+            : [],
         ]);
-        const logs = [...votes, ...revokes].sort((a, b) =>
+        const logs = [...votes, ...revokes, ...burnt].sort((a, b) =>
           a.blockNumber === b.blockNumber
             ? a.logIndex! - b.logIndex!
             : a.blockNumber! < b.blockNumber!
@@ -493,6 +535,10 @@ export function createVoteChain(
           const t = times[i];
           const tokenId = log.args.tokenId!.toString();
           const block = Number(log.blockNumber);
+          if (log.eventName === "Transfer") {
+            burns.push({ tokenId, timestamp: t, block, logIndex: log.logIndex! });
+            continue;
+          }
           out.push(
             "ballot" in log.args && log.args.ballot
               ? {
@@ -508,7 +554,7 @@ export function createVoteChain(
           );
         }
       }
-      return { events: out, block: head };
+      return { events: out, ...(badge ? { burns } : {}), block: head };
     },
     async asks() {
       const contract = { address: m.contract, abi: SIGNED_BALLOTS_ABI } as const;

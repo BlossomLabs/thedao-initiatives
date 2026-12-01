@@ -59,6 +59,31 @@ def cases(count=40, seed=16112026):
         {"tokenId":"2","nonce":0,"block":1060,"timestamp":1060,"ballot":None},
     ]
     yield {"name":"burn and same-block revisions", "history":burned, "expected":replay(burned)}
+    # Burns at any time: before S-Tier settles, at and after each tier's cutoff, and after
+    # the round is over; the badge may come back and vote again.
+    for k in range(count):
+        m, n = rng.randint(2, 6), rng.randint(2, 6)
+
+        def placed():
+            groups = [rng.randrange(4) for _ in range(m)]
+            groups[rng.randrange(m)] = 0
+            return [255 if g == 3 else 1 + sum(x < g for x in groups) for g in groups]
+
+        receipts = [{"tokenId": str(i + 1), "nonce": 1, "block": 100 + i, "timestamp": 100 + i,
+                     "ballot": placed()} for i in range(n)]
+        for time in rng.sample([500, 1050, 1099, 1100, 1120, 1500, 2050, 2100, 2500, 3100, 3300], 2):
+            token = str(rng.randint(1, n))
+            receipts.append({"tokenId": token, "nonce": 0, "block": time, "timestamp": time, "ballot": None})
+            if rng.random() < .4:
+                receipts.append({"tokenId": token, "nonce": 2, "block": time + 5, "timestamp": time + 5,
+                                 "ballot": placed()})
+        receipts.sort(key=lambda x: x["block"])
+        states = [{"block": time, "timestamp": time, "asks": [str(rng.randint(20, 150)) for _ in range(m)],
+                   "poolUsd": str(100 * n), "withdrawn": [], "event": time != 0}
+                  for time in [0, 1040, 1500, 2040, 2500, 3040]]
+        burns = {"schedule": schedule, "m": m, "states": states, "receipts": receipts,
+                 "now": [1140, 1800, 2150, 3500, 3500][k % 5]}
+        yield {"name": f"seed {seed}, burns {k}", "history": burns, "expected": replay(burns)}
     # Missing historical state is an error, never an all-zero tally.
     missing = copy.deepcopy(history)
     missing["states"] = missing["states"][1:]

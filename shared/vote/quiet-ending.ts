@@ -26,6 +26,9 @@ export type Receipt = {
   tokenId: string;
   nonce: number;
   ballot: Uint8Array | null;
+  /** With a null ballot: the badge was minted back to the wallet it was burned from, and
+   * the ballot the burn took counts again. */
+  back?: true;
   block: number;
   /** Its log's index in the block: orders it against pool changes and new projects. */
   logIndex?: number;
@@ -188,6 +191,8 @@ export function replay(
   const acceptedNonces = new Map<string, number>();
   const acceptedLengths = new Map<string, number>();
   const roll = new Set<string>();
+  /** The ballot a badge's last burn took, until the badge is minted back or votes anew. */
+  const taken = new Map<string, { ballot: number[]; nonce: number; length: number }>();
   const rejected: Rejection[] = [];
   const settled: Settled[] = [];
   let next = 0; // the next receipt to apply
@@ -216,6 +221,26 @@ export function replay(
       // Each settled tier keeps its charges; once the last one settled, nothing is left to
       // take the ballot out of.
       if (settled.length === TIERS.length) return;
+      if (r.back) {
+        const was = taken.get(r.tokenId);
+        // Off the roll once S-Tier settled: the pool was split without it, as with a first
+        // ballot then.
+        if (!was || (!roll.has(r.tokenId) && r.timestamp >= rollClosesAt())) return;
+        taken.delete(r.tokenId);
+        accepted.set(r.tokenId, was.ballot);
+        acceptedNonces.set(r.tokenId, was.nonce);
+        acceptedLengths.set(r.tokenId, was.length);
+        roll.add(r.tokenId);
+        return;
+      }
+      const ballot = accepted.get(r.tokenId);
+      if (ballot) {
+        taken.set(r.tokenId, {
+          ballot,
+          nonce: acceptedNonces.get(r.tokenId)!,
+          length: acceptedLengths.get(r.tokenId)!,
+        });
+      } else taken.delete(r.tokenId);
       accepted.delete(r.tokenId);
       acceptedNonces.delete(r.tokenId);
       acceptedLengths.delete(r.tokenId);
@@ -250,6 +275,7 @@ export function replay(
     acceptedNonces.set(r.tokenId, r.nonce);
     acceptedLengths.set(r.tokenId, r.ballot.length);
     roll.add(r.tokenId);
+    taken.delete(r.tokenId);
   };
   /** Applies every receipt and passes every ask event before `time`, block by block;
    * `perBlock` runs once per block, after everything in it. */

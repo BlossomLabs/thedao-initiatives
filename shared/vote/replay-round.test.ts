@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Hex, zeroHash } from "viem";
+import { type Hex, zeroAddress, zeroHash } from "viem";
 import type { StateCache } from "./chain-states";
 import type { VoteManifest } from "./manifest";
 import { type BallotEvent, replayRound, roundJson, type RoundSource } from "./replay-round";
@@ -193,18 +193,26 @@ it("later asks are compared with fixed awards without repricing the settlement",
   });
 });
 
-describe("the badge contract's burns", () => {
+describe("the badge contract's burns and mints", () => {
   const burn = (tokenId: string, block: number, logIndex = 0) => ({
     tokenId,
+    from: VOTER,
+    to: zeroAddress as Hex,
     block,
     logIndex,
     timestamp: block,
   });
+  const mint = (tokenId: string, block: number, to: Hex = VOTER) => ({
+    ...burn(tokenId, block),
+    from: zeroAddress as Hex,
+    to,
+  });
+  const OTHER: Hex = "0x00000000000000000000000000000000000000AA";
   /** fakeSource, with the badge contract's burns, and the badges that exist now. */
-  function withBurns(burns: ReturnType<typeof burn>[], exists: Record<string, boolean>) {
+  function withMoves(badgeMoves: ReturnType<typeof burn>[], exists: Record<string, boolean>) {
     const f = fakeSource({ head: 1499 });
     const { ballots, committed } = f.src;
-    f.src.ballots = async () => ({ ...await ballots(), burns });
+    f.src.ballots = async () => ({ ...await ballots(), badgeMoves });
     f.src.committed = async (b, ids) => ({
       ...await committed(b, ids),
       exists: ids.map((id) => exists[String(id)] ?? true),
@@ -213,7 +221,7 @@ describe("the badge contract's burns", () => {
   }
 
   it("discards a burned badge's ballot; the transcript still proves both", async () => {
-    const { src } = withBurns([burn("2", 700)], { 2: false });
+    const { src } = withMoves([burn("2", 700)], { 2: false });
     const st = await replayRound(manifest, src, { now: 900 });
     expect([...st.accepted.keys()]).toEqual(["1"]);
     expect(st.share).toBe(200n);
@@ -221,13 +229,42 @@ describe("the badge contract's burns", () => {
   });
 
   it("a burn before the badge's ballot leaves it: the badge was minted again", async () => {
-    const { src } = withBurns([burn("2", 599)], {});
+    const { src } = withMoves([burn("2", 599), mint("2", 600)], {});
     expect((await replayRound(manifest, src, { now: 900 })).accepted.size).toBe(2);
+  });
+
+  it("a badge minted back to the wallet it was burned from: its ballot counts again", async () => {
+    const { src } = withMoves([burn("2", 700), mint("2", 750, VOTER.toLowerCase() as Hex)], {});
+    const st = await replayRound(manifest, src, { now: 900 });
+    expect([...st.accepted.keys()].sort()).toEqual(["1", "2"]);
+    expect(st.share).toBe(100n);
+    expect((await replayRound(manifest, src, { now: 740 })).accepted.has("2")).toBe(false);
+  });
+
+  it("a badge minted to another wallet: the earlier ballot stays out, its way back too", async () => {
+    const moves = [burn("2", 700), mint("2", 750, OTHER)];
+    const gone = withMoves(moves, {});
+    expect((await replayRound(manifest, gone.src, { now: 900 })).accepted.has("2")).toBe(false);
+    const moved = { ...burn("2", 760), from: OTHER };
+    const again = withMoves([...moves, moved, mint("2", 770)], {});
+    expect((await replayRound(manifest, again.src, { now: 900 })).accepted.has("2")).toBe(false);
+  });
+
+  it("no result when a badge minted back is gone but its second burn was not read", async () => {
+    const { src } = withMoves([burn("2", 700), mint("2", 750)], { 2: false });
+    await expect(replayRound(manifest, src, { now: 900 })).rejects
+      .toMatchObject({ code: "burns_mismatch" });
+  });
+
+  it("no result when a burned badge exists but its mint was not read", async () => {
+    const { src } = withMoves([burn("2", 700)], {});
+    await expect(replayRound(manifest, src, { now: 900 })).rejects
+      .toMatchObject({ code: "burns_mismatch" });
   });
 
   it("orders a burn against a ballot in its block by log index", async () => {
     for (const [logIndex, kept] of [[4, 2], [6, 1]]) {
-      const { src } = withBurns([burn("2", 600, logIndex)], { 2: logIndex < 5 });
+      const { src } = withMoves([burn("2", 600, logIndex)], { 2: logIndex < 5 });
       const { ballots } = src;
       src.ballots = async () => {
         const got = await ballots();
@@ -238,7 +275,7 @@ describe("the badge contract's burns", () => {
   });
 
   it("reads the chain state of a burn's block, for voters' badges only", async () => {
-    const { src } = withBurns([burn("2", 1050), burn("9", 1060)], { 2: false });
+    const { src } = withMoves([burn("2", 1050), burn("9", 1060)], { 2: false });
     let blocks: number[] = [];
     const states = (b: number[]) => {
       blocks = b;
@@ -257,19 +294,45 @@ describe("the badge contract's burns", () => {
   });
 
   it("no result when a voter's badge is gone but its burn was not read", async () => {
-    const { src } = withBurns([], { 2: false });
+    const { src } = withMoves([], { 2: false });
     await expect(replayRound(manifest, src, { now: 900 })).rejects
       .toMatchObject({ code: "burns_mismatch" });
   });
 
   it("no result when the badge was burned again after a burn that was read", async () => {
-    const { src } = withBurns([burn("2", 599)], { 2: false });
+    const { src } = withMoves([burn("2", 599)], { 2: false });
     await expect(replayRound(manifest, src, { now: 900 })).rejects
       .toMatchObject({ code: "burns_mismatch" });
   });
 
+  it("a badge minted back is named as the cause of the change it made", async () => {
+    const { src } = withMoves([burn("2", 1020), mint("2", 1030)], {});
+    const { ballots } = src;
+    // Apart as below: alone badge 1 funds its 150, with badge 2 back it doesn't.
+    src.ballots = async () => {
+      const got = await ballots();
+      return {
+        ...got,
+        events: got.events.map((e) => e.tokenId === "2" ? { ...e, ballot: "0xff01ff" as Hex } : e),
+      };
+    };
+    const t = transcriptOf([
+      { tokenId: "1", voter: VOTER, nonce: 1n, ballot: "0x01ffff" },
+      { tokenId: "2", voter: VOTER, nonce: 1n, ballot: "0xff01ff" },
+    ]);
+    src.committed = (_b, ids) =>
+      Promise.resolve({
+        transcript: t.transcript,
+        recordCount: 2n,
+        hashes: ids.map((id) => t.lastHash.get(String(id))!),
+        exists: ids.map(() => true),
+      });
+    const st = await replayRound(manifest, src, { now: 1090 });
+    expect(st.lastChange?.causes).toEqual([{ kind: "back", tokenId: "2" }]);
+  });
+
   it("a burn is named as the cause of the change it made", async () => {
-    const { src } = withBurns([burn("2", 1020)], { 2: false });
+    const { src } = withMoves([burn("2", 1020)], { 2: false });
     // In S-Tier's window. Two badges with 100 each, apart: neither reaches its 150. Alone,
     // badge 1 has the whole pool.
     const { ballots } = src;

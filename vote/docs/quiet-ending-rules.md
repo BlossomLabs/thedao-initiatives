@@ -30,6 +30,12 @@ takes the ballot out of the tiers still open only. The roll is fixed by then, so
 shares stay the same and the burned badge's remaining share supports nothing. After B-Tier settles a
 burn changes nothing. A badge minted again under the same ID votes anew, until S-Tier settles.
 
+When another contract's badge is minted back, under the same ID, to the wallet it was burned from, the
+last ballot accepted before the burn counts again from the mint's block on, for the tiers not settled
+yet. Nothing settled in between changes. A badge burned before S-Tier settled and minted back after
+stays out: the pool was split without it. A mint to another wallet returns nothing, and once the badge
+votes anew, the ballot the burn took is gone.
+
 First ballots count only before S-Tier actually settles. The contract permits first receipts until
 its latest possible settlement; replay determines the actual cutoff. Internal minting and burning
 end at the close of S-Tier's first window. No tier can settle before that time. After registration
@@ -214,8 +220,8 @@ reads or label a settlement confirmed.
 Anyone can run `deno task vote:replay` with an archive RPC URL. It needs no site ledger or secret.
 The replayer verifies all BallotRecorded and RegistrationRevoked records against the contract's
 transcript, record count and last ballot hashes, then derives each checkpoint from chain states. When
-the badges are another contract's, it also reads that contract's burns (Transfer to the zero address)
-and checks that every voter's badge exists unless a burn after its last ballot was read. All
+the badges are another contract's, it also reads that contract's burns and mints (Transfer to and from
+the zero address) and checks that they agree with whether each voter's badge exists. All
 revisions, including rejected ones, are retained. A final accepted-ballot snapshot is insufficient.
 
 The independent Python reference is `vote/reference/scheduled_replay.py`. Shared complete-history

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixtures from "./fixtures/scheduled-replay.json";
-import { replay, type RoundState, type Schedule } from "./quiet-ending";
+import { type Receipt, replay, type RoundState, type Schedule } from "./quiet-ending";
 
 /** The same complete audit the independent Python reference emits. */
 function audit(st: RoundState) {
@@ -65,7 +65,7 @@ describe("complete scheduled replay agrees with the independent Python reference
           receipts: h.receipts.map((r) => ({
             ...r,
             ballot: r.ballot === null ? null : Uint8Array.from(r.ballot),
-          })),
+          } as Receipt)),
         }, h.now);
       if ("error" in fixture) expect(run).toThrow(fixture.error);
       else expect(audit(run())).toEqual(fixture.expected);

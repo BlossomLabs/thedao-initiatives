@@ -5,7 +5,7 @@
  * chain states are read at the blocks the replay needs (./chain-states.ts), then the
  * quiet ending is replayed (./quiet-ending.ts). Nothing here knows about viem's
  * transports, KV or env: browser and Deno. */
-import { type Hex, hexToBytes } from "viem";
+import { type Hex, hexToBytes, zeroAddress } from "viem";
 import {
   chainStates,
   finalizedBlock,
@@ -39,9 +39,16 @@ export type BallotEvent =
   }
   | { tokenId: string; revoked: true; timestamp: number; block?: number };
 
-/** A badge burned on its own contract (a Transfer to zero). The round's contract never
- * hears of it, so it is no part of the transcript. */
-export type BadgeBurn = { tokenId: string; timestamp: number; block: number; logIndex: number };
+/** A badge burned (a Transfer to zero) or minted (one from zero) on its own contract. The
+ * round's contract never hears of it, so it is no part of the transcript. */
+export type BadgeMove = {
+  tokenId: string;
+  from: Hex;
+  to: Hex;
+  timestamp: number;
+  block: number;
+  logIndex: number;
+};
 
 export type RulesHistory = {
   addedAt: ({ block: number; logIndex: number } | null)[];
@@ -52,9 +59,10 @@ export type RulesHistory = {
  * the projects added on-chain, and the chain states. */
 export interface RoundSource extends StateSource {
   /** Every BallotRecorded and RegistrationRevoked since the deploy block, in chain order,
-   * up to the pinned `block` (what `committed` must be read at). `burns`: the badge
-   * contract's, over the same blocks; absent when the badges are the round's own. */
-  ballots(): Promise<{ events: BallotEvent[]; burns?: BadgeBurn[]; block: bigint }>;
+   * up to the pinned `block` (what `committed` must be read at). `badgeMoves`:
+   * the badge contract's burns and mints, over the same blocks, in chain order; absent
+   * when the badges are the round's own. */
+  ballots(): Promise<{ events: BallotEvent[]; badgeMoves?: BadgeMove[]; block: bigint }>;
   /** What the contract committed to at `block`: its running transcript hash, its record
    * count, and each token's current ballot hash (zero when revoked). `exists`: whether
    * each token has an owner then, when the badges are another contract's. */
@@ -101,13 +109,25 @@ export type Round = RoundState & {
 export const errorText = (e: unknown): string =>
   String(e instanceof Error ? e.message : e).replace(/\b(?:https?|wss?):\/\/\S+/g, "<rpc>");
 
-/** `receipts` and the burns of badges that had voted, each in its place in the chain: a
- * burn takes back the ballots before it. Other badges' burns change nothing. */
-function withBurns(receipts: Receipt[], burns: BadgeBurn[]): Receipt[] {
-  if (!burns.length) return receipts;
+/** `receipts` and the burns and returns of badges that had voted, each in its place in the
+ * chain: a burn takes back the ballots before it, and a mint back to the wallet the badge
+ * was burned from returns them. Another wallet's mint returns nothing (the holder may be
+ * someone else), and other badges' moves change nothing. */
+function withMoves(receipts: Receipt[], moves: BadgeMove[]): Receipt[] {
+  if (!moves.length) return receipts;
+  const burnedFrom = new Map<string, string>();
   const out = [
     ...receipts,
-    ...burns.map((b): Receipt => ({ ...b, nonce: 0, ballot: null })),
+    ...moves.flatMap(({ tokenId, from, to, block, logIndex, timestamp }): Receipt[] => {
+      const r = { tokenId, block, logIndex, timestamp, nonce: 0, ballot: null };
+      if (to === zeroAddress) {
+        burnedFrom.set(tokenId, from.toLowerCase());
+        return [r];
+      }
+      const back = burnedFrom.get(tokenId) === to.toLowerCase();
+      burnedFrom.delete(tokenId);
+      return back ? [{ ...r, back: true }] : [];
+    }),
   ].sort((a, b) => a.block - b.block || (a.logIndex ?? 0) - (b.logIndex ?? 0));
   const voted = new Set<string>();
   return out.filter((r) => {
@@ -137,7 +157,7 @@ export async function replayRound(
   // The projects' history doesn't depend on the ballots: read alongside them.
   const history = m.ballotRules ? src.rulesHistory() : undefined;
   history?.catch(() => {}); // Awaited below; a failed ballot read must not leave it unhandled.
-  const { events, burns = [], block: readAt } = await src.ballots();
+  const { events, badgeMoves = [], block: readAt } = await src.ballots();
   // The replay counts only what the contract committed to: the events read must hash
   // to its transcript, and each token's last ballot to its stored hash, at that block.
   const read = events.map((b) =>
@@ -164,7 +184,7 @@ export async function replayRound(
       `transcript_mismatch: the ${events.length} ballot events read don't match what the contract committed to at block ${readAt}`,
     );
   }
-  const receipts = withBurns(
+  const receipts = withMoves(
     events.map((b, i): Receipt => ({
       tokenId: b.tokenId,
       nonce: "revoked" in b ? 0 : b.nonce,
@@ -173,20 +193,25 @@ export async function replayRound(
       ...("logIndex" in b && b.logIndex !== undefined ? { logIndex: b.logIndex } : {}),
       timestamp: b.timestamp,
     })),
-    burns,
+    badgeMoves,
   );
-  // The transcript says nothing of burns: a voter's badge that no longer exists must have
-  // one after its last ballot, or a burn was missed.
+  // The transcript says nothing of burns and mints: a voter's badge that no longer exists
+  // must have a burn after its last ballot and return, and one that exists no burn as its
+  // last move, or one was missed.
   const last = new Map(receipts.map((r) => [r.tokenId, r]));
-  const missed = tokenIds.filter((id, i) =>
-    onChain.exists?.[i] === false && last.get(id)!.ballot !== null
-  );
+  const lastMove = new Map(badgeMoves.map((x) => [x.tokenId, x]));
+  const missed = tokenIds.filter((id, i) => {
+    const r = last.get(id)!;
+    if (onChain.exists?.[i] === false) return r.ballot !== null || r.back === true;
+    return onChain.exists?.[i] === true && r.ballot === null &&
+      lastMove.get(id)?.to === zeroAddress;
+  });
   if (missed.length) {
     throw new ReplayError(
       "burns_mismatch",
       `burns_mismatch: badges ${
         missed.join(", ")
-      } don't exist at block ${readAt}, but no burn was read`,
+      } don't match the burns and mints read up to block ${readAt}`,
     );
   }
   // Rounds deployed with the ballot rules: the projects added on-chain since the deploy.
@@ -202,7 +227,7 @@ export async function replayRound(
     }
   }
   const eventBlocks = events.flatMap((b) => (b.block === undefined ? [] : [b.block]));
-  const receiptBlocks = burns.length ? receipts.map((r) => r.block) : eventBlocks;
+  const receiptBlocks = badgeMoves.length ? receipts.map((r) => r.block) : eventBlocks;
   // Finality read alongside the states (it is checked against the head after them).
   const early = src.finalized && src.blockAt ? src.finalized() : undefined;
   early?.catch(() => {});

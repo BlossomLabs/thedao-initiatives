@@ -408,6 +408,18 @@ for (const pinned of [true, false]) {
     assertEquals([...st.accepted.keys()].sort(), ["1", "2", "3"]);
   });
 
+  Deno.test(`${name}: a badge burned and minted back to its wallet keeps its ballot`, async () => {
+    const at = async (k: number, to: Hex) => {
+      const { transport } = chain({
+        transfers: [transfer(2n, B(300), VOTER, ZERO), transfer(2n, B(310), ZERO, to)],
+      }, k);
+      const st = await replay(real(B(1000), salt + k, pinned), transport, B(1000));
+      return [...st.accepted.keys()].sort();
+    };
+    assertEquals(await at(4, VOTER), ["1", "2", "3"]);
+    assertEquals(await at(5, BADGE), ["1", "3"]);
+  });
+
   Deno.test(`${name}: a burn the node leaves out of its logs is no result`, async () => {
     const { transport } = chain({
       transfers: [transfer(2n, B(300), VOTER, ZERO)],
@@ -433,7 +445,7 @@ Deno.test("pinned: a later pin sees a burn after the finalized block", async () 
   const at = async (head: number) => {
     const m = real(head, 41, true);
     const chain = createVoteChain(m, "http://unused", null, transport, undefined, memo);
-    return (await chain.ballots()).burns!.map((b) => [b.tokenId, b.block]);
+    return (await chain.ballots()).badgeMoves!.map((b) => [b.tokenId, b.block]);
   };
   assertEquals(await at(B(1000)), [["1", B(300)]]);
   assertEquals(await at(B(1002)), [["1", B(300)], ["2", B(1001)]]);

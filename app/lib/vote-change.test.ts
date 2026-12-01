@@ -23,6 +23,13 @@ describe("last change copy", () => {
     expect(changeMoves(c, title)).toBe("FOO: S-Tier → not funded\nBAR: A-Tier → S-Tier");
   });
 
+  it("says a ballot taken back and one that counts again", () => {
+    const c = change({
+      causes: [{ kind: "revoked", tokenId: "7" }, { kind: "back", tokenId: "7" }],
+    });
+    expect(changeCause(c, title)).toBe("a ballot was taken back and a ballot counts again");
+  });
+
   it("groups ballots and names donations, the pool and settlements", () => {
     const c = change({
       causes: [

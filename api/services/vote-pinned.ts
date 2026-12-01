@@ -3,7 +3,7 @@
  * calls instead of dozens.
  *
  * - One eth_getLogs for every event of the round's contract (ballots, revokes, projects,
- *   pool, pledges, withdrawals) and, in the real round, the badge contract's burns, deploy
+ *   pool, pledges, withdrawals) and, in the real round, the badge contract's burns and mints, deploy
  *   block to head. Logs up to a finalized block
  *   are kept across pins: a later pin reads only what came after. Each log carries its
  *   block's timestamp where the node includes it (`blockTimestamp`).
@@ -47,10 +47,13 @@ export const INITIATIVE_WITHDRAWN = parseAbiItem(
 export const PLEDGE_SET = parseAbiItem(
   "event PledgeSet(bytes32 indexed pledgeId, uint256 indexed initiativeId, uint256 indexed currencyId, uint256 amount)",
 );
-/** The badge contract's: a burn is one to the zero address. */
+/** The badge contract's: a burn is one to the zero address, a mint one from it. */
 export const BADGE_TRANSFER = parseAbiItem(
   "event Transfer(address indexed from, address indexed to, uint256 indexed tokenId)",
 );
+/** A burn or a mint: a plain transfer moves the badge with its ballot and changes nothing. */
+export const isBadgeMove = (l: { args: { from?: Hex; to?: Hex } }) =>
+  l.args.to === zeroAddress || l.args.from === zeroAddress;
 /** Every event of the round's contract a replay reads. */
 const ROUND_EVENTS = [
   BALLOT_RECORDED,
@@ -88,7 +91,7 @@ const BLOCK_HASH_ABI = parseAbi(["function getBlockHash(uint256) view returns (b
 const BLOCK_HASH_WINDOW = 256;
 const LOG_CHUNK = 50_000;
 
-/** A log of the round's contract, or a burn on the badge contract (Transfer), decoded. */
+/** A log of the round's contract, or a burn or mint on the badge contract (Transfer), decoded. */
 export type RoundLog = {
   eventName: string;
   // deno-lint-ignore no-explicit-any
@@ -293,7 +296,7 @@ export function pinnedReads(pub: PublicClient, m: VoteManifest, memo: PinMemo) {
       () => (p.finalized = undefined),
     );
 
-  /** Every log of the round's contract, and every burn on the badge contract, from the
+  /** Every log of the round's contract, and every burn and mint on the badge contract, from the
    * deploy block to the head, in chain order. */
   const logs = (): Promise<RoundLog[]> =>
     p.logs ??= forget(
@@ -320,10 +323,10 @@ export function pinnedReads(pub: PublicClient, m: VoteManifest, memo: PinMemo) {
             toBlock: BigInt(Math.min(head.block, from + LOG_CHUNK - 1)),
           });
           for (const l of got) {
-            // Each contract speaks only for itself: the badges' burns, the round's the rest.
+            // Each contract speaks only for itself: the badges' moves, the round's the rest.
             const ofBadge = l.address.toLowerCase() === badge?.toLowerCase();
             if (ofBadge !== (l.eventName === "Transfer")) continue;
-            if (l.eventName === "Transfer" && l.args.to !== zeroAddress) continue;
+            if (l.eventName === "Transfer" && !isBadgeMove(l)) continue;
             const t = (l as { blockTimestamp?: bigint | null }).blockTimestamp;
             fetched.push({
               eventName: l.eventName,

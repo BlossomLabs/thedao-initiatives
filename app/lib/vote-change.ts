@@ -26,6 +26,7 @@ export function changeCause(c: LastChangeJson, titleOf: (slug: string) => string
   }
   for (const x of c.causes) {
     if (x.kind === "revoked") parts.push("a ballot was taken back");
+    else if (x.kind === "back") parts.push("a ballot counts again");
     else if (x.kind === "pool") parts.push(`the pool changed to ${usdShort(micro(x.to))}`);
     else if (x.kind === "settled") parts.push(`${tierName(x.tier)} settled`);
     else if (x.kind === "withdrawn") {

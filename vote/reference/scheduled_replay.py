@@ -24,6 +24,8 @@ def replay(history):
     accepted, rejected, settled = {}, [], []
     # The badges the pool is split among. A burn after S-Tier settles leaves the badge on it.
     roll = set()
+    # What each badge's last burn took, for a badge minted back to its wallet.
+    taken = {}
     events = sorted(set(r["timestamp"] for r in receipts) | {
         s["timestamp"] for s in states if s["event"] and s["timestamp"] < now
     })
@@ -54,7 +56,14 @@ def replay(history):
             if r["ballot"] is None:
                 if len(settled) == 3:
                     continue
-                accepted.pop(token, None)
+                if r.get("back"):
+                    if token in taken and (token in roll or r["timestamp"] < deadline()):
+                        accepted[token] = taken.pop(token)
+                        roll.add(token)
+                    continue
+                taken.pop(token, None)
+                if token in accepted:
+                    taken[token] = accepted.pop(token)
                 if not settled:
                     roll.discard(token)
                 continue
@@ -84,6 +93,7 @@ def replay(history):
             else:
                 accepted[token] = ballot
                 roll.add(token)
+                taken.pop(token, None)
 
     def look(first, state, all_stages=False):
         costs = [int(x) for x in state["asks"]] + [0] * (m - len(state["asks"]))

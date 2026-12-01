@@ -12,6 +12,8 @@ export type ChangeCause =
   | { kind: "ballot"; tokenId: string; first: boolean }
   /** A badge's ballot taken back (its badge burned or revoked). */
   | { kind: "revoked"; tokenId: string }
+  /** The ballot a burn took counts again: its badge was minted back. */
+  | { kind: "back"; tokenId: string }
   /** A project's ask on-chain: lower after a donation or pledge, up from $0 when added. */
   | { kind: "ask"; project: number; from: bigint; to: bigint }
   | { kind: "pool"; from: bigint; to: bigint }
@@ -65,8 +67,9 @@ function causesAt(input: Input, st: RoundState, at: number, firstSeen: Map<strin
   const causes: ChangeCause[] = [];
   for (const r of input.receipts) {
     if (r.timestamp !== at - 1) continue;
-    if (r.ballot === null) causes.push({ kind: "revoked", tokenId: r.tokenId });
-    else {
+    if (r.ballot === null) {
+      causes.push({ kind: r.back ? "back" : "revoked", tokenId: r.tokenId });
+    } else {
       causes.push({
         kind: "ballot",
         tokenId: r.tokenId,

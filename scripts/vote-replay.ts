@@ -105,6 +105,8 @@ export function report(m: VoteManifest, st: Round, now: number): string[] {
         ? `badge #${x.tokenId}'s ${x.first ? "first ballot" : "revised ballot"}`
         : x.kind === "revoked"
         ? `badge #${x.tokenId}'s ballot taken back`
+        : x.kind === "back"
+        ? `badge #${x.tokenId}'s ballot counts again`
         : x.kind === "ask"
         ? `${slug(x.project)} ask ${dollars(x.from)} -> ${dollars(x.to)}`
         : x.kind === "pool"

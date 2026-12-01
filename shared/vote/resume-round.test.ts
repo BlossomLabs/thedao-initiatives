@@ -3,7 +3,7 @@ import { type Hex, keccak256, stringToHex, zeroHash } from "viem";
 import { changesSince } from "./changes";
 import { type Checkpoint, decodeCheckpoint, encodeCheckpoint, sameCheckpoint } from "./checkpoint";
 import type { VoteManifest } from "./manifest";
-import { windowEnds } from "./quiet-ending";
+import { genesis, windowEnds } from "./quiet-ending";
 import {
   type BallotEvent,
   checkpointAt,
@@ -97,6 +97,11 @@ type Chain = {
   drift?: boolean;
   legacy?: boolean;
   ballots?: BallotEvent[];
+  /** Ballots timed as in production: by the head's time while that is before S-Tier's
+   * first tally, unless exact times are asked for from an earlier head. */
+  headTimed?: boolean;
+  /** Two donations before S-Tier's first tally. */
+  donations?: boolean;
 };
 /** The chain as a node at `head` sees it; `log` is every read, in order. */
 function chainAt(head: number, o: Chain = {}) {
@@ -113,6 +118,10 @@ function chainAt(head: number, o: Chain = {}) {
     stateAt: (b) => {
       log.push(`stateAt ${b}`);
       const given = [150n, b >= 112 ? 100n : 140n, 150n, b >= 145 ? 60n : 90n];
+      if (o.donations) {
+        if (b >= 60) given[0] -= 30n;
+        if (b >= 80) given[1] -= 60n;
+      }
       const drift = (c: number) => o.drift ? BigInt(((b * 7 + c * 3) % 11) * 9) : 0n;
       return Promise.resolve({
         timestamp: ts(b),
@@ -125,13 +134,17 @@ function chainAt(head: number, o: Chain = {}) {
     },
     accountingEventBlocks: (from, to) => {
       log.push(`events ${from} ${to}`);
-      return Promise.resolve(EVENTS.filter((b) => b >= from && b <= to));
+      return Promise.resolve(
+        [...EVENTS, ...o.donations ? [60, 80] : []].filter((b) => b >= from && b <= to),
+      );
     },
     balanceChangeBlocks: () => Promise.resolve([]),
-    ballots: (after) => {
-      log.push(`ballots ${after}`);
+    ballots: (after, exactFrom) => {
+      log.push(`ballots ${after}${exactFrom === undefined ? "" : ` ${exactFrom}`}`);
+      const inexact = o.headTimed && ts(head) < (exactFrom ?? manifest.schedule.firstTallyAt[0]);
       return Promise.resolve({
-        events: seen.filter((e) => e.block! > (after ?? 0)),
+        events: seen.filter((e) => e.block! > (after ?? 0))
+          .map((e) => inexact ? { ...e, timestamp: ts(head) } : e),
         block: BigInt(head),
       });
     },
@@ -527,6 +540,138 @@ describe("checkpointAt", () => {
     expect(settled.picture.size).toBeGreaterThan(1);
     expect(Object.keys(settled.settlementValuations)).toContain("S");
     expect(checkpointAt(st, blockOf(105)).settlementValuations).toEqual({});
+  });
+});
+
+describe("before S-Tier's first tally, ballots timed as in production", {
+  timeout: 30_000,
+}, () => {
+  const kind: Run = { headTimed: true, donations: true, eventsFrom: manifest.opensAt };
+  // The last is S-Tier's first tally itself: from there the times are exact anyway.
+  const HEADS = Array.from({ length: 81 }, (_, i) => 20 + i);
+  const full: Round[] = [];
+  beforeAll(async () => {
+    for (const h of HEADS) full[h] = await run(h, kind);
+  });
+
+  it("a checkpoint holds the ballots up to its block", () => {
+    for (const f of HEADS) {
+      const c = checkpointAt(full[99] ?? full[f], blockOf(Math.min(f, 99)));
+      const voted = new Set(
+        BALLOTS.filter((e) => e.block! <= c.block.block).map((e) => e.tokenId),
+      );
+      expect([...c.fold.accepted.keys()].sort(), `${f}`).toEqual([...voted].sort());
+      expect(c.transcript.count).toBe(BALLOTS.filter((e) => e.block! <= c.block.block).length);
+    }
+    expect(full[99].accepted.size).toBe(5);
+  });
+
+  it("from a checkpoint at every finalized block: the full replay's round, change and checkpoint", async () => {
+    for (const f of HEADS) {
+      for (const h of new Set([f, f + 1, f + 4, f + 17, 99, 100])) {
+        if (h < f || h > 100) continue;
+        const from = stored(checkpointAt(full[h], blockOf(f)));
+        const st = await run(h, { ...kind, from });
+        expect(body(st, { lastChange: false }), `from ${f} at ${h}`)
+          .toBe(body(full[h], { lastChange: false }));
+        expect(st.lastChange, `from ${f} at ${h}`).toEqual(full[h].lastChange);
+        for (const g of [f, Math.min(f + 3, h), h]) {
+          same(checkpointAt(st, blockOf(g)), checkpointAt(full[h], blockOf(g)), `${g} from ${f}`);
+          same(checkpointAt(st, blockOf(g)), checkpointAt(full[100], blockOf(g)), `${g}, 100`);
+        }
+      }
+    }
+  });
+
+  it("changesSince finds each ballot, donation and pool change, from the opening and from a checkpoint", async () => {
+    // Drifting asks: each input changes the awards.
+    const st = await run(99, { ...kind, drift: true });
+    const { input } = st;
+    const { changes } = changesSince(genesis(), input, manifest.opensAt, new Map(), ts(99) + 1);
+    const blocks = changes.map((c) => c.block);
+    expect(blocks).toEqual([30, 45, 50, 60, 66, 70, 80, 99]);
+    expect(changes.map((c) => c.at)).toEqual(blocks.map(ts));
+    const c = checkpointAt(st, blockOf(50));
+    const tail = changesSince(c.fold, input, ts(50) + 1, c.picture, ts(99) + 1).changes;
+    expect(tail.map((x) => x.block)).toEqual(blocks.filter((b) => b > 50));
+  });
+
+  it("without from or eventsFrom ballots are asked for as ever, and no checkpoint is made", async () => {
+    const { src, log } = chainAt(99, kind);
+    const st = await replayRound(manifest, src, { now: ts(99) + 1 });
+    expect(log).toContain("ballots undefined");
+    expect(st.input.receipts.every((r) => r.timestamp === ts(99))).toBe(true);
+    for (const f of [60, 99]) {
+      expect(() => checkpointAt(st, blockOf(f))).toThrow("exact times");
+    }
+    // From S-Tier's first tally on they are exact without asking.
+    expect((await run(100, { headTimed: true })).basis.exact).toBe(true);
+    expect(checkpointAt(await run(104, { headTimed: true }), blockOf(103)).fold.accepted.size)
+      .toBe(5);
+    // Ballots read at a head before it, the states at one after.
+    const late = chainAt(103).src;
+    const early = chainAt(99, { headTimed: true }).src;
+    const mixed = await replayRound(manifest, {
+      ...late,
+      ballots: early.ballots,
+      committed: early.committed,
+    }, { now: ts(103) + 1 });
+    expect(mixed.basis.exact).toBe(false);
+  });
+
+  it("exact times are asked for with from, and with eventsFrom", async () => {
+    const c = checkpointAt(full[99], blockOf(50));
+    for (
+      const [opts, read] of [[{ from: c }, "ballots 50 0"], [
+        { eventsFrom: 0 },
+        "ballots undefined 0",
+      ]] as const
+    ) {
+      const { src, log } = chainAt(99, kind);
+      await replayRound(manifest, src, { now: ts(99) + 1, ...opts });
+      expect(log).toContain(read);
+    }
+  });
+
+  it("a source whose times aren't the blocks' is an error, never a checkpoint", async () => {
+    const c = checkpointAt(full[99], blockOf(40));
+    const timed = (change: (e: BallotEvent) => number, from?: Checkpoint) => {
+      const { src } = chainAt(99, kind);
+      return replayRound(manifest, {
+        ...src,
+        ballots: async (after, exactFrom) => {
+          const { events, block } = await src.ballots(after, exactFrom);
+          return { events: events.map((e) => ({ ...e, timestamp: change(e) })), block };
+        },
+      }, { now: ts(99) + 1, eventsFrom: manifest.opensAt, from });
+    };
+    // It ignores what was asked: every block at the head's time.
+    await expect(timed(() => ts(99))).rejects.toThrow("times");
+    // Times that go down, and two times in one block.
+    await expect(timed((e) => 5_000 - e.timestamp)).rejects.toThrow("times");
+    await expect(timed((e) => e.timestamp + Number(e.tokenId))).rejects.toThrow("times");
+    // A ballot after the checkpoint stamped before it would never be applied.
+    await expect(timed((e) => e.block === 45 ? ts(40) : e.timestamp, c)).rejects.toThrow("times");
+    // Rising, but not the blocks' own: the fold and the transcript would be cut apart.
+    const st = await timed((e) => e.timestamp + 13);
+    expect(() => checkpointAt(st, blockOf(45))).toThrow("cut");
+    expect(() => checkpointAt(st, blockOf(50))).not.toThrow();
+    const soon = await timed((e) => e.timestamp - 13);
+    expect(() => checkpointAt(soon, blockOf(44))).toThrow("cut");
+  });
+
+  it("the results and the reads without from or eventsFrom are those from before", async () => {
+    const out: unknown[] = [];
+    for (let h = 20; h <= 104; h += 3) {
+      const { src, log } = chainAt(h, { headTimed: true, donations: true });
+      out.push(
+        roundJson(await replayRound(manifest, src, { now: ts(h) + 1 }), manifest.slugs),
+        log,
+      );
+    }
+    expect(keccak256(stringToHex(JSON.stringify(out)))).toBe(
+      "0x49ba6b54bfbac66c0ff339037435283b9404e5ee5e93beaf4b86612e959ea559",
+    );
   });
 });
 

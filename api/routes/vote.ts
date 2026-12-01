@@ -365,7 +365,7 @@ export function voteRoutes(deps: Deps) {
     const { ballots, committed, rulesHistory } = d.chain;
     const src: RoundSource = {
       ...(d.source ?? noStateSource),
-      ballots: (after) => ballots(after),
+      ballots: (after, exactFrom) => ballots(after, exactFrom),
       committed: (block, tokenIds) => committed(block, tokenIds),
       rulesHistory: (after) => rulesHistory(after),
     };

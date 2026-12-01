@@ -431,6 +431,83 @@ for (const pinned of [true, false]) {
   });
 }
 
+for (const pinned of [true, false]) {
+  const kind = pinned ? "pinned" : "unpinned";
+  const salt = pinned ? 20 : 21;
+  // Before S-Tier's first tally (block 500).
+  const HEAD = B(400);
+  const at = (salt: number): VoteManifest =>
+    pinned ? pin(HEAD, salt) : { ...manifest, readAt: { block: HEAD, timestamp: HEAD * SECS } };
+  const two: Ballot[] = [...BALLOTS.slice(0, 2), { ...BALLOTS[1], tokenId: 5n }];
+  const read = async (
+    salt: number,
+    o: { stamped?: boolean; head?: number },
+    ...args: [number?, number?]
+  ) => {
+    const { transport, calls } = node({
+      head: B(1000),
+      finalized: B(300),
+      ballots: two,
+      salt,
+      ...o,
+    });
+    const { events } = await createRoundSource(at(salt), "http://unused", transport)
+      .ballots(...args);
+    const blocks = calls.filter((c) => c.method === "eth_getBlockByNumber").map((c) => c.tag);
+    return {
+      times: events.map((e) => e.timestamp),
+      // The head's own block, and the finalized one a pin reads alongside, are no lookups.
+      lookups: blocks.filter((t) => t !== "finalized" && t !== toHex(HEAD)),
+    };
+  };
+  const exact = [T(100), T(200), T(200)];
+
+  Deno.test(`${kind}: before S-Tier's first tally ballots have the head's time, and no block is read`, async () => {
+    for (const [i, stamped] of [true, false].entries()) {
+      const got = await read(salt + 10 * i, { stamped });
+      assertEquals(got, { times: exact.map(() => HEAD * SECS), lookups: [] });
+    }
+  });
+
+  Deno.test(`${kind}: asked for exact times, each ballot has its block's own`, async () => {
+    // Sent with the logs: nothing to read.
+    assertEquals(await read(salt + 20, { stamped: true }, undefined, 0), {
+      times: exact,
+      lookups: [],
+    });
+    assertEquals(await read(salt + 20, { stamped: true }, B(150), 0), {
+      times: [T(200), T(200)],
+      lookups: [],
+    });
+    // Not sent: one read a block, and none again in the isolate.
+    assertEquals(await read(salt + 30, {}, undefined, 0), {
+      times: exact,
+      lookups: [toHex(B(100)), toHex(B(200))],
+    });
+    assertEquals(await read(salt + 30, {}, undefined, 0), { times: exact, lookups: [] });
+    // From a head that isn't reached yet: the head's time.
+    assertEquals(
+      (await read(salt + 20, { stamped: true }, undefined, T(401))).times,
+      exact.map(() => HEAD * SECS),
+    );
+  });
+
+  Deno.test(`${kind}: from S-Tier's first tally on, the reads without exact times asked for`, async () => {
+    const o = { head: B(1000), finalized: B(930), ballots: BALLOTS };
+    for (const stamped of [true, false]) {
+      const s = salt + (stamped ? 40 : 50);
+      const m = pinned
+        ? pin(B(1000), s)
+        : { ...manifest, readAt: { block: B(1000), timestamp: T(1000) } };
+      const { transport, calls } = node({ ...o, stamped, salt: s });
+      const { events } = await createRoundSource(m, "http://unused", transport).ballots();
+      assertEquals(events.map((e) => e.timestamp), BALLOTS.map((b) => b.block * SECS));
+      const lookups = BALLOTS.map((b) => count(calls, "eth_getBlockByNumber", toHex(b.block)));
+      assertEquals(lookups, BALLOTS.map(() => pinned && stamped ? 0 : 1));
+    }
+  });
+}
+
 Deno.test("pinned: one read of the tail serves ballots, history and events; a whole read stays whole", async () => {
   const { transport, calls } = node({
     head: B(1000),

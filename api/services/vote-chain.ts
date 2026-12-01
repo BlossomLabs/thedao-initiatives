@@ -132,8 +132,9 @@ export interface VoteChain {
   blockNumber(): Promise<bigint>;
   /** Every BallotRecorded and RegistrationRevoked since the deploy block, in chain order,
    * up to the pinned `block` (what `committed` must be read at); with `after`, only those
-   * past that block. */
-  ballots(after?: number): Promise<{ events: BallotEvent[]; block: bigint }>;
+   * past that block. Each carries its block's own time once the head's is `exactFrom`
+   * (default S-Tier's first tally), the head's time before that. */
+  ballots(after?: number, exactFrom?: number): Promise<{ events: BallotEvent[]; block: bigint }>;
   /** What the contract committed to at `block`: its running transcript hash, its record
    * count, and each token's current ballot hash (zero when revoked), in one multicall. */
   committed(
@@ -427,7 +428,8 @@ export function createVoteChain(
       })) as unknown as [Hex, bigint, ...Hex[]];
       return { transcript: r[0], recordCount: BigInt(r[1]), hashes: r.slice(2) as Hex[] };
     },
-    async ballots(after) {
+    async ballots(after, exactFrom) {
+      const exact = exactFrom ?? m.schedule.firstTallyAt[0];
       if (pinned) {
         // The head's hash is checked by the call `committed` makes next, by that hash.
         const logs = (await pinned.logs(after)).filter((l) =>
@@ -436,7 +438,7 @@ export function createVoteChain(
         const times = await stampLogs(
           logs.map((l) => ({ blockNumber: BigInt(l.block) })),
           pinned.head.timestamp,
-          m.schedule.firstTallyAt[0],
+          exact,
           (blockNumber) => {
             const l = logs.find((x) => x.block === Number(blockNumber))!;
             return l.timestamp !== undefined
@@ -488,17 +490,22 @@ export function createVoteChain(
             ? -1
             : 1
         );
-        const hashOf = new Map(logs.map((l) => [l.blockNumber!, l.blockHash!]));
+        const logOf = new Map(logs.map((l) => [l.blockNumber!, l]));
         const times = await stampLogs(
           logs,
           headTime,
-          m.schedule.firstTallyAt[0],
-          (blockNumber) =>
-            blockTime(
-              m.chainId,
-              hashOf.get(blockNumber)!,
-              async () => Number((await pub.getBlock({ blockNumber })).timestamp),
-            ),
+          exact,
+          (blockNumber) => {
+            const l = logOf.get(blockNumber)!;
+            // Asked for from the opening, the log's own where the node sends it.
+            return exactFrom !== undefined && l.blockTimestamp != null
+              ? Promise.resolve(Number(l.blockTimestamp))
+              : blockTime(
+                m.chainId,
+                l.blockHash!,
+                async () => Number((await pub.getBlock({ blockNumber })).timestamp),
+              );
+          },
         );
         for (const [i, log] of logs.entries()) {
           const t = times[i];
@@ -603,10 +610,11 @@ export function blockTime(
   return t;
 }
 
-/** Exact times matter from S's first tally on (windows, registration, the close).
- * Before it, the head block's time bounds every log, so no per-block lookups (a cold
- * results page would otherwise make one RPC per ballot block). From it, one lookup per
- * distinct block (cached in the isolate). */
+/** To replay a round from the beginning, exact times matter from S-Tier's first tally on
+ * (windows, registration, the close). Before it, the head block's time bounds every log, so
+ * no per-block lookups (a cold results page would otherwise make one RPC per ballot block).
+ * From it, one lookup per distinct block (cached in the isolate). A replay that resumes,
+ * is cut at a block or lists changes needs them always: `exactFrom` 0. */
 export async function stampLogs(
   logs: { blockNumber: bigint | null }[],
   headTime: number,
@@ -1022,7 +1030,7 @@ export function createRoundSource(
   const chain = createVoteChain(m, rpcUrl, null, transport, undefined, memo);
   return {
     ...createStateSource(m, rpcUrl, transport, memo),
-    ballots: (after) => chain.ballots(after),
+    ballots: (after, exactFrom) => chain.ballots(after, exactFrom),
     committed: (block, tokenIds) => chain.committed(block, tokenIds),
     rulesHistory: (after) => chain.rulesHistory(after),
   };

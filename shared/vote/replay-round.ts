@@ -56,8 +56,10 @@ export type RulesHistory = {
 export interface RoundSource extends StateSource {
   /** Every BallotRecorded and RegistrationRevoked since the deploy block, in chain order,
    * up to the pinned `block` (what `committed` must be read at). `after`: only those past
-   * that block, and nothing earlier is read. */
-  ballots(after?: number): Promise<{ events: BallotEvent[]; block: bigint }>;
+   * that block, and nothing earlier is read. `exactFrom`: from what head time on each
+   * event carries its own block's time (default S-Tier's first tally); read at an earlier
+   * head, all may carry the head's. */
+  ballots(after?: number, exactFrom?: number): Promise<{ events: BallotEvent[]; block: bigint }>;
   /** What the contract committed to at `block`: its running transcript hash, its record
    * count, and each token's current ballot hash (zero when revoked). */
   committed(
@@ -111,6 +113,8 @@ export type Round = RoundState & {
     events: TranscriptEvent[];
     addedAt: RulesHistory["addedAt"];
     eventsFrom?: number;
+    /** Every ballot carries its own block's time (`RoundSource.ballots`). */
+    exact: boolean;
   };
 };
 
@@ -125,7 +129,7 @@ export const errorText = (e: unknown): string =>
  * chain-states read (the server waits for it a bounded time and shares one read).
  *
  * With `from`, a checkpoint whose block the caller knows is canonical, only what came after
- * that block is read (and `states` must give only that) and the result is the one a replay
+ * that block is read (and `states` must give only that), and the result is the one a replay
  * from the beginning gives, except that a tier settled since isn't `confirmed` and that
  * `lastChange` has no limit on how far back it looks. A checkpoint that can't be gone on
  * from is a plain Error: replay from the beginning. */
@@ -155,12 +159,15 @@ export async function replayRound(
       throw new Error(`the checkpoint has ${m0} projects, the manifest ${m.slugs.length}`);
     }
   }
+  // Cut at a block, or at each change, every ballot must carry its own block's time.
+  const exactFrom = from || opts.eventsFrom !== undefined ? 0 : undefined;
   const behind = (head: number | bigint) =>
     new Error(`the head ${head} is before the checkpoint's block ${after}`);
   // The projects' history doesn't depend on the ballots: read alongside them.
   const history = m.ballotRules ? src.rulesHistory(after) : undefined;
   history?.catch(() => {}); // Awaited below; a failed ballot read must not leave it unhandled.
-  const { events, block: readAt } = await src.ballots(after);
+  const { events, block: readAt } =
+    await (exactFrom === undefined ? src.ballots() : src.ballots(after, exactFrom));
   if (after !== undefined && readAt < BigInt(after)) throw behind(readAt);
   // The replay counts only what the contract committed to: the events read must hash
   // to its transcript, and each token's last ballot to its stored hash, at that block.
@@ -197,6 +204,7 @@ export async function replayRound(
     ...("logIndex" in b && b.logIndex !== undefined ? { logIndex: b.logIndex } : {}),
     timestamp: b.timestamp,
   }));
+  if (exactFrom !== undefined) checkTimes(receipts, from?.fold.time ?? 0);
   // Rounds deployed with the ballot rules: the projects added on-chain since the deploy.
   // One the manifest doesn't have yet: its ballots can't be read, so hold the round
   // rather than refuse them (or settle without them).
@@ -267,8 +275,27 @@ export async function replayRound(
     head: { block: head.block, timestamp: head.timestamp },
     resumed: from !== undefined,
     input,
-    basis: { from, events: read, addedAt, eventsFrom: opts.eventsFrom },
+    basis: {
+      from,
+      events: read,
+      addedAt,
+      eventsFrom: opts.eventsFrom,
+      // Not asked for: exact where the ballots' head is past S-Tier's first tally.
+      exact: exactFrom !== undefined ||
+        head.timestamp >= m.schedule.firstTallyAt[0] && readAt >= BigInt(head.block),
+    },
   });
+}
+
+/** Throws unless the receipts can carry their blocks' times: from `least` on, one time a
+ * block, and a later block's later. */
+function checkTimes(receipts: Receipt[], least: number) {
+  for (const [i, r] of receipts.entries()) {
+    const p = receipts[i - 1];
+    const ok = r.timestamp >= least &&
+      (!p || (p.block === r.block ? p.timestamp === r.timestamp : p.timestamp < r.timestamp));
+    if (!ok) throw new Error(`the ballots' times aren't their blocks' at block ${r.block}`);
+  }
 }
 
 /** Every tally time of the round: each tier's first tally and its windows' cutoffs. */
@@ -313,14 +340,22 @@ function changeSince(from: Checkpoint, input: ReplayInput, time: number): LastCh
  * every replay that covers it gives the same one (`sameCheckpoint`), wherever its head or
  * its own checkpoint was. Throws when no pool is known at the block. */
 export function checkpointAt(round: Round, block: Checkpoint["block"]): Checkpoint {
-  const { input, basis: { from, events, addedAt, eventsFrom } } = round;
+  const { input, basis: { from, events, addedAt, eventsFrom, exact } } = round;
   if (block.block > round.head.block || BigInt(block.block) > round.transcript.block) {
     throw new Error(`the replay doesn't reach block ${block.block}`);
   }
   if (from && block.block < from.block.block) {
     throw new Error(`the replay starts after block ${block.block}, at ${from.block.block}`);
   }
+  if (!exact) throw new Error("the ballots were read without exact times");
   const time = block.timestamp + 1;
+  // The transcript is cut by block and the fold by time: at the same event, or not at all.
+  const start = from?.fold.time ?? 0;
+  if (
+    input.receipts.some((r) =>
+      r.timestamp < start || (r.block <= block.block) !== (r.timestamp < time)
+    )
+  ) throw new Error(`the ballots' blocks and times are cut apart at block ${block.block}`);
   const s = input.schedule;
   const receipts = input.receipts.filter((r) => r.block <= block.block);
   // The block's own state may be sampled for what comes after it (it is the head, or the

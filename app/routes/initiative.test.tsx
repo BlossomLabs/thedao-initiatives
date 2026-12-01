@@ -289,7 +289,19 @@ it("an initiative's videos play on its page, with their thumbnail; none, no play
   const mp4 = "QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWKPbdG";
   const show = (facts: Partial<InitiativePage["initiative"]>) => {
     vi.mocked(useInitiative).mockReturnValue({
-      data: { ...page(), initiative: { ...page().initiative, ...facts } },
+      data: {
+        ...page(),
+        initiative: { ...page().initiative, ...facts },
+        pledges: [{
+          id: "p",
+          company: "Backer One",
+          amountUsd: 1,
+          status: "pledged",
+          note: "",
+          url: "",
+          logoUrl: "",
+        }],
+      },
       isLoading: false,
       isPlaceholderData: false,
       error: null,
@@ -302,6 +314,11 @@ it("an initiative's videos play on its page, with their thumbnail; none, no play
   const video = screen.getByLabelText("Video: Audit tooling for rollups");
   expect(video).toHaveAttribute("poster", `https://ipfs.blossom.software/ipfs/${mp4}`);
   expect(video).toHaveAttribute("preload", "none");
+  // Above the pledges.
+  expect(
+    video.compareDocumentPosition(screen.getByText("Backer One")) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   expect([...video.querySelectorAll("source")].map((s) => [s.src.split("/").pop(), s.media]))
     .toEqual([[mp4, "(max-width: 767.98px)"], [webm, ""], [mp4, ""]]);
   unmount();

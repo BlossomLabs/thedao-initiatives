@@ -157,7 +157,9 @@ export default function InitiativePeek<W extends string>(
       if (document.querySelector("[data-initiative-peek] [data-popup-open]")) return;
       if (e.key === "Escape") onCloseRef.current();
       // ← → step through the ballot, unless a field (or a video, seeking) has the keys.
-      const field = (e.target as HTMLElement | null)?.closest?.("input, textarea, select, video");
+      const field = (e.target as HTMLElement | null)?.closest?.(
+        "input, textarea, select, video[controls]",
+      );
       if (field || e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === "ArrowLeft") navRef.current?.onStep(-1);
       if (e.key === "ArrowRight") navRef.current?.onStep(1);
@@ -196,11 +198,14 @@ export default function InitiativePeek<W extends string>(
         // Positioned, so it paints over the dim (an absolute layer) before it.
         className="relative w-[min(400px,100%)] min-[1000px]:w-[960px]"
       >
-        {/* Always the same size: the text scrolls, the choices stay at the bottom. */}
+        {
+          /* Always the same size: the text scrolls, the choices stay at the bottom. Tall
+            enough beside the reviews for a video as wide as the text. */
+        }
         <div
           data-peek-box=""
           className={cn(
-            "flex h-[min(520px,calc(100dvh-40px))] overflow-hidden rounded-[18px] border bg-panel-modal shadow-modal",
+            "flex h-[min(520px,calc(100dvh-40px))] min-[1000px]:h-[min(640px,calc(100dvh-40px))] overflow-hidden rounded-[18px] border bg-panel-modal shadow-modal",
             // A new initiative's card is edged in the New pill's sky, as its tile is.
             isNew ? "border-dao-sky/60" : "border-edge2",
           )}
@@ -352,10 +357,7 @@ export default function InitiativePeek<W extends string>(
               >
                 {/* Observed: the bullets arrive after the card opens, and its edges move. */}
                 <div data-peek-text="">
-                  {r && (
-                    // Small enough that the first bullets show under it.
-                    <InitiativeVideo r={r} className="mx-auto mb-4 max-w-[360px] rounded-xl" />
-                  )}
+                  {r && <InitiativeVideo r={r} className="mb-4 rounded-xl" />}
                   <BriefList item={item} className="text-[13.5px]" />
                 </div>
               </div>

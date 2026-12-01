@@ -4,7 +4,14 @@
  * no move is recorded twice or lost. Pure: no chain, no KV. Browser and Deno. */
 import { type Picture, ResumeError } from "./checkpoint.ts";
 import { ballotOf, causesAt, type ChangeCause, diff, type LastChange } from "./last-change.ts";
-import { advance, type Fold, type ReplayInput, view, windowEnds } from "./quiet-ending.ts";
+import {
+  advance,
+  type Fold,
+  type ReplayInput,
+  type RoundState,
+  view,
+  windowEnds,
+} from "./quiet-ending.ts";
 
 /** One moment at which the ballot differs from the one before it, or a tier settles. */
 export type Change = {
@@ -18,6 +25,9 @@ export type Change = {
   causes: ChangeCause[];
   moved: LastChange["moved"];
   amounts: number[];
+  /** Those of `moved` that left the tiers because they ask $0: covered by donations, pledges
+   * or a lower goal. Absent when there is none. */
+  covered?: number[];
   /** The ballot after it. */
   picture: Picture;
 };
@@ -65,6 +75,9 @@ export function changesSince(
     const current = ballotOf(st);
     const { moved, amounts } = diff(before, current);
     if (settles || moved.length || amounts.length) {
+      const free = coveredIn(st);
+      const covered = moved.filter((x) => x.to === null && free.has(x.project))
+        .map((x) => x.project);
       changes.push({
         moment,
         at: inputs.has(moment) ? moment - 1 : moment,
@@ -72,6 +85,7 @@ export function changesSince(
         causes: causesAt(input, st, moment, f.firstBallots),
         moved,
         amounts,
+        ...(covered.length ? { covered } : {}),
         picture: current,
       });
       before = current;
@@ -80,6 +94,13 @@ export function changesSince(
   }
   return { changes, reached };
 }
+
+/** Asking $0: for good where a tier settled meanwhile, or now. */
+const coveredIn = (st: RoundState): Set<number> =>
+  new Set([
+    ...st.live.covered,
+    ...st.tiers.flatMap((t) => t.status === "settled" ? t.covered : []),
+  ]);
 
 /** The last block stamped before `moment`: the chain state in force, or a receipt's that
  * takes effect at it. (An earlier receipt's isn't read: a resumed run doesn't have it, and

@@ -145,12 +145,12 @@ export async function firstUnlike(
 
 /** Whether the entry says what the change does, in all that a replay alone can tell: of an
  * ask, only whose it is. */
-function confirms(c: Change, e: Entry): boolean {
-  const { moment, at, moved, amounts } = c;
+export function confirms(c: Change, e: Entry): boolean {
+  const { moment, at, moved, amounts, covered = [] } = c;
   if (
-    toText({ moment, at, moved, amounts, block: c.block }) !== toText({
+    toText({ moment, at, moved, amounts, covered, block: c.block }) !== toText({
       ...{ moment: e.moment, at: e.at, moved: e.moved, amounts: e.amounts },
-      block: e.block.block,
+      ...{ covered: e.covered ?? [], block: e.block.block },
     })
   ) return false;
   // An ask no log explains is logged as the replay tells it.

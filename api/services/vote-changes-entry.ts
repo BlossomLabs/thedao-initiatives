@@ -46,10 +46,11 @@ export function entryWriter(
       pledges: (id) => known?.get(id) ?? null,
       block: { block, hash },
     });
-    const { moment, at, moved, amounts } = c;
+    const { moment, at, moved, amounts, covered } = c;
     const final = moment <= o.final.timestamp + 1;
     const entry: Entry = {
       ...{ moment, at, moved, amounts },
+      ...(covered ? { covered } : {}),
       block: { block, hash },
       causes: [...causes],
       final: final && o.marks,

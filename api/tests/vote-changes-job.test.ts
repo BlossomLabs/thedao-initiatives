@@ -120,9 +120,10 @@ async function wanted(chain: FakeChain, full: Round, pledges = new Map<string, s
       block,
     });
     assert(ts < c.moment);
-    const { moment, at, moved, amounts } = c;
+    const { moment, at, moved, amounts, covered } = c;
     const final = moment <= chain.blocks[chain.final].ts + 1;
-    entries.push({ moment, at, block, causes, moved, amounts, final });
+    const free = covered ? { covered } : {};
+    entries.push({ moment, at, block, causes, moved, amounts, ...free, final });
   }
   return { entries, picture: changes.at(-1)?.picture ?? new Map() };
 }

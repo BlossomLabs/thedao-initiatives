@@ -211,6 +211,9 @@ An entry holds:
 - `causes`: as in `live.lastChange`, with each ask cause resolved (donation with donor and
   transaction, pledge with name, goal change, account change, money out) and amounts in micro-USD;
 - `moved`: each initiative with the tier it left and the tier it entered (null: no tier);
+- `covered`: those of `moved` that left the tiers because they ask $0 (covered by donations, pledges
+  or a lower goal), not because they lost their place; in the JSON, `covered: true` on the move.
+  Covering one that is in no tier moves nothing, and is no entry;
 - `amounts`: the initiatives whose award changed in the same tier;
 - `final`: whether its block is final and the entry was compared with a replay since ("The job").
 

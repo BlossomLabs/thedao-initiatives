@@ -83,6 +83,7 @@ const storedOf = (e: Entry, picture: Picture): Stored => ({
   ...{ moment: e.moment, at: e.at, block: e.block, causes: e.causes },
   ...{ moved: e.moved, amounts: e.amounts, final: e.final },
   ...(e.left ? { left: e.left } : {}),
+  ...(e.covered?.length ? { covered: e.covered } : {}),
   after: new Map(
     [...e.moved.map((x) => x.project), ...e.amounts].map((p) => [p, picture.get(p) ?? null]),
   ),
@@ -337,8 +338,11 @@ export function changeJson(e: Entry, m: VoteManifest) {
       .map((x) => causeJson(x, m)),
     /** Causes the entry couldn't hold. */
     ...(e.left ? { more: e.left } : {}),
-    moved: e.moved.filter((x) => known(x.project))
-      .map((x) => ({ slug: slugs[x.project], from: x.from, to: x.to })),
+    /** `covered`: it left the tiers because it asks $0. */
+    moved: e.moved.filter((x) => known(x.project)).map((x) => ({
+      ...{ slug: slugs[x.project], from: x.from, to: x.to },
+      ...(e.covered?.includes(x.project) ? { covered: true as const } : {}),
+    })),
     amounts: e.amounts.filter(known).map((x) => slugs[x]),
     final: e.final,
   };

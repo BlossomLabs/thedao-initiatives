@@ -99,6 +99,10 @@ function untag(x: unknown): unknown {
   return Object.fromEntries(Object.entries(o).map(([k, val]) => [k, untag(val)]));
 }
 
+/** Equal values give equal text. The text back is unchecked: the caller says its shape. */
+export const toText = (x: unknown): string => JSON.stringify(tag(x));
+export const fromText = (text: string): unknown => untag(JSON.parse(text));
+
 // ---- checks: each returns its input typed, or throws ----
 
 type Check<T> = (x: unknown) => T;
@@ -245,7 +249,7 @@ const checkpoint = shape<Checkpoint>({
 
 /** The checkpoint as text (Maps and Sets in their order, so equal ones give equal text). */
 export function encodeCheckpoint(c: Checkpoint): string {
-  return JSON.stringify(tag({ version: VERSION, ...c }));
+  return toText({ version: VERSION, ...c });
 }
 
 /** Fresh objects sharing nothing with any other decode; throws on a shape it doesn't know. */
@@ -265,7 +269,7 @@ export function decodeCheckpoint(text: string): Checkpoint {
         "lastChange",
       ].map((k) => [k, (x: unknown) => x]),
     ),
-  })(untag(JSON.parse(text)));
+  })(fromText(text));
   void version;
   return checkpoint(rest);
 }

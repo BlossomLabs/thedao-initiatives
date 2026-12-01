@@ -1,0 +1,779 @@
+/** The log of the ballot's changes in KV: entries and a head that always agree, whatever
+ * write fails and whoever else writes, and the route that pages through it. */
+import { assert, assertEquals, assertRejects } from "@std/assert";
+import type { Hex } from "viem";
+import type { Tier } from "../../shared/vote/ballot.ts";
+import type { Picture } from "../../shared/vote/checkpoint.ts";
+import { diff } from "../../shared/vote/last-change.ts";
+import { NO_ROUND, type VoteManifest } from "../../shared/vote/manifest.ts";
+import { datasetKey } from "../db/dataset.ts";
+import { changeLog, type Checked, type Entry } from "../services/vote-change-log.ts";
+import type { LoggedCause } from "../services/vote-changes.ts";
+import type { VoteRound } from "../services/vote-chain.ts";
+import { harness, j } from "./app-helpers.ts";
+import { voteRequestPath } from "./vote-path.ts";
+
+const manifest = (extra: Partial<VoteManifest> = {}): VoteManifest => ({
+  ...NO_ROUND,
+  contract: "0xAbCdEf0000000000000000000000000000000001",
+  slugs: ["foo", "bar", "baz", "qux"],
+  ...extra,
+});
+const m = manifest();
+const prefix = ["vote_log", "test", 11155111, m.contract.toLowerCase()];
+const open = () => Deno.openKv(":memory:");
+const hash = (n: number): Hex => `0x${n.toString(16).padStart(64, "0")}`;
+const EMPTY: Picture = new Map();
+const pic = (...of: [number, Tier, bigint][]): Picture =>
+  new Map(of.map(([p, tier, award]) => [p, { tier, award }]));
+const checked: Checked = { block: 900, hash: hash(900), time: 9000, eth: "123", key: "k" };
+
+type Step = { entry: Entry; picture: Picture };
+/** The entry that takes the ballot from one picture to another. */
+function step(moment: number, from: Picture, to: Picture, extra: Partial<Entry> = {}): Step {
+  return {
+    entry: {
+      moment,
+      at: moment - 1,
+      block: { block: moment * 10, hash: hash(moment) },
+      causes: [{ kind: "ballot", tokenId: "7", first: true }],
+      ...diff(from, to),
+      final: false,
+      ...extra,
+    },
+    picture: to,
+  };
+}
+/** Steps at these moments, each with a picture of its own. */
+function run(moments: number[], from: Picture = EMPTY, salt = 0): Step[] {
+  let before = from;
+  return moments.map((t, i) => {
+    // Enters, moves tier, changes award and leaves the ballot in turn.
+    const to = pic(
+      [0, i % 3 === 1 ? "A" : "S", BigInt(t + salt)],
+      ...(i % 2 ? [] : [[2, "B", 10n ** 15n + BigInt(salt)] as [number, Tier, bigint]]),
+    );
+    const s = step(t, before, to);
+    before = to;
+    return s;
+  });
+}
+async function fill(kv: Deno.Kv, steps: Step[]) {
+  for (const s of steps) await changeLog(kv, m).append(s.entry, s.picture);
+}
+async function dump(kv: Deno.Kv) {
+  const out: [Deno.KvKey, unknown][] = [];
+  for await (const e of kv.list({ prefix: ["vote_log"] })) out.push([e.key, e.value]);
+  return out;
+}
+const moments = (es: Entry[]) => es.map((e) => e.moment);
+
+/** A KV that awaits `on` around every write. */
+function gated(kv: Deno.Kv, on: (when: "before" | "after") => unknown): Deno.Kv {
+  return new Proxy(kv, {
+    get(t, prop) {
+      if (prop === "set" || prop === "delete") throw new Error("a write outside an atomic");
+      if (prop === "atomic") {
+        return () => {
+          const op = t.atomic();
+          const commit = op.commit.bind(op);
+          op.commit = async () => {
+            await on("before");
+            const r = await commit();
+            await on("after");
+            return r;
+          };
+          return op;
+        };
+      }
+      const v = Reflect.get(t, prop, t);
+      return typeof v === "function" ? v.bind(t) : v;
+    },
+  });
+}
+/** A KV whose nth write throws: before it lands, or after it did (its answer is lost). */
+function failing(kv: Deno.Kv, n: number, when: "before" | "after"): Deno.Kv {
+  let writes = 0;
+  return gated(kv, (at) => {
+    if (at === when && ++writes === n) throw new Error("kv write failed");
+  });
+}
+/** A KV that stops before its nth write: `reached` says so, `release` lets it go on. */
+function held(kv: Deno.Kv, n: number) {
+  const reached = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  let writes = 0;
+  return {
+    reached: reached.promise,
+    release: gate.resolve,
+    kv: gated(kv, (at) => {
+      if (at !== "before" || ++writes !== n) return;
+      reached.resolve();
+      return gate.promise;
+    }),
+  };
+}
+
+/** Runs `write` with its nth write failing, for every n, until none fails. */
+async function failEachWrite(
+  setup: (kv: Deno.Kv) => Promise<void>,
+  write: (kv: Deno.Kv) => Promise<void>,
+  after: (kv: Deno.Kv, why: string) => Promise<void>,
+): Promise<number> {
+  for (const when of ["before", "after"] as const) {
+    for (let n = 1;; n++) {
+      const kv = await open();
+      await setup(kv);
+      const failed = await write(failing(kv, n, when)).then(() => false, (e) => {
+        assertEquals(e.message, "kv write failed");
+        return true;
+      });
+      await after(kv, `write ${n} failed ${when} it landed`);
+      kv.close();
+      if (!failed) {
+        if (when === "after") return n - 1;
+        break;
+      }
+    }
+  }
+  throw new Error("unreachable");
+}
+
+/** What a reader can see agrees: entries up to the head, and the head's picture is theirs. */
+async function assertWhole(kv: Deno.Kv, steps: Step[], why: string) {
+  const log = changeLog(kv, m);
+  const { moment, picture } = await log.head();
+  const want = steps.filter((s) => s.entry.moment <= moment);
+  const { entries, next, head } = await log.page(0, 500);
+  assertEquals(moments(entries), want.map((s) => s.entry.moment), why);
+  assertEquals(next, null, why);
+  assertEquals(head.moment, moment, why);
+  assertEquals(moment, want.at(-1)?.entry.moment ?? 0, why);
+  assertEquals([...picture], [...(want.at(-1)?.picture ?? EMPTY)], why);
+  const open = await log.unfinal();
+  assertEquals(open, entries.filter((e) => !e.final), why);
+  const finals = entries.findLastIndex((e) => e.final);
+  assert(entries.every((e, i) => e.final === (i <= finals)), why);
+}
+
+Deno.test("changeLog: an empty log", async () => {
+  const kv = await open();
+  const log = changeLog(kv, m);
+  const head = { moment: 0, picture: EMPTY, checked: null };
+  assertEquals(await log.head(), head);
+  assertEquals(await log.unfinal(), []);
+  assertEquals(await log.page(0, 100), { entries: [], next: null, head });
+  await log.finalize(1000);
+  assertEquals(await dump(kv), []);
+  kv.close();
+});
+
+Deno.test("changeLog: entries read back as written, under the round's own keys", async () => {
+  const kv = await open();
+  const log = changeLog(kv, m);
+  const causes: LoggedCause[] = [
+    { kind: "donation", project: 1, usd: 5n, donor: null, tx: hash(1) },
+    { kind: "pledge", project: 0, usd: 2n, from: 1n, name: "Łódź 😀" },
+    { kind: "swap", project: 0, change: -3n, token: "DAI", amount: 10n ** 30n, tx: hash(2) },
+  ];
+  const a = step(10, EMPTY, pic([1, "S", 5n], [3, "B", 7n]), { causes });
+  const b = step(20, a.picture, pic([1, "A", 5n], [3, "B", 8n]));
+  // A whole Change may be passed: its picture is not the entry's.
+  await log.append({ ...a.entry, picture: a.picture } as Entry, a.picture);
+  await log.append(b.entry, b.picture);
+  assertEquals((await log.page(0, 100)).entries, [a.entry, b.entry]);
+  assertEquals(await log.unfinal(), [a.entry, b.entry]);
+  assertEquals(await log.head(), { moment: 20, picture: b.picture, checked: null });
+  const keys = (await dump(kv)).map(([k]) => k);
+  assertEquals(keys, [
+    [...prefix, "changes", 10],
+    [...prefix, "changes", 20],
+    [...prefix, "changes_head"],
+  ]);
+  assert(keys.every((k) => !datasetKey(k)));
+  // Another round of the same chain, and the other environment, see none of it.
+  for (
+    const other of [
+      { contract: `0x${"12".repeat(20)}` as Hex },
+      { kind: "real" as const, chainId: 1 as const },
+    ]
+  ) assertEquals((await changeLog(kv, manifest(other)).head()).moment, 0);
+  kv.close();
+});
+
+Deno.test("changeLog: an entry of 90 moves fits, and a head of 120 projects", async () => {
+  const kv = await open();
+  const log = changeLog(kv, m);
+  const all = (tier: Tier) =>
+    pic(...Array.from({ length: 120 }, (_, i) => [i, tier, 10n ** 14n] as [number, Tier, bigint]));
+  const a = step(1, EMPTY, all("S"));
+  const picture = new Map([...all("A")].map(([p, x]) => [p, p < 90 ? x : { ...x, tier: "S" }]));
+  const b = step(2, a.picture, picture as Picture);
+  assertEquals(b.entry.moved.length, 90);
+  await log.append(a.entry, a.picture);
+  await log.append(b.entry, b.picture);
+  assertEquals(await log.head(), { moment: 2, picture: b.picture, checked: null });
+  await log.truncateFrom(2);
+  assertEquals([...(await log.head()).picture], [...a.picture]);
+  kv.close();
+});
+
+Deno.test("changeLog: a value over 60,000 bytes is refused before anything is written", async () => {
+  const kv = await open();
+  const log = changeLog(kv, m);
+  const first = step(1, EMPTY, pic([0, "S", 1n]));
+  await log.append(first.entry, first.picture);
+  const before = await dump(kv);
+  // 20,000 characters, 80,000 bytes.
+  const name = "😀".repeat(20_000);
+  const causes: LoggedCause[] = [{ kind: "pledge", project: 0, usd: 2n, from: 1n, name }];
+  const big = step(2, first.picture, pic([0, "S", 2n]), { causes });
+  await assertRejects(() => log.append(big.entry, big.picture), Error, "60000");
+  await assertRejects(() => log.setChecked({ ...checked, key: name }), Error, "60000");
+  assertEquals(await dump(kv), before);
+  kv.close();
+});
+
+Deno.test("changeLog: paging by after and limit; next is null at the end", async () => {
+  const kv = await open();
+  await fill(kv, run([10, 20, 30, 40, 50]));
+  const log = changeLog(kv, m);
+  const page = async (after: number, limit: number) => {
+    const { entries, next } = await log.page(after, limit);
+    return [moments(entries), next];
+  };
+  assertEquals(await page(0, 2), [[10, 20], 20]);
+  assertEquals(await page(20, 2), [[30, 40], 40]);
+  assertEquals(await page(40, 2), [[50], null]);
+  assertEquals(await page(40, 1), [[50], null]);
+  assertEquals(await page(15, 500), [[20, 30, 40, 50], null]);
+  assertEquals(await page(0, 5), [[10, 20, 30, 40, 50], null]);
+  assertEquals(await page(50, 5), [[], null]);
+  assertEquals(await page(Number.MAX_SAFE_INTEGER, 5), [[], null]);
+  kv.close();
+});
+
+Deno.test("changeLog: append is refused when the head moved", async () => {
+  const kv = await open();
+  const [a, b] = run([10, 20]);
+  await fill(kv, [a, b]);
+  const before = await dump(kv);
+  const log = changeLog(kv, m);
+  const refused = (s: Step) => assertRejects(() => log.append(s.entry, s.picture), Error);
+  // Not after the head.
+  await refused(a);
+  await refused(b);
+  await refused(step(15, b.picture, pic([0, "B", 1n])));
+  await refused(step(20, b.picture, pic([0, "B", 1n])));
+  // After it, from a picture that isn't the head's.
+  await refused(step(30, a.picture, pic([0, "B", 1n])));
+  // The same, though the moves happen to end at the same picture.
+  const c = step(30, EMPTY, b.picture);
+  await refused(c);
+  // A move or an award left out.
+  const d = step(30, b.picture, pic([0, "B", 1n], [1, "S", 2n]));
+  await refused({ ...d, entry: { ...d.entry, moved: d.entry.moved.slice(1) } });
+  const e = step(30, b.picture, pic([0, b.picture.get(0)!.tier, 99n]));
+  assertEquals(e.entry.amounts, [0]);
+  await refused({ ...e, entry: { ...e.entry, amounts: [] } });
+  assertEquals(await dump(kv), before);
+
+  // Another writer between the head read and the write.
+  const slow = held(kv, 1);
+  const mine = step(30, b.picture, pic([0, "B", 1n]));
+  const late = changeLog(slow.kv, m).append(mine.entry, mine.picture);
+  const rejected = assertRejects(() => late, Error, "moved");
+  await slow.reached;
+  const theirs = step(40, b.picture, pic([1, "S", 1n]));
+  await log.append(theirs.entry, theirs.picture);
+  slow.release();
+  await rejected;
+  await assertWhole(kv, [a, b, theirs], "the other writer's");
+  kv.close();
+});
+
+Deno.test("changeLog: a settlement that moves nothing is an entry too", async () => {
+  const kv = await open();
+  const log = changeLog(kv, m);
+  const [a] = run([10]);
+  const b = step(20, a.picture, a.picture, { causes: [{ kind: "settled", tier: "S" }] });
+  await fill(kv, [a, b]);
+  assertEquals((await log.page(10, 1)).entries, [b.entry]);
+  kv.close();
+});
+
+Deno.test("changeLog: setChecked is kept by append, dropped by truncateFrom, and can be cleared", async () => {
+  const kv = await open();
+  const log = changeLog(kv, m);
+  await log.setChecked(checked);
+  const [a, b, c] = run([10, 20, 30]);
+  await fill(kv, [a, b]);
+  assertEquals(await log.head(), { moment: 20, picture: b.picture, checked });
+  await log.setChecked(null);
+  assertEquals((await log.head()).checked, null);
+  await log.setChecked(checked);
+  await log.truncateFrom(20);
+  assertEquals(await log.head(), { moment: 10, picture: a.picture, checked: null });
+  // The head moved meanwhile.
+  const slow = held(kv, 1);
+  const late = changeLog(slow.kv, m).setChecked(checked);
+  const rejected = assertRejects(() => late, Error, "moved");
+  await slow.reached;
+  await fill(kv, [b, c]);
+  slow.release();
+  await rejected;
+  assertEquals((await log.head()).checked, null);
+  kv.close();
+});
+
+Deno.test("changeLog: truncateFrom then append gives the log that was never wrong", async () => {
+  const [kv, clean] = [await open(), await open()];
+  const right = run([10, 20, 30, 40, 50]);
+  // Wrong from 30 on, with moments of its own and some in common.
+  const wrong = run([30, 33, 40, 60], right[1].picture, 5);
+  await fill(kv, [...right.slice(0, 2), ...wrong]);
+  await changeLog(kv, m).truncateFrom(30);
+  await assertWhole(kv, right.slice(0, 2), "cut");
+  await fill(kv, right.slice(2));
+  await fill(clean, right);
+  assertEquals(await dump(kv), await dump(clean));
+  // A moment between two entries, then one past the head.
+  await changeLog(kv, m).truncateFrom(45);
+  await assertWhole(kv, right.slice(0, 4), "45");
+  await changeLog(kv, m).truncateFrom(45);
+  await assertWhole(kv, right.slice(0, 4), "45 again");
+  kv.close();
+  clean.close();
+});
+
+Deno.test("changeLog: the picture rebuilt is in ascending order, whatever entered first", async () => {
+  const kv = await open();
+  const a = step(10, EMPTY, pic([3, "S", 1n]));
+  const b = step(20, a.picture, pic([0, "S", 2n], [3, "A", 1n]));
+  const c = step(30, b.picture, EMPTY);
+  await fill(kv, [a, b, c]);
+  await changeLog(kv, m).truncateFrom(30);
+  await assertWhole(kv, [a, b], "two");
+  kv.close();
+});
+
+Deno.test("changeLog: truncate to empty", async () => {
+  const kv = await open();
+  const steps = run([10, 20, 30]);
+  await fill(kv, steps);
+  await changeLog(kv, m).truncateFrom(10);
+  assertEquals((await dump(kv)).length, 1);
+  assertEquals(await changeLog(kv, m).head(), { moment: 0, picture: EMPTY, checked: null });
+  await fill(kv, steps);
+  await assertWhole(kv, steps, "filled again");
+  kv.close();
+});
+
+Deno.test("changeLog: finalize marks a prefix; unfinal stops at the first final entry", async () => {
+  const kv = await open();
+  const log = changeLog(kv, m);
+  const steps = run(Array.from({ length: 25 }, (_, i) => (i + 1) * 10));
+  await fill(kv, steps);
+  await log.finalize(99);
+  assertEquals((await log.unfinal()).length, 25);
+  await log.finalize(1250);
+  assertEquals(moments(await log.unfinal()), steps.slice(12).map((s) => s.entry.moment));
+  await log.finalize(1200);
+  assertEquals((await log.unfinal()).length, 13);
+  await assertWhole(kv, steps, "half");
+  // The first entry is not read for it.
+  const oldest = [...prefix, "changes", 10];
+  const { value } = await kv.get(oldest);
+  await kv.set(oldest, "unreadable");
+  assertEquals((await log.unfinal()).length, 13);
+  await kv.set(oldest, value);
+  await log.finalize(99_999);
+  assertEquals(await log.unfinal(), []);
+  assertEquals(
+    (await log.page(0, 500)).entries,
+    steps.map((s) => ({ ...s.entry, final: true })),
+  );
+  kv.close();
+});
+
+Deno.test("changeLog: an entry appended final keeps final entries a prefix", async () => {
+  const kv = await open();
+  const log = changeLog(kv, m);
+  const [a, b, c, d] = run([10, 20, 30, 40]);
+  const final = (s: Step) => log.append({ ...s.entry, final: true }, s.picture);
+  await final(a);
+  await final(b);
+  await log.append(c.entry, c.picture);
+  await assertRejects(() => final(d), Error, "final");
+  assertEquals(moments(await log.unfinal()), [30]);
+  await log.finalize(300);
+  await final(d);
+  assertEquals(await log.unfinal(), []);
+  kv.close();
+});
+
+Deno.test("changeLog: whichever write fails, append leaves the log whole and can go on", async () => {
+  const steps = run([10, 20, 30]);
+  const writes = await failEachWrite(
+    (kv) => fill(kv, steps.slice(0, 2)),
+    (kv) => changeLog(kv, m).append(steps[2].entry, steps[2].picture),
+    async (kv, why) => {
+      await assertWhole(kv, steps, why);
+      if ((await changeLog(kv, m).head()).moment < 30) await fill(kv, steps.slice(2));
+      assertEquals((await changeLog(kv, m).head()).moment, 30, why);
+      await assertWhole(kv, steps, why);
+    },
+  );
+  assertEquals(writes, 1);
+});
+
+Deno.test("changeLog: whichever write fails, truncateFrom leaves the log whole and can go on", async () => {
+  const right = run([10, 20, 30, 40]);
+  const wrong = run(Array.from({ length: 250 }, (_, i) => 30 + i), right[1].picture, 5);
+  const was = [...right.slice(0, 2), ...wrong];
+  const clean = await open();
+  await fill(clean, right);
+  const want = await dump(clean);
+  clean.close();
+  // Seeded once; each failing write starts from a copy.
+  const seed = await open();
+  await fill(seed, was);
+  const seeded = await dump(seed);
+  seed.close();
+  const setup = async (kv: Deno.Kv) => {
+    for (const [key, value] of seeded) await kv.set(key, value);
+  };
+  for (const next of ["append", "truncateFrom"] as const) {
+    const writes = await failEachWrite(
+      setup,
+      (kv) => changeLog(kv, m).truncateFrom(30),
+      async (kv, why) => {
+        const log = changeLog(kv, m);
+        const { moment } = await log.head();
+        assert(moment === 279 || moment === 20, why);
+        await assertWhole(kv, was, why);
+        // Deleted from the newest: a reader with the old head sees no gap.
+        const left = (await dump(kv)).map(([k]) => k[5]).filter((t) => t !== undefined);
+        assertEquals(left, was.slice(0, left.length).map((s) => s.entry.moment), why);
+        if (moment === 279) await log.truncateFrom(30);
+        // What is left past the head is not brought back.
+        else if (next === "truncateFrom") await log.truncateFrom(100);
+        await fill(kv, right.slice(2));
+        assertEquals(await dump(kv), want, why);
+      },
+    );
+    // The head, the entries in batches, the mark.
+    assert(writes >= 5, `${writes}`);
+  }
+});
+
+Deno.test("changeLog: whichever write fails, finalize leaves a prefix and can go on", async () => {
+  const steps = run(Array.from({ length: 25 }, (_, i) => (i + 1) * 10));
+  const writes = await failEachWrite(
+    (kv) => fill(kv, steps),
+    (kv) => changeLog(kv, m).finalize(2300),
+    async (kv, why) => {
+      await assertWhole(kv, steps, why);
+      await changeLog(kv, m).finalize(2300);
+      assertEquals(moments(await changeLog(kv, m).unfinal()), [240, 250], why);
+      await assertWhole(kv, steps, why);
+    },
+  );
+  assert(writes >= 2, `${writes}`);
+});
+
+Deno.test("changeLog: of two writers on one head, one entry lands", async () => {
+  const kv = await open();
+  const [a] = run([10]);
+  await fill(kv, [a]);
+  const b = step(20, a.picture, pic([0, "B", 1n]));
+  const c = step(20, a.picture, pic([0, "B", 2n]));
+  const done = await Promise.allSettled(
+    [b, c].map((s) => changeLog(kv, m).append(s.entry, s.picture)),
+  );
+  assertEquals(done.map((d) => d.status).sort(), ["fulfilled", "rejected"]);
+  await assertWhole(kv, [a, done[0].status === "fulfilled" ? b : c], "one of them");
+  kv.close();
+});
+
+Deno.test("changeLog: a truncation held up deletes nothing another writer wrote since", async () => {
+  const right = run([10, 20, 30, 40]);
+  const wrong = run([30, 40, 50], right[1].picture, 5);
+  // Held before the head's write, the deletion, or clearing the mark.
+  for (const n of [1, 2, 3]) {
+    const kv = await open();
+    await fill(kv, [...right.slice(0, 2), ...wrong]);
+    const slow = held(kv, n);
+    const late = changeLog(slow.kv, m).truncateFrom(30);
+    const rejected = assertRejects(() => late, Error, "moved");
+    await slow.reached;
+    if (n === 1) await changeLog(kv, m).truncateFrom(30);
+    await fill(kv, right.slice(2));
+    const want = await dump(kv);
+    slow.release();
+    await rejected;
+    assertEquals(await dump(kv), want, `${n}`);
+    await assertWhole(kv, right, `${n}`);
+    kv.close();
+  }
+});
+
+Deno.test("changeLog: a finalization held up marks nothing another writer wrote since", async () => {
+  const right = run([10, 20]);
+  const kv = await open();
+  await fill(kv, [right[0], ...run([20], right[0].picture, 5)]);
+  const slow = held(kv, 1);
+  const late = changeLog(slow.kv, m).finalize(200);
+  const rejected = assertRejects(() => late, Error, "moved");
+  await slow.reached;
+  await changeLog(kv, m).truncateFrom(20);
+  await fill(kv, right.slice(1));
+  const want = await dump(kv);
+  slow.release();
+  await rejected;
+  assertEquals(await dump(kv), want);
+  kv.close();
+});
+
+Deno.test("changeLog: an append held up is refused after a truncation", async () => {
+  const [a, b, c] = run([10, 20, 30]);
+  const kv = await open();
+  await fill(kv, [a, b]);
+  const slow = held(kv, 1);
+  const late = changeLog(slow.kv, m).append(c.entry, c.picture);
+  const rejected = assertRejects(() => late, Error, "moved");
+  await slow.reached;
+  await changeLog(kv, m).truncateFrom(20);
+  slow.release();
+  await rejected;
+  await assertWhole(kv, [a], "cut");
+  kv.close();
+});
+
+// ---- the route ----
+
+type Harness = Awaited<ReturnType<typeof harness>>;
+const serve = (h: Harness, of: VoteManifest) => {
+  h.deps.vote = { manifest: of } as VoteRound;
+};
+const get = (h: Harness, query = "") => h.req(voteRequestPath(h.deps, "/api/vote/changes") + query);
+
+Deno.test("GET changes: an empty log, with the cache header of every live read", async () => {
+  const h = await harness();
+  try {
+    serve(h, m);
+    const res = await get(h);
+    assertEquals(res.status, 200);
+    assertEquals(res.headers.get("Cache-Control"), "no-store");
+    assertEquals(await j(res), { changes: [], next: null, head: null });
+    // The round object has no chain to read: nothing is replayed.
+    assertEquals(h.script.calls, []);
+  } finally {
+    h.close();
+  }
+});
+
+Deno.test("GET changes: pages by after and limit, 100 by default, with the head", async () => {
+  const h = await harness();
+  try {
+    serve(h, m);
+    await fill(h.kv, run(Array.from({ length: 105 }, (_, i) => i + 1)));
+    await changeLog(h.kv, m).setChecked(checked);
+    type Body = { changes: { moment: number }[]; next: number | null; head: unknown };
+    const page = async (query: string) => {
+      const b = await j(await get(h, query)) as Body;
+      assertEquals(b.head, {
+        moment: 105,
+        checkedAt: 9000,
+        block: { number: 900, hash: hash(900) },
+      });
+      return [b.changes[0]?.moment, b.changes.length, b.next];
+    };
+    assertEquals(await page(""), [1, 100, 100]);
+    assertEquals(await page("?after=100"), [101, 5, null]);
+    assertEquals(await page("?after=3&limit=2"), [4, 2, 5]);
+    assertEquals(await page("?limit=500"), [1, 105, null]);
+    assertEquals(await page("?limit=1&after=0"), [1, 1, 1]);
+    assertEquals(await page("?after=9007199254740991"), [undefined, 0, null]);
+  } finally {
+    h.close();
+  }
+});
+
+Deno.test("GET changes: slugs and decimal strings; no bigint, index or token id in a body", async () => {
+  const h = await harness();
+  try {
+    serve(h, m);
+    const donor: Hex = `0x${"cd".repeat(20)}`;
+    const causes: LoggedCause[] = [
+      { kind: "ballot", tokenId: "77", first: true },
+      { kind: "ballot", tokenId: "78", first: false },
+      { kind: "revoked", tokenId: "79" },
+      { kind: "donation", project: 0, usd: 10n ** 18n, donor, tx: hash(1) },
+      { kind: "donation", project: 0, usd: 6n, donor: null, tx: null },
+      { kind: "pledge", project: 1, usd: 2n, from: 1n, name: "Acme" },
+      { kind: "pledge", project: 1, usd: 0n, from: 1n, name: null },
+      { kind: "goal", project: 1, from: 1n, to: 2n },
+      { kind: "account", project: 2 },
+      { kind: "moneyOut", project: 2, usd: 3n },
+      { kind: "swap", project: 0, change: -4n, token: "DAI", amount: 5n, tx: hash(2) },
+      { kind: "swap", project: 0, change: 4n, token: null, amount: null, tx: hash(2) },
+      { kind: "wrap", project: 0, wei: 8n, tx: hash(3) },
+      { kind: "ask", project: 0, from: 1n, to: 0n },
+      { kind: "pool", from: 1n, to: 2n },
+      { kind: "withdrawn", project: 1, withdrawn: true },
+      { kind: "settled", tier: "S" },
+    ];
+    const a = step(10, EMPTY, pic([0, "S", 1n], [1, "B", 1n]));
+    const b = step(20, a.picture, pic([0, "S", 2n], [1, "A", 1n], [2, "B", 1n]), { causes });
+    await fill(h.kv, [a, b]);
+    await changeLog(h.kv, m).finalize(100);
+    const { changes } = await j(await get(h)) as { changes: unknown[] };
+    assertEquals(changes, [
+      {
+        moment: 10,
+        at: 9,
+        block: { number: 100, hash: hash(10) },
+        causes: [{ kind: "ballot", first: true }],
+        moved: [{ slug: "foo", from: null, to: "S" }, { slug: "bar", from: null, to: "B" }],
+        amounts: [],
+        final: true,
+      },
+      {
+        moment: 20,
+        at: 19,
+        block: { number: 200, hash: hash(20) },
+        causes: [
+          { kind: "ballot", first: true },
+          { kind: "ballot", first: false },
+          { kind: "revoked" },
+          { kind: "donation", slug: "foo", usd: "1000000000000000000", donor, tx: hash(1) },
+          { kind: "donation", slug: "foo", usd: "6", donor: null, tx: null },
+          { kind: "pledge", slug: "bar", usd: "2", from: "1", name: "Acme" },
+          { kind: "pledge", slug: "bar", usd: "0", from: "1", name: null },
+          { kind: "goal", slug: "bar", from: "1", to: "2" },
+          { kind: "account", slug: "baz" },
+          { kind: "moneyOut", slug: "baz", usd: "3" },
+          { kind: "swap", slug: "foo", change: "-4", token: "DAI", amount: "5", tx: hash(2) },
+          { kind: "swap", slug: "foo", change: "4", token: null, amount: null, tx: hash(2) },
+          { kind: "wrap", slug: "foo", wei: "8", tx: hash(3) },
+          { kind: "ask", slug: "foo", from: "1", to: "0" },
+          { kind: "pool", from: "1", to: "2" },
+          { kind: "withdrawn", slug: "bar", withdrawn: true },
+          { kind: "settled", tier: "S" },
+        ],
+        moved: [{ slug: "bar", from: "B", to: "A" }, { slug: "baz", from: null, to: "B" }],
+        amounts: ["foo"],
+        final: false,
+      },
+    ]);
+  } finally {
+    h.close();
+  }
+});
+
+Deno.test("GET changes: a project the manifest doesn't have is left out", async () => {
+  const h = await harness();
+  try {
+    serve(h, manifest({ slugs: ["foo"] }));
+    const causes: LoggedCause[] = [
+      { kind: "account", project: 1 },
+      { kind: "goal", project: 0, from: 1n, to: 2n },
+      { kind: "withdrawn", project: 9, withdrawn: true },
+    ];
+    const a = step(10, EMPTY, pic([0, "S", 1n], [1, "B", 1n]));
+    const b = step(20, a.picture, pic([0, "S", 2n], [1, "B", 2n], [2, "B", 1n]), { causes });
+    await fill(h.kv, [a, b]);
+    const { changes } = await j(await get(h)) as { changes: Record<string, unknown>[] };
+    assertEquals(changes[0].moved, [{ slug: "foo", from: null, to: "S" }]);
+    assertEquals(changes[1].causes, [{ kind: "goal", slug: "foo", from: "1", to: "2" }]);
+    assertEquals(changes[1].moved, []);
+    assertEquals(changes[1].amounts, ["foo"]);
+  } finally {
+    h.close();
+  }
+});
+
+Deno.test("GET changes: after or limit negative, fractional, over 500 or text: 400", async () => {
+  const h = await harness();
+  try {
+    let asked = 0;
+    h.deps.testVoteRound = () => (asked++, Promise.resolve({ manifest: m } as VoteRound));
+    const bad = [
+      "after=-1",
+      "after=1.5",
+      "after=abc",
+      "after=",
+      "after=1e3",
+      "after=0x10",
+      "after=%201",
+      "after=9007199254740993",
+      "after=Infinity",
+      "limit=-1",
+      "limit=0",
+      "limit=1.5",
+      "limit=501",
+      "limit=ten",
+      "limit=",
+      "limit=100&after=x",
+    ];
+    for (const query of bad) {
+      const res = await h.req(`/api/vote-test/changes?${query}`);
+      assertEquals(res.status, 400, query);
+      assertEquals((await j(res)).code, "bad_query", query);
+    }
+    assertEquals(asked, 0);
+    assertEquals((await h.req("/api/vote-test/changes?limit=500&after=0")).status, 200);
+    assertEquals(asked, 1);
+  } finally {
+    h.close();
+  }
+});
+
+Deno.test("GET changes: no round: 503 off", async () => {
+  const h = await harness();
+  try {
+    h.deps.voteRound = () => Promise.resolve(undefined);
+    const res = await h.req("/api/vote/changes");
+    assertEquals([res.status, (await j(res)).code], [503, "off"]);
+  } finally {
+    h.close();
+  }
+});
+
+Deno.test("GET changes: the test vote's gate: each environment serves its own log only", async () => {
+  const h = await harness();
+  try {
+    const real = manifest({ kind: "real", chainId: 1, badge: `0x${"34".repeat(20)}` });
+    h.deps.voteRound = () => Promise.resolve({ manifest: real } as VoteRound);
+    h.deps.testVoteRound = () => Promise.resolve({ manifest: m } as VoteRound);
+    await fill(h.kv, run([10]));
+    const count = async (path: string) =>
+      ((await j(await h.req(path))).changes as unknown[]).length;
+    assertEquals(await count("/api/vote/changes"), 0);
+    assertEquals(await count("/api/vote-test/changes"), 1);
+    // A misconfigured resolver can't show the test round's log as the vote's.
+    h.deps.voteRound = () => Promise.resolve({ manifest: m } as VoteRound);
+    assertEquals((await h.req("/api/vote/changes")).status, 503);
+    h.deps.testVoteRound = () => Promise.resolve(undefined);
+    assertEquals((await h.req("/api/vote-test/changes")).status, 503);
+  } finally {
+    h.close();
+  }
+});
+
+Deno.test("GET changes: another active round starts empty; going back finds the old log", async () => {
+  const h = await harness();
+  try {
+    serve(h, m);
+    await fill(h.kv, run([10, 20]));
+    const count = async () => ((await j(await get(h))).changes as unknown[]).length;
+    assertEquals(await count(), 2);
+    serve(h, manifest({ contract: `0x${"12".repeat(20)}` }));
+    assertEquals(await count(), 0);
+    serve(h, m);
+    assertEquals(await count(), 2);
+  } finally {
+    h.close();
+  }
+});

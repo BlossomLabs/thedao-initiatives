@@ -10,6 +10,7 @@ import { voteTypedData } from "../../shared/vote/typed-data.ts";
 import { contractOwner, recordCall } from "../../shared/vote/record.ts";
 import { kvStateCache, type VoteRound } from "../services/vote-chain.ts";
 import { RelayBudgetError } from "../services/vote-relay-policy.ts";
+import { changeJson, changeLog } from "../services/vote-change-log.ts";
 import { currentVote } from "../services/vote-active.ts";
 import { etagOf, matchesEtag } from "./feeds.ts";
 import { chainStates, type StateSource } from "../../shared/vote/chain-states.ts";
@@ -159,6 +160,9 @@ const uint = (v: unknown): bigint | null => {
   if (typeof v !== "string" || !/^\d{1,20}$/.test(v)) return null;
   return BigInt(v);
 };
+
+const whole = (v: string): number | null =>
+  /^\d+$/.test(v) && Number.isSafeInteger(Number(v)) ? Number(v) : null;
 
 const configurationKey = (d: VoteRound) =>
   `${d.manifest.chainId}:${d.manifest.contract.toLowerCase()}:${
@@ -846,6 +850,30 @@ export function voteRoutes(deps: Deps) {
       ? await inputsKey(roundId(d.manifest), st.liveInputs, st.firstOpen)
       : undefined;
     return c.json(withAhead(body, await nextFor(d, st), await finalFor(d, st, fk), ik));
+  });
+
+  /** Every change to TheDAO's ballot, oldest first, from the log the minute job writes:
+   * nothing is replayed. An entry that isn't final may still change or go. */
+  r.get("/changes", async (c) => {
+    const after = whole(c.req.query("after") ?? "0");
+    const size = whole(c.req.query("limit") ?? "100");
+    if (after === null || size === null || size < 1 || size > 500) {
+      throw fail(400, "bad_query", "after is a moment (0 or more), limit is 1 to 500.");
+    }
+    const d = await dc();
+    const { slugs } = d.manifest;
+    const { entries, next, head } = await changeLog(deps.db.kv, d.manifest).page(after, size);
+    const { checked } = head;
+    return c.json({
+      changes: entries.map((e) => changeJson(e, slugs)),
+      next,
+      /** How far the log runs (null: not checked yet). */
+      head: checked && {
+        moment: head.moment,
+        checkedAt: checked.time,
+        block: { number: checked.block, hash: checked.hash },
+      },
+    });
   });
 
   // Accepted ballots are derived from the same short-lived in-memory replay as results.

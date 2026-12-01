@@ -18,13 +18,14 @@ const MAX_CHUNKS = 1000; // 60 MB: far above any checkpoint, so a corrupt pointe
 
 type Pointer = { key: string; generation: string; chunks: number };
 
-const prefixOf = (m: VoteManifest): Deno.KvKey => [
+/** Where a round keeps what is rebuilt from the chain: this and its change log. */
+export const roundPrefix = (m: VoteManifest): Deno.KvKey => [
   "vote_log",
   voteEnvironment(m),
   m.chainId,
   m.contract.toLowerCase(),
-  "checkpoint",
 ];
+const prefixOf = (m: VoteManifest): Deno.KvKey => [...roundPrefix(m), "checkpoint"];
 
 const isPointer = (v: unknown): v is Pointer => {
   const p = v as Pointer | null;

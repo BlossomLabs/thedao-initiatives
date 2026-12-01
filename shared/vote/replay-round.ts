@@ -353,7 +353,7 @@ function checkTimes(receipts: Receipt[], least: number) {
 }
 
 /** Every tally time of the round: each tier's first tally and its windows' cutoffs. */
-const tallyTimes = (s: ReplayInput["schedule"]): number[] =>
+export const tallyTimes = (s: ReplayInput["schedule"]): number[] =>
   s.firstTallyAt.flatMap((start, t) => [start, ...windowEnds(s, t)]);
 
 /** The states to go on with from a checkpoint: its last one, then those sampled after its

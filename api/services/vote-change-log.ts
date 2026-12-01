@@ -58,6 +58,18 @@ const moved = () => new HeadMoved("change log: the head moved; another writer ca
 
 const entryOf = ({ after: _, ...e }: Stored): Entry => e;
 
+/** An entry as stored, `picture` being the ballot after it. */
+const storedOf = (e: Entry, picture: Picture): Stored => ({
+  ...{ moment: e.moment, at: e.at, block: e.block, causes: e.causes },
+  ...{ moved: e.moved, amounts: e.amounts, final: e.final },
+  after: new Map(
+    [...e.moved.map((x) => x.project), ...e.amounts].map((p) => [p, picture.get(p) ?? null]),
+  ),
+});
+/** Whether a KV value can hold the entry. */
+export const entryFits = (e: Entry, picture: Picture): boolean =>
+  new TextEncoder().encode(toText(storedOf(e, picture))).length <= VALUE_BYTES;
+
 export function changeLog(kv: Deno.Kv, m: VoteManifest) {
   const headKey = [...roundPrefix(m), "changes_head"];
   const entries = [...roundPrefix(m), "changes"];
@@ -169,12 +181,7 @@ export function changeLog(kv: Deno.Kv, m: VoteManifest) {
           throw new Error(`change log: ${e.moment} is final before ${moment} is`);
         }
       }
-      const projects = [...moved.map((x) => x.project), ...amounts];
-      const { at, block, causes, final } = e;
-      const entry = encode({
-        ...{ moment: e.moment, at, block, causes, moved, amounts, final },
-        after: new Map(projects.map((p) => [p, picture.get(p) ?? null])),
-      });
+      const entry = encode(storedOf(e, picture));
       const next = encode({ ...head.value, moment: e.moment, picture });
       return await commit(head, (op) => op.set(keyOf(e.moment), entry).set(headKey, next));
     },

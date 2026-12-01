@@ -20,6 +20,8 @@ import {
   type StateSourceMemo,
   stateSourceMemo,
 } from "./services/vote-chain.ts";
+import { createBlockSource } from "./services/vote-block-source.ts";
+import { createRpc } from "./chain/rpc.ts";
 import { reviewTokenIds } from "./chain/reviewer.ts";
 import { MAINNET_CHAIN_ID, type VoteManifest } from "../shared/vote/manifest.ts";
 import { refreshVoteManifest } from "./services/vote-refresh.ts";
@@ -72,6 +74,7 @@ export async function createServer(siteOptions?: SiteOptions) {
     );
   }
   const chain = createChain({ endpoints: config.rpcEndpoints, now });
+  const sepoliaRpc = createRpc({ endpoints: [config.sepoliaRpcUrl] });
   const voteRpcUrl = (m: VoteManifest) =>
     m.chainId === MAINNET_CHAIN_ID ? config.rpcEndpoints[0] : config.sepoliaRpcUrl;
   const relayerKey = /^0x[0-9a-fA-F]{64}$/.test(config.voteRelayerKey)
@@ -138,6 +141,11 @@ export async function createServer(siteOptions?: SiteOptions) {
         ),
         // Past blocks need an archive node: the round's RPC (RPC_URL / SEPOLIA_RPC_URL) must be one.
         source: stateSourceFor(m),
+        blocks: createBlockSource(
+          m,
+          voteRpcUrl(m),
+          m.chainId === MAINNET_CHAIN_ID ? chain.rpc : sepoliaRpc,
+        ),
       }),
     });
   const deps: Deps = {

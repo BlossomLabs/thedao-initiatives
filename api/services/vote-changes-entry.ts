@@ -1,0 +1,62 @@
+/** A change as the log's entry: its block named by its hash, checked against the run's
+ * pinned head, and its causes resolved and cut to what an entry can hold. */
+import type { Hex } from "viem";
+import type { Change } from "../../shared/vote/changes.ts";
+import { pledgeChainId } from "../../shared/vote/typed-data.ts";
+import type { Pledge } from "../db/types.ts";
+import type { Deps } from "../middleware/context.ts";
+import { type Entry, entryFits } from "./vote-change-log.ts";
+import { resolveCauses } from "./vote-changes.ts";
+import { type JobSource, MAX_CAUSES, type Pinned } from "./vote-changes-checks.ts";
+import type { BlockSource } from "./vote-block-source.ts";
+import type { VoteRound } from "./vote-chain.ts";
+
+export function entryWriter(
+  { db }: Pick<Deps, "db">,
+  d: VoteRound,
+  src: JobSource,
+  o: { final: Pinned; confirm: () => Promise<void>; say: (e: unknown) => void },
+) {
+  const blocks = (): BlockSource => {
+    if (!d.blocks) throw new Error("no block source");
+    return d.blocks;
+  };
+  /** The site's pledge rows by their on-chain id: read once, when a change may need them. */
+  let names: Promise<Map<Hex, string>> | undefined;
+  const pledgeNames = async () => {
+    const out = new Map<Hex, string>();
+    for await (const { value } of db.kv.list<Pledge>({ prefix: ["pledge"] })) {
+      if (value.company) out.set(pledgeChainId(value.id), value.company);
+    }
+    return out;
+  };
+
+  return async (c: Change): Promise<Entry> => {
+    const { block, timestamp, hash } = await src.blockAt(c.block);
+    // At its own moment for an input; before it for a settlement alone.
+    if (!hash || (c.at < c.moment ? timestamp !== c.at : timestamp >= c.moment)) {
+      throw new Error(`block ${c.block} isn't the one replayed`);
+    }
+    const asks = c.causes.some((x) => x.kind === "ask");
+    const known = asks ? await (names ??= pledgeNames()) : undefined;
+    const causes = await resolveCauses(c, {
+      source: asks ? blocks() : undefined as never,
+      m: d.manifest,
+      pledges: (id) => known?.get(id) ?? null,
+      block: { block, hash },
+    });
+    const { moment, at, moved, amounts } = c;
+    const entry: Entry = {
+      ...{ moment, at, moved, amounts },
+      block: { block, hash },
+      causes: causes.slice(0, MAX_CAUSES),
+      final: moment <= o.final.timestamp + 1,
+    };
+    while (entry.causes.length && !entryFits(entry, c.picture)) entry.causes.pop();
+    const left = causes.length - entry.causes.length;
+    if (left) o.say(`the entry at ${moment} leaves out ${left} causes of ${causes.length}`);
+    // A block that isn't final was read by its number.
+    if (!entry.final) await o.confirm();
+    return entry;
+  };
+}

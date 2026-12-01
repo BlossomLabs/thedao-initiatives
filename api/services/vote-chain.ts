@@ -43,6 +43,7 @@ import type {
   RulesHistory,
 } from "../../shared/vote/replay-round.ts";
 import { voteChain, type VoteManifest, voterNft } from "../../shared/vote/manifest.ts";
+import type { BlockSource } from "./vote-block-source.ts";
 import {
   type AccountPrefix,
   BADGE_TRANSFER,
@@ -178,6 +179,8 @@ export interface VoteRound {
   manifest: VoteManifest;
   /** Where the round's chain states are read (an archive node for past blocks). */
   source?: StateSource;
+  /** Where the change log finds what caused a change (./vote-changes.ts). */
+  blocks?: BlockSource;
   /** Tests: the chain states the replay reads at `now`, in place of `source`. */
   states?: (now: number) => Promise<ChainState[]>;
   /** Tests: how long a request waits for the chain states (ms) before a 503. */

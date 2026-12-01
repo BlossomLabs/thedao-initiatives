@@ -54,6 +54,11 @@ export const K = {
   aiSupportBudget: (day: string) => ["ai_budget_support", day] as const,
   safeSync: (rfpId: string) => ["safe_sync", rfpId] as const,
   safeBalances: (safe: string) => ["safe_balances", safe.toLowerCase()] as const,
+  /** Every Safe's balances in one value, kept by the board's job (services/funding.ts). Read
+   * from the chain again whenever it is lost, so not part of the dataset or backups. */
+  safeBalancesView: () => ["safe_balances_view"] as const,
+  /** When the board's job last read every Safe, and for how long that holds. */
+  safeBalancesChecked: () => ["safe_balances_checked"] as const,
   lock: (name: string) => ["lock", name] as const,
   /** The card fields of every row under its status (db/initiatives.ts cards()): what the
    * board lists instead of every full row. Derived; rebuilt when the mark under meta is gone. */
@@ -67,6 +72,8 @@ export const K = {
   snapshotHead: (name: string, origin: string) => ["snapshot", name, origin, "head"] as const,
   snapshotChunk: (name: string, origin: string, i: number) =>
     ["snapshot", name, origin, "chunk", i] as const,
+  /** Changes whenever a snapshot is dropped: one built before that is not stored after it. */
+  snapshotEpoch: (name: string) => ["snapshot_epoch", name] as const,
   meta: (key: string) => ["meta", key] as const,
   /** A credential an admin set on the dashboard (services/safe-api-key.ts). Its own prefix:
    * never in a backup file, never versioned with the dataset. */

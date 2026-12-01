@@ -94,7 +94,8 @@ async function historyStart(deps: SafeApiDeps, row: Row, head: number): Promise<
  * a run would lose the blocks that run moves past. */
 export async function scanDonations(
   deps: SafeApiDeps,
-  opts: { force?: boolean; budgetMs?: number } = {},
+  /** `rows`: the approved initiatives, where the caller just listed them. */
+  opts: { force?: boolean; budgetMs?: number; rows?: Row[] } = {},
 ): Promise<ScanResult> {
   const isFresh = (s: DonationScanState | null) =>
     !opts.force && s?.ok && s.behind === 0 && deps.now() - s.at < SCAN_FRESH_SECS;
@@ -111,7 +112,7 @@ export async function scanDonations(
   }
   const started = Date.now();
   const overBudget = () => Date.now() - started > (opts.budgetMs ?? SCAN_BUDGET_MS);
-  const rows: Row[] = await deps.db.initiatives.cards("approved");
+  const rows: Row[] = opts.rows ?? await deps.db.initiatives.cards("approved");
   const bySafe = new Map(
     rows.filter((i) => i.safeAddress).map((i) => [i.safeAddress.toLowerCase(), i]),
   );

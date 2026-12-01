@@ -4,14 +4,23 @@ import type { Deps, Vars } from "../middleware/context.ts";
 import { currentVote } from "../services/vote-active.ts";
 import { onBallotSlugs, type VoteManifest } from "../../shared/vote/manifest.ts";
 import { cardInitiative, ipfsUrl } from "../lib/json.ts";
-import type { Donation, Pledge } from "../db/types.ts";
+import type { Donation, Pledge, SafeSyncState } from "../db/types.ts";
 import type { CardRow } from "../db/initiatives.ts";
 import type { CardSummary } from "../db/cards.ts";
 import { SAFE_OWNER_COUNT, SAFE_THRESHOLD } from "../config.ts";
-import type { FundingSummary } from "../services/funding.ts";
+import type { CachedBalances, FundingSummary } from "../services/funding.ts";
 import { chainStateFresh, tokensUsable } from "../chain/mod.ts";
-import { ledgerStatus, refreshLedgers, safeApiPausedUntil } from "../services/ledger.ts";
+import {
+  ledgerStatus,
+  logsLedger,
+  refreshLedgers,
+  refreshLedgersFromLogs,
+  safeApiPausedUntil,
+  scanState,
+} from "../services/ledger.ts";
+import type { DonationScanState } from "../services/donation-scan.ts";
 import { sharedChainState } from "../services/chain-state.ts";
+import { boardJobRuns, loadBoardData } from "../services/board-snapshot.ts";
 import { createSnapshotCache, type SnapshotCache } from "../lib/snapshot-cache.ts";
 import { ballotClosed, DEFAULT_VOTE, type VoteSettings, voteState } from "../../shared/vote.ts";
 import { buildBriefs } from "../services/vote-briefs.ts";
@@ -126,6 +135,11 @@ export async function buildCard(
   s: CardSummary,
   tokensOk: boolean,
   safeApiPausedUntil = 0,
+  known: {
+    balances?: CachedBalances | null;
+    sync?: SafeSyncState;
+    scan?: DonationScanState | null;
+  } = {},
 ): Promise<Card> {
   const sumOf = (status: Pledge["status"]) =>
     s.pledges.filter((p) => p.status === status).reduce((n, p) => n + p.amountUsd, 0);
@@ -133,8 +147,10 @@ export async function buildCard(
     deps.funding.summaryOf(
       r,
       { pledged: sumOf("pledged"), received: sumOf("received"), ledger: s.donatedUsd },
+      false,
+      known.balances,
     ),
-    ledgerStatus(deps, r, safeApiPausedUntil),
+    ledgerStatus(deps, r, safeApiPausedUntil, known.sync, known.scan),
   ]);
   const withLogo = s.pledges.filter((p) => shownLogoCid(p));
   return {
@@ -165,6 +181,13 @@ export function quietCard<T extends Card>(card: T): T {
   };
 }
 
+/** While the board's job runs, nobody is asked to refresh, nor to poll for one that was
+ * running when the shared board was built. */
+function scheduledCard<T extends Card>(card: T): T {
+  const c = quietCard(card);
+  return { ...c, ledger: c.ledger ? { ...c.ledger, updating: false } : c.ledger };
+}
+
 /** The board as built, before a maintenance pause quiets it. */
 export type BoardCache = SnapshotCache<Awaited<ReturnType<typeof buildBoard>>>;
 
@@ -191,20 +214,39 @@ export const createBoardCache = (deps: Deps): BoardCache => {
   };
 };
 
-async function buildBoard(deps: Deps, refresh: boolean) {
+/** What every card and total is made of: the costly half of the board, shared by every
+ * isolate through KV while the board's job runs (services/board-snapshot.ts). What depends
+ * on the clock or the vote's round is added on each isolate (`buildBoard`). */
+export async function buildBoardData(
+  deps: Deps,
+  refresh: boolean,
+  o: {
+    balances?: { soonSecs: number; ttlSecs: number; view?: boolean };
+    ledgersSoon?: number;
+  } = {},
+) {
   const { db, config } = deps;
-  const [initiatives, state, vote, round] = await Promise.all([
+  // Logs mode: one shared scan checks every Safe, and its state is every card's ledger.
+  const logs = config.donationDiscovery === "logs";
+  const [initiatives, state, seen] = await Promise.all([
     db.initiatives.cards("approved"),
     sharedChainState(deps, refresh),
-    voteSettings(deps),
-    currentVote(deps).catch(() => undefined),
+    logs && !refresh ? scanState(deps) : undefined,
   ]);
+  const syncs = new Map<string, SafeSyncState>();
+  let balances = new Map<string, CachedBalances | null>();
+  let scan: DonationScanState | null | undefined = seen;
   if (refresh) {
     // Every due Safe's balances in one batched chain read, alongside the ledgers;
-    // the cards then read the snapshots it saved.
-    await Promise.all([
-      refreshLedgers(deps, initiatives),
-      deps.funding.refreshMany(initiatives.map((x) => x.safeAddress).filter(Boolean)),
+    // the cards are made from what these read and saved.
+    [, balances] = await Promise.all([
+      logs
+        ? refreshLedgersFromLogs(deps, initiatives).then((r) => scan = r.scan)
+        : refreshLedgers(deps, initiatives, false, { soonSecs: o.ledgersSoon, states: syncs }),
+      deps.funding.refreshMany(
+        initiatives.map((x) => x.safeAddress).filter(Boolean),
+        o.balances,
+      ),
     ]);
   }
   const tokensOk = tokensUsable(state);
@@ -212,17 +254,150 @@ async function buildBoard(deps: Deps, refresh: boolean) {
   const [summaries, pausedUntil] = await Promise.all([
     db.cards.summaries(initiatives.map((x) => x.id)),
     safeApiPausedUntil(deps),
+    // Every Safe's snapshot in one read of the job's view, not one read per card.
+    refresh ? undefined : deps.funding.snapshots(
+      initiatives.map((x) => x.safeAddress).filter(Boolean),
+    ).then((m) => balances = m),
   ]);
+  const cards = orderCards(
+    await Promise.all(
+      initiatives.map((x, i) =>
+        buildCard(deps, x, summaries[i], tokensOk, pausedUntil, {
+          balances: x.safeAddress ? balances.get(x.safeAddress.toLowerCase()) : undefined,
+          sync: syncs.get(x.id),
+          scan,
+        })
+      ),
+    ),
+  );
+  return {
+    refreshDue: !chainStateFresh(state, deps.now()),
+    cards,
+    sponsors: topSponsors(config, summaries),
+    totals: totalsOf(cards),
+    tokensOk,
+    chainDetail: state.detail,
+    /** When the cards were last made from their rows, not patched (patchBoardData). */
+    builtAt: deps.now(),
+  };
+}
+export type BoardData = Awaited<ReturnType<typeof buildBoardData>>;
+
+const totalsOf = (cards: Card[]) => ({
+  count: cards.length,
+  goal: cards.reduce((n, x) => n + x.initiative.goalUsd, 0),
+  raised: cards.reduce((n, x) => n + x.summary.total, 0),
+  backers: cards.reduce((n, x) => n + x.backers, 0),
+  donations: cards.reduce((n, x) => n + x.donations, 0),
+});
+
+/** The board's job when the stored board still holds (logs mode, and no write dropped it):
+ * the cards as they were, with the balances and ledger just read. Their rows and summaries
+ * are not read again: any write that changes them drops the stored board
+ * (board-snapshot.ts dropBoardData). Null when the scan found a donation: a card's rows
+ * moved, so the job builds the board from them. */
+export async function patchBoardData(
+  deps: Deps,
+  prev: BoardData,
+  o: { balances?: { soonSecs: number; ttlSecs: number; view?: boolean } } = {},
+): Promise<BoardData | null> {
+  const rows = prev.cards.map((c) => c.initiative);
+  const [state, ledgers, balances] = await Promise.all([
+    sharedChainState(deps, true),
+    refreshLedgersFromLogs(deps, rows),
+    deps.funding.refreshMany(rows.map((x) => x.safeAddress).filter(Boolean), o.balances),
+  ]);
+  if (ledgers.touched.length) return null;
+  const tokensOk = tokensUsable(state);
+  const cards = orderCards(
+    await Promise.all(prev.cards.map(async (c): Promise<Card> => {
+      const x = c.initiative;
+      const summary = await deps.funding.summaryOf(
+        { safeAddress: x.safeAddress, paidOutUsd: c.summary.paidOut },
+        { pledged: c.summary.pledged, received: c.summary.received, ledger: c.summary.ledger },
+        false,
+        x.safeAddress ? balances.get(x.safeAddress.toLowerCase()) : undefined,
+      );
+      return {
+        ...c,
+        summary,
+        pct: pctOf(summary.total, x.goalUsd),
+        ledger: x.safeAddress ? logsLedger(x.safeAddress, ledgers.scan) : null,
+        funded: Boolean(x.goalUsd && summary.total >= x.goalUsd),
+        donationsEnabled: Boolean(tokensOk && x.safeAddress && x.status === "approved"),
+      };
+    })),
+  );
+  return {
+    ...prev,
+    refreshDue: !chainStateFresh(state, deps.now()),
+    cards,
+    totals: totalsOf(cards),
+    tokensOk,
+    chainDetail: state.detail,
+  };
+}
+
+/** Whether two builds show the same board, the ledgers' last check aside: visitors take
+ * that from the scan (`buildBoard`), so a quiet run need not store the board again. A full
+ * build is always stored, so the next runs know when it was made. */
+export const sameBoard = (a: BoardData, b: BoardData): boolean => {
+  const shown = (d: BoardData) =>
+    JSON.stringify({
+      ...d,
+      cards: d.cards.map((c) => ({ ...c, ledger: c.ledger && { ...c.ledger, checkedAt: 0 } })),
+    });
+  return shown(a) === shown(b);
+};
+
+/** Where two boards first differ, the ledgers' last check aside (as `sameBoard`): a
+ * path like `cards[3].summary.ledger`, or null when they don't. For the job's span. */
+export function boardDiff(a: BoardData, b: BoardData): string | null {
+  const shown = (d: BoardData): unknown =>
+    JSON.parse(JSON.stringify({
+      ...d,
+      cards: d.cards.map((c) => ({ ...c, ledger: c.ledger && { ...c.ledger, checkedAt: 0 } })),
+    }));
+  const walk = (x: unknown, y: unknown, path: string): string | null => {
+    if (x === y) return null;
+    if (typeof x !== "object" || typeof y !== "object" || !x || !y) return path || "(root)";
+    if (Array.isArray(x) !== Array.isArray(y)) return path;
+    const xs = Object.keys(x), ys = Object.keys(y);
+    if (xs.join() !== ys.join()) return `${path}{keys}`;
+    for (const k of xs) {
+      const p = Array.isArray(x) ? `${path}[${k}]` : path ? `${path}.${k}` : k;
+      const d = walk((x as Record<string, unknown>)[k], (y as Record<string, unknown>)[k], p);
+      if (d) return d;
+    }
+    return null;
+  };
+  return walk(shown(a), shown(b), "");
+}
+
+/** The board as it is served. `refresh`: from data just refreshed, by this request. */
+async function buildBoard(deps: Deps, refresh: boolean) {
+  const { config } = deps;
+  const logs = config.donationDiscovery === "logs";
+  const [loaded, vote, round, scan] = await Promise.all([
+    refresh
+      ? buildBoardData(deps, true).then((data) => ({ data, scheduled: false }))
+      : loadBoardData(deps, () => buildBoardData(deps, false)),
+    voteSettings(deps),
+    currentVote(deps).catch(() => undefined),
+    // The job stores the board again only when it changed: the last check is the scan's.
+    logs ? scanState(deps).catch(() => undefined) : undefined,
+  ]);
+  const { data } = loaded;
   const ballot = onBallotSlugs(round?.manifest);
   // Past the deadline to qualify, only those on the real round's ballot are still in the
   // vote. A round that couldn't be read closes nothing: its ballot is unknown.
   const closed = round?.manifest.kind === "real" && ballotClosed(vote, deps.now());
-  const cards = orderCards(
-    await Promise.all(
-      initiatives.map((x, i) => buildCard(deps, x, summaries[i], tokensOk, pausedUntil)),
-    ),
-  ).map((c): Card =>
-    vote.show
+  const cards = data.cards.map((stored): Card => {
+    const card = scan !== undefined && stored.ledger && stored.initiative.safeAddress
+      ? { ...stored, ledger: logsLedger(stored.initiative.safeAddress, scan) }
+      : stored;
+    const c = loaded.scheduled ? scheduledCard(card) : card;
+    return vote.show
       ? {
         ...c,
         vote: ballot.has(c.initiative.slug)
@@ -231,24 +406,18 @@ async function buildBoard(deps: Deps, refresh: boolean) {
           ? "closed"
           : voteState(c.summary.total, c.initiative.goalUsd, vote).kind,
       }
-      : c
-  );
+      : c;
+  });
   return {
-    refreshDue: !chainStateFresh(state, deps.now()),
+    refreshDue: !loaded.scheduled && data.refreshDue,
     cards,
-    sponsors: topSponsors(config, summaries),
-    totals: {
-      count: cards.length,
-      goal: cards.reduce((n, x) => n + x.initiative.goalUsd, 0),
-      raised: cards.reduce((n, x) => n + x.summary.total, 0),
-      backers: cards.reduce((n, x) => n + x.backers, 0),
-      donations: cards.reduce((n, x) => n + x.donations, 0),
-    },
+    sponsors: data.sponsors,
+    totals: data.totals,
     flags: {
       aiSearch: deps.ai.searchEnabled,
       aiSearchAuto: deps.ai.searchEnabled && config.typesafeEnabled,
-      tokensOk,
-      chainDetail: state.detail,
+      tokensOk: data.tokensOk,
+      chainDetail: data.chainDetail,
       uploads: deps.pinata.enabled,
       support: Boolean(config.supportUrl),
       walletConnectProjectId: config.walletConnectProjectId,
@@ -316,7 +485,8 @@ export function boardRoutes(deps: Deps, cache: BoardCache = createBoardCache(dep
     const asked = c.req.query("refresh") === "1";
     const paused = asked && await deps.maintenance.on();
     // A refresh is always built, and is then the newest board this isolate has.
-    const board = asked && !paused
+    // The job refreshes the board; a visitor's refresh only stands in when it doesn't run.
+    const board = asked && !paused && !await boardJobRuns(deps)
       ? await cache.rebuild(() => buildBoard(deps, true))
       : await cache.get(() => buildBoard(deps, false));
     return c.json(

@@ -338,6 +338,9 @@ export async function reverifyPending(
   // Wrap at the end so new rows before the cursor and delayed transactions get
   // their turn. A partial batch resumes after the last row actually inspected.
   if (scanned === rows.length && rows.length < PENDING_SCAN_LIMIT) after = "";
-  await deps.db.kv.atomic().check(previous).set(key, after).commit();
+  // A cursor that did not move is not written again: a sweep of quiet ledgers writes nothing.
+  if (after !== (previous.value ?? "")) {
+    await deps.db.kv.atomic().check(previous).set(key, after).commit();
+  }
   return { checked, scanned, more: Boolean(after) };
 }

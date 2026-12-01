@@ -1,6 +1,7 @@
 /** What the board costs in Deno Deploy's KV units at the live site's size (116 initiatives):
  * the job every two minutes, and a visitor's read while it runs. KV_UNITS=1 prints them,
  * by the kind of key that spent them. */
+import { dropBoardData } from "../services/board-snapshot.ts";
 import { assert } from "@std/assert";
 import { harness } from "./app-helpers.ts";
 import type { KvUse } from "../db/metered.ts";
@@ -82,6 +83,34 @@ Deno.test("board KV units: the job and a visitor at 116 initiatives", async () =
   h.clock.now += 1;
   const visitor = await measure(() => h.req("/api/board").then((r) => r.arrayBuffer()));
   if (Deno.env.get("KV_UNITS")) console.log(JSON.stringify({ cold, steady, visitor }, null, 1));
-  assert(steady.readUnits > 0);
+  // A quiet run reads the stored board and the balances, not every card (it was ~2,450
+  // read and ~1,070 write units before the views); a visitor reads the stored board.
+  assert(steady.readUnits < 60, `quiet run read ${steady.readUnits} units`);
+  assert(steady.writeUnits < 40, `quiet run wrote ${steady.writeUnits} units`);
+  assert(visitor.readUnits < 20, `visitor read ${visitor.readUnits} units`);
+
+  // Past this isolate's 5 s copy and a quiet run of the job, which keeps the stored board:
+  // a visitor reads its head, not its chunks again (9 units here, ~15 live, before): the
+  // rest is the dataset head, the job's and the vote's settings and the scan state.
+  h.clock.now += 119;
+  await refreshBoard(h.deps, "production");
+  h.clock.now += 1;
+  const again = await measure(() => h.req("/api/board").then((r) => r.arrayBuffer()));
+  assert(again.readUnits <= 6, `repeat visitor read ${again.readUnits} units`);
+  // A board the job stored anew is read whole, and shows the change.
+  const [first] = await h.db.initiatives.list(["approved"]);
+  await h.db.initiatives.update(first.id, { goalUsd: 123_456 });
+  // As a write through the API does.
+  await dropBoardData(h.deps);
+  h.clock.now += 120;
+  await refreshBoard(h.deps, "production");
+  h.clock.now += 1;
+  const changed = await measure(() => h.req("/api/board").then((r) => r.arrayBuffer()));
+  assert(changed.readUnits > again.readUnits, `changed board read ${changed.readUnits}`);
+  const board = await (await h.req("/api/board")).json() as {
+    cards: { initiative: { goalUsd: number } }[];
+  };
+  assert(board.cards.some((c) => c.initiative.goalUsd === 123_456));
+  if (Deno.env.get("KV_UNITS")) console.log(JSON.stringify({ again, changed }, null, 1));
   h.close();
 });

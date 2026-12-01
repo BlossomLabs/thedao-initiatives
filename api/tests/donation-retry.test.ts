@@ -4,6 +4,7 @@ import { TOKENS } from "../config.ts";
 import { K } from "../db/keys.ts";
 import { UNKNOWN_DONATION_MAX_AGE_SECS } from "../lib/donation-retry.ts";
 import { PENDING_SCAN_LIMIT, PENDING_VERIFY_LIMIT, reverifyPending } from "../services/safe-api.ts";
+import { PENDING_SWEEP_SECS } from "../services/ledger.ts";
 import { harness, SAFE_ADDR } from "./app-helpers.ts";
 import { DONOR, transferLog } from "./helpers.ts";
 
@@ -59,7 +60,7 @@ Deno.test("public status polling respects retry backoff and reports retirement o
   }
 });
 
-Deno.test("board retries a bounded backlog, shares cooldown and eventually reaches every hash", async () => {
+Deno.test("board retries a bounded backlog once an hour and eventually reaches every hash", async () => {
   const h = await harness({ fetch: () => Response.json({ next: null, results: [] }) });
   try {
     const initiative = await seed(h);
@@ -81,13 +82,13 @@ Deno.test("board retries a bounded backlog, shares cooldown and eventually reach
     assertEquals(await refresh(), PENDING_VERIFY_LIMIT * 2);
     assertEquals(await refresh(), 0);
     for (let i = 0; i < 2; i++) {
-      h.clock.now += h.deps.config.safeSyncTtlSecs + 1;
+      h.clock.now += PENDING_SWEEP_SECS + 1;
       assert(await refresh() <= PENDING_VERIFY_LIMIT * 2);
     }
     assertEquals(visited.size, count);
     // A newly inserted lower hash must be visited after the scan wraps.
     await h.db.donations.record(initiative.id, hash(0), unknown);
-    h.clock.now += h.deps.config.safeSyncTtlSecs + 1;
+    h.clock.now += PENDING_SWEEP_SECS + 1;
     await refresh();
     assert(visited.has(hash(0)));
   } finally {

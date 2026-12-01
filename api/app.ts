@@ -32,6 +32,7 @@ import { auditIntent, securityAudit } from "./services/audit.ts";
 import { maintenanceGate } from "./services/maintenance.ts";
 import { auditRoutes } from "./routes/audit.ts";
 import { voteRoutes } from "./routes/vote.ts";
+import { dropBoardData } from "./services/board-snapshot.ts";
 import type { StaticSite } from "./site.ts";
 
 /** The public initiative Markdown file (not the admin -PRIVATE one): open CORS like the feeds. */
@@ -160,6 +161,7 @@ export function createApp(
     } finally {
       if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
         boardCache.clear();
+        await dropBoardData(deps);
         await feedCache.clear();
       }
     }

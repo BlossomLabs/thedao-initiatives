@@ -13,6 +13,7 @@ import type { ExchangeDetails, WalletIntent } from "../../shared/terms.ts";
 import { publishedDonationTerms } from "../services/donation-terms.ts";
 import { donationSession, requireDonationOrigin } from "../lib/donation-session.ts";
 import { matchDonation } from "../services/donation-matching.ts";
+import { boardJobRuns, dropBoardData } from "../services/board-snapshot.ts";
 import { donationDetail } from "../lib/donation-detail.ts";
 
 const TX_HASH_RE = /^0x[0-9a-f]{64}$/;
@@ -30,6 +31,15 @@ function optionalText(value: unknown, max: number): string | undefined {
 export function donateRoutes(deps: Deps) {
   const r = new Hono<Vars>();
   const { db, chain } = deps;
+
+  /** A confirmed donation: its Safe is read again. With the board's job on nobody asks for
+   * that, so it is read here and the shared board goes, not up to two minutes later. */
+  const donated = async (safe: string) => {
+    await deps.funding.invalidate(safe);
+    if (!await boardJobRuns(deps)) return;
+    await deps.funding.refreshMany([safe]).catch((e) => deps.log(`donated ${safe}: ${String(e)}`));
+    await dropBoardData(deps);
+  };
 
   r.use(
     "/accept",
@@ -228,7 +238,7 @@ export function donateRoutes(deps: Deps) {
     }
     if (association) await matchDonation(db, association, v);
     let [recorded, status] = await db.donations.record(initiative.id, txHash, v, "tx");
-    if (status === "confirmed") await deps.funding.invalidate(initiative.safeAddress);
+    if (status === "confirmed") await donated(initiative.safeAddress);
     if (status === "already-confirmed") status = "confirmed";
     // To whoever sent the hash, a swap is simply not a donation (the detail says so).
     if (status === "swap") status = "failed";
@@ -255,7 +265,7 @@ export function donateRoutes(deps: Deps) {
       if (initiative?.safeAddress && Object.keys(await chain.activeTokens()).length) {
         const v = await chain.verifyDonation(txHash, initiative.safeAddress);
         await db.donations.record(initiative.id, txHash, v, row.source);
-        if (v.ok) await deps.funding.invalidate(initiative.safeAddress);
+        if (v.ok) await donated(initiative.safeAddress);
         row = (await db.donations.get(initiative.id, txHash)) ?? row;
       }
     }

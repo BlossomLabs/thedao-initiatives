@@ -63,6 +63,16 @@ egress policy and request/resource limits.
   seven days of unsuccessful verification; it stays in the ledger for diagnosis and can still be
   confirmed if submitted again after appearing on-chain. Previously observed transactions are not
   expired on age alone.
+- **In production a job does both for the board.** `refresh-board` (`services/board-job.ts`, every
+  two minutes, the `production` timeline only, never in maintenance) reads every Safe's balances in
+  one batch, runs the ledgers that are due and stores the built board in KV, gzipped, for every
+  isolate (`services/board-snapshot.ts`). While it has run within ten minutes, the board's
+  `refreshDue` flags are off and `/api/board?refresh=1` only reads; without it (local, previews, or
+  down) each isolate builds its own board and visitors refresh it, as above. Every API write, a
+  credited donation included, drops the shared board, and one built before the write is not stored
+  after it. What depends on the clock or the round (`flags`, each card's `vote`) is never in the
+  copy. `BOARD_CACHE_SECS=0` turns the job and the copy off. An initiative's page still refreshes
+  its own Safe when due.
 - **A daily production fallback keeps quiet-day snapshots recent.** `server.ts` registers
   `refresh-public-cache-daily` at module scope for 03:00 UTC. Its handler checks the runtime
   `DENO_TIMELINE` before reading KV or calling any upstream service; only the exact value

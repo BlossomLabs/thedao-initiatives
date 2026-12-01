@@ -2,6 +2,8 @@
 /** Deno Deploy entrypoint: Hono serves both the API and the built website. */
 import { createServer } from "./api/bootstrap.ts";
 import { refreshDailyCache } from "./api/services/daily-cache.ts";
+import { refreshBoard } from "./api/services/board-job.ts";
+import { dropBoardData } from "./api/services/board-snapshot.ts";
 import { scanDonations } from "./api/services/donation-scan.ts";
 import { logVoteChanges } from "./api/services/vote-changes-job.ts";
 import { withDataset } from "./api/db/dataset.ts";
@@ -19,6 +21,11 @@ Deno.cron("refresh-public-cache-daily", "0 3 * * *", async () => {
   await refreshDailyCache(deps, Deno.env.get("DENO_TIMELINE"));
 });
 
+// The board's balances, ledgers and shared copy. Production only, never while paused.
+Deno.cron("refresh-board", "*/2 * * * *", async () => {
+  await refreshBoard(deps, Deno.env.get("DENO_TIMELINE"));
+});
+
 // Logs mode: keep the shared cursor within the ~1 day of logs public RPCs serve,
 // on quiet days too. Production only, and never while the site is paused.
 Deno.cron("scan-donation-logs", "*/5 * * * *", async () => {
@@ -28,6 +35,7 @@ Deno.cron("scan-donation-logs", "*/5 * * * *", async () => {
     if (await deps.maintenance.on()) return;
     const { touched } = await scanDonations(deps);
     for (const id of touched) await retryDonationMatches(deps.db, deps.chain, id);
+    if (touched.length) await dropBoardData(deps);
   });
 });
 

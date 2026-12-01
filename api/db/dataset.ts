@@ -333,7 +333,8 @@ export async function stageDataset<T>(
         const expires = row.claimExpiresAt ?? row.createdAt + CLAIM_TTL_SECS;
         if (row.status === "held" && row.claimToken && expires > now()) {
           await kv.set(["claim", row.claimToken], row.id, {
-            expireIn: (expires - now()) * 1000,
+            // Whole milliseconds: Deno KV refuses a fraction.
+            expireIn: Math.ceil((expires - now()) * 1000),
           });
         }
       }

@@ -261,7 +261,8 @@ async function restoreStaged(
     const c = entry.value;
     if (c.status !== "held" || !c.claimToken || !c.id) continue;
     const expiresAt = c.claimExpiresAt ?? c.createdAt + CLAIM_TTL_SECS;
-    const ttlMs = (expiresAt - now()) * 1000;
+    // Whole milliseconds: Deno KV refuses a fraction.
+    const ttlMs = Math.ceil((expiresAt - now()) * 1000);
     if (ttlMs <= 0) continue;
     await kv.set(K.claim(c.claimToken), c.id, { expireIn: ttlMs });
     result.claimsRebuilt++;

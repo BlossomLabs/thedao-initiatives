@@ -34,7 +34,7 @@ export interface SafeBalances {
   at: number;
 }
 
-interface CachedBalances {
+export interface CachedBalances {
   value: SafeBalances | null;
   /** Freshness deadline, retry cooldown, or an in-progress refresh's lease. */
   refreshAfter: number;
@@ -58,6 +58,43 @@ export interface FundingSummary {
   paidOut: number;
 }
 
+/** Every Safe's last read balances, by lowercase address (K.safeBalancesView). */
+export type BalanceView = Record<string, SafeBalances>;
+/** When the job last read every Safe of the view, and how long that is fresh. */
+export interface BalanceViewChecked {
+  at: number;
+  ttlSecs: number;
+  /** The view's versionstamp: an isolate holding a copy of the same one needs no read. */
+  version?: string | null;
+}
+/** Under Deno KV's 64 KiB value cap; past it the job keeps each Safe's own key instead. */
+const VIEW_MAX_CHARS = 60_000;
+
+const sameBalances = (a: SafeBalances | undefined, b: SafeBalances) =>
+  a !== undefined && a.usd === b.usd && a.holdings.length === b.holdings.length &&
+  a.holdings.every((h, i) =>
+    h.symbol === b.holdings[i].symbol && h.amount === b.holdings[i].amount &&
+    h.usd === b.holdings[i].usd
+  );
+
+/** A Safe's snapshot from its own key and the job's view: the newer read wins, and it is
+ * fresh while either says so (on a tie, its own key). The job writes the view only when a balance moved, so an
+ * older read in it can still be today's value; the checked stamp says how fresh it is. */
+export function mergeBalances(
+  own: CachedBalances | null,
+  view: SafeBalances | undefined,
+  checked: BalanceViewChecked | null,
+): CachedBalances | null {
+  if (!view || !checked) return own;
+  const fromView = { value: view, refreshAfter: checked.at + checked.ttlSecs };
+  if (!own) return fromView;
+  return {
+    // In the same second, the Safe's own key wins: only a donation writes it then.
+    value: own.value && own.value.at >= view.at ? own.value : view,
+    refreshAfter: Math.max(own.refreshAfter, fromView.refreshAfter),
+  };
+}
+
 export interface FundingDeps {
   db: Db;
   chain: Chain;
@@ -69,6 +106,8 @@ const cents = (n: number) => Math.round(n * 100) / 100;
 
 export function createFunding(deps: FundingDeps) {
   const inflight = new Map<string, Promise<CachedBalances | null>>();
+  /** This isolate's copy of the job's balance view, by its versionstamp. */
+  let viewCopy: { version: string; view: BalanceView } | null = null;
   const kv = deps.db.kv;
 
   /** Every Safe's balance of every counted token in one Multicall3 batch (chunked),
@@ -119,13 +158,26 @@ export function createFunding(deps: FundingDeps) {
   }
 
   /** Refreshes every given Safe that is due and not leased elsewhere, with one
-   * batched chain read for all of them. Each Safe keeps its own KV snapshot and lease. */
-  async function refreshMany(safes: string[]): Promise<void> {
+   * batched chain read for all of them. Each Safe keeps its own KV snapshot and lease.
+   * `soonSecs` counts those due within that time too; `ttlSecs` is how long what it reads
+   * is fresh. Returns the snapshots it read or wrote, by lowercase Safe. */
+  async function refreshMany(
+    safes: string[],
+    { soonSecs = 0, ttlSecs = BALANCE_TTL_SECS, view = false } = {},
+  ): Promise<Map<string, CachedBalances>> {
+    if (view) {
+      const out = await refreshView(safes, ttlSecs);
+      if (out) return out;
+    }
+    const out = new Map<string, CachedBalances>();
     const leased = (await Promise.all(
       [...new Set(safes.map((s) => s.toLowerCase()))].map(async (safe) => {
         const key = K.safeBalances(safe);
         const previous = await kv.get<CachedBalances>(key);
-        if (previous.value && previous.value.refreshAfter > deps.now()) return null;
+        if (previous.value && previous.value.refreshAfter > deps.now() + soonSecs) {
+          out.set(safe, previous.value);
+          return null;
+        }
         const value = previous.value?.value ?? null;
         const lease = await kv.atomic().check(previous)
           .set(key, { value, refreshAfter: deps.now() + BALANCE_LEASE_SECS })
@@ -133,7 +185,7 @@ export function createFunding(deps: FundingDeps) {
         return lease.ok ? { safe, key, value, versionstamp: lease.versionstamp } : null;
       }),
     )).filter((x) => x !== null);
-    if (!leased.length) return;
+    if (!leased.length) return out;
 
     let read: (SafeBalances | Error)[];
     try {
@@ -147,20 +199,109 @@ export function createFunding(deps: FundingDeps) {
       if (got instanceof Error) deps.log?.(`balances ${safe}: ${got.message}`);
       const next: CachedBalances = got instanceof Error
         ? { value, refreshAfter: deps.now() + BALANCE_RETRY_SECS }
-        : { value: got, refreshAfter: deps.now() + BALANCE_TTL_SECS };
+        : { value: got, refreshAfter: deps.now() + ttlSecs };
       // A late worker must not overwrite a newer refresh or a donation invalidation.
-      await kv.atomic().check({ key, versionstamp }).set(key, next).commit();
+      const done = await kv.atomic().check({ key, versionstamp }).set(key, next).commit();
+      if (done.ok) out.set(safe, next);
     }));
+    return out;
+  }
+
+  /** The board's job: every Safe read in one batch into one value, written only when a
+   * balance moved, plus the small stamp saying when they were read. No lease: the job's
+   * runs never overlap, and a Safe's own key, if newer, still wins (mergeBalances).
+   * Null when the view outgrew one value: the caller refreshes each Safe's own key. */
+  async function refreshView(
+    safes: string[],
+    ttlSecs: number,
+  ): Promise<Map<string, CachedBalances> | null> {
+    const all = [...new Set(safes.map((s) => s.toLowerCase()))];
+    const entry = await kv.get<BalanceView>(K.safeBalancesView());
+    const prev = entry.value ?? {};
+    let read: (SafeBalances | Error)[];
+    try {
+      read = await readMany(all);
+    } catch (e) {
+      const err = e instanceof Error ? e : new Error(String(e));
+      read = all.map(() => err);
+    }
+    const next: BalanceView = {};
+    const out = new Map<string, CachedBalances>();
+    // Safes no longer asked for leave the view.
+    let changed = Object.keys(prev).some((safe) => !all.includes(safe));
+    all.forEach((safe, i) => {
+      const got = read[i];
+      if (got instanceof Error) {
+        deps.log?.(`balances ${safe}: ${got.message}`);
+        if (prev[safe]) next[safe] = prev[safe];
+        out.set(safe, { value: prev[safe] ?? null, refreshAfter: deps.now() + BALANCE_RETRY_SECS });
+        return;
+      }
+      if (sameBalances(prev[safe], got)) next[safe] = prev[safe];
+      else {
+        next[safe] = got;
+        changed = true;
+      }
+      out.set(safe, { value: next[safe], refreshAfter: deps.now() + ttlSecs });
+    });
+    let version = entry.versionstamp;
+    if (changed) {
+      if (JSON.stringify(next).length > VIEW_MAX_CHARS) {
+        deps.log?.(`balance view too large for one value (${all.length} Safes)`);
+        await kv.delete(K.safeBalancesView());
+        return null;
+      }
+      // A concurrent writer's view is as new as this one: the next run writes again.
+      const done = await kv.atomic().check(entry).set(K.safeBalancesView(), next).commit();
+      // Unknown which view won: readers then fetch it again.
+      version = done.ok ? done.versionstamp : null;
+      if (done.ok) viewCopy = { version: done.versionstamp, view: next };
+    }
+    await kv.set(
+      K.safeBalancesChecked(),
+      { at: deps.now(), ttlSecs, version } satisfies BalanceViewChecked,
+    );
+    return out;
+  }
+
+  /** Each Safe's snapshot, its own key merged with the job's view, read once for all. The
+   * view itself (every Safe, several units) is read only when its stamp says this isolate's
+   * copy is not the latest. */
+  async function snapshots(safes: string[]): Promise<Map<string, CachedBalances | null>> {
+    const all = [...new Set(safes.map((s) => s.toLowerCase()))];
+    const groups: string[][] = [];
+    for (let i = 0; i < all.length; i += 10) groups.push(all.slice(i, i + 10));
+    const [stamp, ...own] = await Promise.all([
+      kv.get<BalanceViewChecked>(K.safeBalancesChecked(), deps.db.read),
+      ...groups.map((g) =>
+        kv.getMany<CachedBalances[]>(g.map((safe) => K.safeBalances(safe)), deps.db.read)
+      ),
+    ]);
+    const checked = stamp.value;
+    let view: BalanceView | null = null;
+    if (checked?.version && viewCopy?.version === checked.version) view = viewCopy.view;
+    else if (checked) {
+      const e = await kv.get<BalanceView>(K.safeBalancesView(), deps.db.read);
+      view = e.value;
+      if (e.value && e.versionstamp) viewCopy = { version: e.versionstamp, view: e.value };
+    }
+    const entries = own.flat();
+    return new Map(all.map((safe, i) => [
+      safe,
+      mergeBalances(entries[i].value, view?.[safe], checked),
+    ]));
   }
 
   async function refresh(safe: string): Promise<CachedBalances | null> {
     await refreshMany([safe]);
-    return (await kv.get<CachedBalances>(K.safeBalances(safe))).value;
+    return (await snapshots([safe])).get(safe.toLowerCase()) ?? null;
   }
 
   async function cached(safe: string, revalidate: boolean): Promise<CachedBalances | null> {
     const key = safe.toLowerCase();
-    if (!revalidate) return (await kv.get<CachedBalances>(K.safeBalances(key), deps.db.read)).value;
+    const known = (await snapshots([key])).get(key) ?? null;
+    // Fresh, from the job's view or its own key: nothing to read from the chain.
+    if (!revalidate || (known && known.refreshAfter > deps.now())) return known;
     const flightKey = `${await datasetGeneration(kv)}:${key}`;
     let p = inflight.get(flightKey);
     if (!p) {
@@ -214,11 +355,13 @@ export function createFunding(deps: FundingDeps) {
     initiative: Pick<Initiative, "safeAddress" | "paidOutUsd">,
     rows: { pledged: number; received: number; ledger: number },
     revalidate = false,
+    /** The Safe's snapshot, where the caller just read it (null: it has none). */
+    known?: CachedBalances | null,
   ): Promise<FundingSummary> {
     const { pledged, received, ledger } = rows;
     const paidOut = initiative.paidOutUsd ?? 0;
     const snapshot = initiative.safeAddress
-      ? await cached(initiative.safeAddress, revalidate)
+      ? known !== undefined ? known : await cached(initiative.safeAddress, revalidate)
       : null;
     const b = snapshot?.value;
     const donated = cents(b ? b.usd + paidOut : ledger);
@@ -244,7 +387,7 @@ export function createFunding(deps: FundingDeps) {
     return summaryFrom(initiative, pledges, donations, revalidate);
   }
 
-  return { balances, refreshMany, summary, summaryFrom, summaryOf, invalidate };
+  return { balances, refreshMany, snapshots, summary, summaryFrom, summaryOf, invalidate };
 }
 
 export type Funding = ReturnType<typeof createFunding>;

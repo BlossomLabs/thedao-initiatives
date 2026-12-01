@@ -638,6 +638,7 @@ Deno.test("a swap and a donation in one block: the donation is what its transfer
 
 Deno.test("a donation beside a swap is never more than the drop that covered the goal", async () => {
   const got = await resolve([ask(0, 1_200, 0)], {
+    asks: { 0: [1_200, -3_801] },
     swaps: [tx(5)],
     transfers: [moved({}), moved({ from: ROUTER, value: E18, tx: tx(5) })],
   });
@@ -694,6 +695,197 @@ Deno.test("a pledge's residual is the block's own drop", async () => {
     transfers: [moved({})],
   });
   assertEquals(got.map((x) => x.kind), ["pledge"]);
+});
+
+/** Own swap in tx 5: `dai` came in for a token the round doesn't count. */
+const bought = (dai: bigint) => ({
+  swaps: [tx(5)],
+  transfers: [
+    moved({ asset: WETH, from: FOO, to: ROUTER, tx: tx(5) }),
+    moved({ from: ROUTER, value: dai * E18, tx: tx(5) }),
+  ],
+});
+const bySwap = (got: { kind: string }[]) =>
+  got.flatMap((x) => "change" in x ? [x.change] : "usd" in x ? [[x.kind, x.usd]] : [x.kind]);
+
+Deno.test("a pledge that covers the goal leaves a swap nothing", async () => {
+  const w = { logs: [pledgeSet(1, 0, usd(20_000))], ...bought(5n) };
+  const pledge = ["pledge", usd(20_000)];
+  assertEquals(
+    bySwap(await resolve([ask(0, 1_000, 0)], { ...w, asks: { 0: [1_000, -19_005] } })),
+    [pledge, 0n],
+  );
+  assertEquals(
+    bySwap(await resolve([ask(0, 30_000, 9_995)], { ...w, asks: { 0: [30_000, 9_995] } })),
+    [pledge, -usd(5)],
+  );
+});
+
+Deno.test("a goal lowered past the support leaves a swap nothing", async () => {
+  const w = { logs: [configured(1, 0, FOO, usd(60_000))], ...bought(5n) };
+  assertEquals(
+    bySwap(await resolve([ask(0, 1_000, 0)], { ...w, asks: { 0: [1_000, -19_005] } })),
+    ["goal", 0n],
+  );
+  assertEquals(
+    bySwap(await resolve([ask(0, 30_000, 9_995)], { ...w, asks: { 0: [30_000, 9_995] } })),
+    ["goal", -usd(5)],
+  );
+});
+
+Deno.test("a gift beside a wrap moves nothing of a covered goal", async () => {
+  const w = {
+    transfers: [
+      moved({ kind: "wrap", asset: WETH, from: FOO, to: FOO, value: E18, tx: tx(2) }),
+      moved({}),
+    ],
+  };
+  for (const need of [0, -10_000]) {
+    assertEquals(
+      bySwap(
+        await resolve([ask(0, 1_000, 0)], { ...w, asks: { 0: [need, need - 2_000] } }),
+      ),
+      ["wrap"],
+    );
+  }
+  assertEquals(
+    bySwap(await resolve([ask(0, 10_000, 8_000)], { ...w, asks: { 0: [10_000, 8_000] } })),
+    [["donation", usd(5_000)], "wrap"],
+  );
+});
+
+Deno.test("a gift beside a cancelled pledge moves nothing of a covered goal", async () => {
+  const w = {
+    pledges: { [PLEDGE]: { project: 0, currency: 0, amount: usd(5_000) } },
+    logs: [pledgeSet(1, 0, 0n)],
+    transfers: [moved({})],
+  };
+  for (const need of [0, -20_000]) {
+    assertEquals(
+      bySwap(await resolve([ask(0, 1_000, 0)], { ...w, asks: { 0: [need, need] } })),
+      [["pledge", 0n]],
+    );
+  }
+  assertEquals(
+    bySwap(await resolve([ask(0, 8_000, 8_001)], { ...w, asks: { 0: [8_000, 8_000] } })),
+    [["donation", usd(5_000)], ["pledge", 0n]],
+  );
+});
+
+Deno.test("a goal covered before the block and not after it counts from the floor", async () => {
+  // 10,000 past its goal; a 12,000 payout in a swap the round doesn't count raises it by 2,000.
+  const out = {
+    swaps: [tx(5)],
+    transfers: [
+      moved({ from: FOO, to: ROUTER, value: 12_000n * E18, tx: tx(5) }),
+      moved({ asset: WETH, from: ROUTER, value: 4n * E18, tx: tx(5) }),
+    ],
+  };
+  assertEquals(
+    bySwap(await resolve([ask(0, 0, 2_000)], { ...out, asks: { 0: [-10_000, 2_000] } })),
+    [usd(2_000)],
+  );
+  // A gift first met by the swap's rise: 1,000 + 12,000 - 5,000.
+  assertEquals(
+    bySwap(
+      await resolve([ask(0, 1_000, 8_000)], {
+        ...out,
+        transfers: [...out.transfers, moved({})],
+        asks: { 0: [1_000, 8_000] },
+      }),
+    ),
+    [["donation", usd(5_000)], usd(12_000)],
+  );
+  // Payouts with no swap: the ask's own rise.
+  assertEquals(
+    bySwap(
+      await resolve([ask(0, 0, 2_000)], { transfers: [ran()], asks: { 0: [-10_000, 2_000] } }),
+    ),
+    [["moneyOut", usd(2_000)]],
+  );
+});
+
+Deno.test("an account change is all that is said of its account's money", async () => {
+  const next = addr(0xf01);
+  const got = await resolve([ask(0, 80_000, 60_000)], {
+    logs: [configured(1, 0, next, usd(80_000))],
+    after: [{ account: next, goalUsd: usd(80_000) }, ...CONFIG.slice(1)],
+    swaps: [tx(5)],
+    transfers: [moved({}), moved({ from: ROUTER, to: next, tx: tx(5) })],
+  });
+  assertEquals(got, [{ kind: "account", project: 0 }]);
+});
+
+Deno.test("a payout that carries dust in is still money that left", async () => {
+  const payout = moved({ from: FOO, to: ROUTER, value: 3_000n * E18, tx: tx(5) });
+  for (
+    const dust of [moved({ value: 1n, tx: tx(5) }), moved({ asset: WETH, value: 1n, tx: tx(5) })]
+  ) {
+    const s = source({ transfers: [payout, dust, ran()], swaps: [tx(5)] }, [
+      ask(0, 20_000, 23_000),
+    ]);
+    const got = await resolveCauses(change([ask(0, 20_000, 23_000)]), {
+      source: s,
+      m: M,
+      pledges: () => null,
+      block: { block: 7, hash: HASH },
+    });
+    assertEquals(got, [{ kind: "moneyOut", project: 0, usd: usd(3_000) }]);
+    assertEquals(s.reads.includes("isSwap"), false);
+  }
+});
+
+Deno.test("dust beside a swap doesn't hide what came in", async () => {
+  const w = bought(12_000n);
+  const got = await resolve([ask(0, 20_000, 8_000)], {
+    ...w,
+    transfers: [...w.transfers, moved({ asset: USDC, value: 1n, tx: tx(5) })],
+  });
+  assertEquals(got.map((x) => x.kind === "swap" && [x.token, x.amount]), [["DAI", 12_000n * E18]]);
+});
+
+Deno.test("what a stranger can send costs few reads", async () => {
+  const run = async (transfers: Transfer[], to = 15_000) => {
+    const causes = [ask(0, 20_000, to)];
+    const s = source({ transfers }, causes);
+    let [busy, most] = [0, 0];
+    s.isSwap = async () => {
+      s.reads.push("isSwap");
+      most = Math.max(most, ++busy);
+      await new Promise((r) => setTimeout(r, 1));
+      busy--;
+      return false;
+    };
+    const got = await resolveCauses(change(causes), {
+      source: s,
+      m: M,
+      pledges: () => null,
+      block: { block: 7, hash: HASH },
+    });
+    const count = (name: string) => s.reads.filter((x) => x === name).length;
+    return { got, most, swaps: count("isSwap"), quotes: count("quote") };
+  };
+  // One wei, many times.
+  const dust = await run(Array.from({ length: 1_500 }, (_, i) => moved({ value: 1n, tx: tx(i) })));
+  assertEquals([dust.swaps, dust.quotes, dust.got.map((x) => x.kind)], [0, 0, ["ask"]]);
+  // $2 in 2,000 parts, each less than a micro-dollar's worth of rounding apart.
+  const parts = await run(Array.from({ length: 2_000 }, () => moved({ value: E18 / 1_000n })));
+  assertEquals([parts.swaps, parts.quotes], [1, 1]);
+  assertEquals(parts.got.map((x) => x.kind === "donation" && x.usd), [usd(2)]);
+  const floored = await run(
+    Array.from({ length: 2_000 }, () => moved({ value: E18 / 1_000n + 10n ** 12n / 2n })),
+  );
+  // Summed before it is rounded down.
+  assertEquals(floored.got.map((x) => x.kind === "donation" && x.usd), [usd(2) + 1_000n]);
+  // Real ones, in two currencies: eight at a time, one quote each.
+  const many = await run(
+    Array.from(
+      { length: 20 },
+      (_, i) => moved(i % 2 ? { tx: tx(i) } : { asset: USDC, value: usd(5_000), tx: tx(i) }),
+    ),
+    0,
+  );
+  assertEquals([many.swaps, many.most, many.quotes], [20, 8, 2]);
 });
 
 Deno.test("drift alone stays ask, with what the replay saw", async () => {
@@ -1014,13 +1206,13 @@ Deno.test("a block the node lacks, or that was reorganised away, fails every rea
 /** A node's answers about one transaction: its receipt, and the transaction itself. */
 function txRpc(
   logs: unknown[],
-  o: { receipt?: boolean; tx?: unknown; head?: number; hash?: Hex } = {},
+  o: { receipt?: boolean; tx?: unknown; head?: number; hash?: Hex; status?: Hex } = {},
 ): Rpc {
   return (method) => {
     if (method === "eth_getTransactionReceipt") {
       return Promise.resolve(
         o.receipt === false ? null : {
-          status: "0x1",
+          status: o.status ?? "0x1",
           blockNumber: "0x64",
           blockHash: o.hash ?? HASH,
           logs,
@@ -1066,6 +1258,30 @@ Deno.test("isSwap is the donation feed's answer", async () => {
   // What came in is below the feed's minimum: still its own money, so never a donation.
   const dust = [trade(FOO), erc20(DAI, COW_SETTLEMENT as Hex, FOO, 1n)];
   for (const m of [M, SEPOLIA]) assertEquals(await swapOf(m, txRpc(dust)), true);
+});
+
+Deno.test("isSwap judges the block's own receipt, and throws on any other", async () => {
+  const paid = [erc20(DAI, DONOR, FOO, 50n * E18)];
+  for (const m of [M, SEPOLIA]) {
+    assertEquals(await swapOf(m, txRpc(paid)), false);
+    for (const hash of [PARENT, "0x" as Hex]) {
+      await assertRejects(() => swapOf(m, txRpc(paid, { hash })), Error, "another block");
+    }
+    // The same hash in capitals is the same block.
+    const capitals = `0x${HASH.slice(2).toUpperCase()}` as Hex;
+    assertEquals(await swapOf(m, txRpc(paid, { hash: capitals })), false);
+    // Its logs were read from this block, so it can't be reverted or missing there.
+    await assertRejects(() => swapOf(m, txRpc(paid, { status: "0x0" })), Error, "reverted");
+    await assertRejects(() => swapOf(m, txRpc(paid, { receipt: false })), Error, "no receipt");
+    // The receipt that was checked is the one that is judged: it is read once.
+    const methods: string[] = [];
+    const rpc = txRpc(paid);
+    await swapOf(m, (method, params) => {
+      methods.push(method);
+      return rpc(method, params);
+    });
+    assertEquals(methods.filter((x) => x === "eth_getTransactionReceipt").length, 1);
+  }
 });
 
 Deno.test("isSwap throws while the node can't answer", async () => {

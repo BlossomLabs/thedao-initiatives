@@ -235,19 +235,35 @@ export function createBlockSource(
       if (x.status !== "success") throw x.error;
       return x.result as bigint;
     },
-    async isSwap(_hash, tx, account) {
+    async isSwap(hash, tx, account) {
+      // The receipt that is judged is the one checked here: the block's own, whose logs
+      // were read. A node that gives none, or another block's, is behind or reorganised.
+      const here: Rpc = async (method, params) => {
+        const got = await rpc(method, params);
+        if (method === "eth_getTransactionReceipt") {
+          const receipt = got as { blockHash?: string; status?: string } | null;
+          if (!receipt) throw new Error(`no receipt yet for ${tx}`);
+          if (receipt.blockHash?.toLowerCase() !== hash.toLowerCase()) {
+            throw new Error(`the receipt of ${tx} is of another block`);
+          }
+          if (receipt.status !== "0x1") throw new Error(`${tx} is reverted on this node`);
+        }
+        return got;
+      };
       if (m.chainId === MAINNET_CHAIN_ID) {
-        const v = await verifyDonationTx(rpc, usdRate, tx, account, TOKENS, {
+        const v = await verifyDonationTx(here, usdRate, tx, account, TOKENS, {
           minConfirmations: 1,
         });
-        // Its logs were read: a node that doesn't have it is behind.
-        if (v.pending || !v.found) throw new Error(`can't tell a swap yet: ${v.detail}`);
+        if (v.pending) throw new Error(`can't tell a swap yet: ${v.detail}`);
         return v.ownMoney === true;
       }
-      const receipt = await rpc("eth_getTransactionReceipt", [tx]) as
-        | Parameters<typeof ownSwap>[2]
-        | null;
-      const sold = receipt && await ownSwap(rpc, tx, receipt, account);
+      const receipt = await here("eth_getTransactionReceipt", [tx]);
+      const sold = await ownSwap(
+        here,
+        tx,
+        receipt as Parameters<typeof ownSwap>[2],
+        account,
+      );
       if (sold === null) throw new Error("can't tell a swap yet");
       return sold !== false;
     },

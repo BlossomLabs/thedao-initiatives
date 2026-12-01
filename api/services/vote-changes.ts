@@ -66,6 +66,8 @@ const ORDER: LoggedCause["kind"][] = [
 const row = (c: LoggedCause) =>
   // New voters before changed ballots; a swap and a wrap share their row.
   c.kind === "ballot" && c.first ? -1 : ORDER.indexOf(c.kind === "wrap" ? "swap" : c.kind);
+/** Transactions asked about at once. */
+const SWAP_READS = 8;
 const projectOf = (c: LoggedCause) => "project" in c ? c.project : -1;
 
 /** A change's causes, each `ask` turned into what the logs of its block (`d.block`, the
@@ -146,8 +148,9 @@ async function pledgeCauses(d: Deps, logs: RoundLog[]): Promise<PledgeCause[]> {
 /** What moved one project's ask in a block: every amount is the block's own, from the
  * round's figures at its parent and at it. The `ask` cause only says where to look, and is
  * the answer when nothing in the block explains it (a price that drifted). With an account
- * change, what the new account holds can't be told from what it was sent in the block: the
- * account change stands and no donation is named. */
+ * change, what the new account holds can't be told from what moved in the block: no
+ * donation or swap is named. A payout and a gift in one block are told by their net: what
+ * the ask did. */
 async function askCauses(
   d: Deps,
   ask: Ask,
@@ -164,20 +167,21 @@ async function askCauses(
   const out: Listed[] = [];
   // Across the block alone, from its parent's figures (0n: added in it). The ask cause
   // also holds the price drift since the state the replay sampled before it.
-  const from = askOf(b.configs.before[project]);
-  const to = askOf(b.configs.after[project]);
-  /** The drop in the ask that is not explained yet. */
-  let left = from - to;
+  const [before, after] = [b.configs.before[project], b.configs.after[project]];
+  const [from, to] = [floored(needOf(before)), floored(needOf(after))];
+  /** The need with what is explained so far, from the parent's. Below zero past the goal:
+   * what the ask's floor swallows of one cause must not land on another. */
+  let need = needOf(before);
 
   const pledged = b.pledged.filter((p) => p.cause.project === project);
   for (const p of pledged) {
-    left -= p.cause.usd - p.cause.from;
+    need -= p.cause.usd - p.cause.from;
     if (p.cause.usd !== p.cause.from) out.push(p);
   }
   const logged = b.logs.filter((l) =>
     l.args.initiativeId !== undefined && Number(l.args.initiativeId) === project
   );
-  let config: Omit<ProjectConfig, "totalUsd"> | undefined = b.configs.before[project];
+  let config: Omit<ProjectConfig, "totalUsd"> | undefined = before;
   for (const { eventName, args, logIndex } of logged) {
     if (eventName !== "InitiativeConfigured") continue;
     // An initiative added in this block had no goal or account before.
@@ -186,7 +190,7 @@ async function askCauses(
         cause: { kind: "goal", project, from: config.goalUsd, to: args.goalUsd },
         logIndex,
       });
-      left -= config.goalUsd - args.goalUsd;
+      need -= config.goalUsd - args.goalUsd;
     }
     if (config && !isAddressEqual(config.account, args.account)) {
       out.push({ cause: { kind: "account", project }, logIndex });
@@ -196,7 +200,7 @@ async function askCauses(
 
   // The account before the block and the one after it, for all of the block.
   const accounts = new Set(
-    [b.configs.before[project], b.configs.after[project]]
+    [before, after]
       .flatMap((x) => x ? [x.account.toLowerCase()] : []),
   );
   const own = (a: Hex) => accounts.has(a.toLowerCase());
@@ -204,13 +208,20 @@ async function askCauses(
     currencies.find((c) =>
       t.kind === "eth" ? NATIVE.test(c.asset) : t.kind === "token" && same(c.asset, t.asset)
     );
-  const worth = async (moves: Transfer[]) => {
-    let usd = 0n;
+  /** What the round counts them as, by currency: one quote each, however many there are. */
+  const quotesOf = async (moves: Transfer[]) => {
+    const raw = new Map<number, bigint>();
     for (const t of moves) {
-      const currency = currencyOf(t);
-      if (currency) usd += await source.quoteUsd(hash, currency.id, t.value);
+      const id = currencyOf(t)?.id;
+      if (id !== undefined) raw.set(id, (raw.get(id) ?? 0n) + t.value);
     }
-    return usd;
+    return new Map(
+      await Promise.all(
+        [...raw].map(async ([id, sum]) =>
+          [id, { sum, usd: await source.quoteUsd(hash, id, sum) }] as const
+        ),
+      ),
+    );
   };
   const moves = b.moves.filter((t) => own(t.from) || own(t.to));
   const paid = moves.filter((t) => (t.kind === "token" || t.kind === "eth") && t.value > 0n);
@@ -223,51 +234,78 @@ async function askCauses(
   const ether = currencies.find((c) => NATIVE.test(c.asset));
   for (const t of wraps) {
     out.push({ cause: { kind: "wrap", project, wei: t.value, tx: t.tx }, logIndex: t.logIndex });
-    if (ether) left += await source.quoteUsd(hash, ether.id, t.value);
+  }
+
+  if (ether && wraps.length) {
+    need += await source.quoteUsd(hash, ether.id, wraps.reduce((a, t) => a + t.value, 0n));
   }
 
   const swaps: Transfer[][] = [];
   const given: Transfer[] = [];
-  for (const tx of new Set(incoming.map((t) => t.tx))) {
-    const got = incoming.filter((t) => t.tx === tx);
-    if (await source.isSwap(hash, tx, got[0].to)) swaps.push(got);
-    else given.push(...withoutDust(got.filter(currencyOf)));
-  }
-
-  if (given.length && !out.some((x) => x.cause.kind === "account")) {
-    // What is left of the drop, and no more than its transfers are worth. Beside a swap,
-    // whose own part no log tells, what is left is only known where the goal got covered.
-    const value = await worth(given);
-    const usd = left < value && (!swaps.length || to === 0n) ? left : value;
-    if (usd > 0n) {
-      const senders = [...new Set(given.map((t) => getAddress(t.from)))];
-      const txs = [...new Set(given.map((t) => t.tx))];
-      const named = senders.length === 1 && !same(senders[0], COW_SETTLEMENT) &&
-        senders[0] !== zeroAddress;
-      out.push({
-        cause: {
-          kind: "donation",
-          project,
-          usd,
-          donor: named ? senders[0] : null,
-          tx: txs.length === 1 ? txs[0] : null,
-        },
-        logIndex: given[0].logIndex,
-      });
-      left -= usd;
+  if (!out.some((x) => x.cause.kind === "account")) {
+    // Dust makes neither a donation nor a swap (whoever relays a Safe's payout can add a
+    // wei), and costs no read.
+    const txs = [...Map.groupBy(incoming, (t) => t.tx).values()]
+      .map(withoutDust).filter((got) => got.length);
+    for (let i = 0; i < txs.length; i += SWAP_READS) {
+      const some = txs.slice(i, i + SWAP_READS);
+      const swapped = await Promise.all(
+        some.map((got) => source.isSwap(hash, got[0].tx, got[0].to)),
+      );
+      for (const [k, got] of some.entries()) {
+        if (swapped[k]) swaps.push(got);
+        else given.push(...got.filter(currencyOf));
+      }
     }
   }
 
-  // The swaps have the rest, each by what came in for it.
-  const values = await Promise.all(swaps.length > 1 ? swaps.map(worth) : []);
-  const total = values.reduce((a, x) => a + x, 0n);
-  let rest = -left;
+  // The pledges, goals and wraps bring the ask to `mid`; gifts and swaps take it on to `to`.
+  // A gift is worth its transfers at most. No log tells a swap's part: it is the rest,
+  // and when it raised the ask it goes first, so a gift that met the rise counts.
+  const mid = floored(need);
+  const value = [...(await quotesOf(given)).values()].reduce((a, x) => a + x.usd, 0n);
+  let [gift, swapped] = [value < mid - to ? value : mid - to, 0n];
+  if (swaps.length) {
+    const rest = needOf(after) - need + value;
+    const turn = floored(rest > 0n ? need + rest : need - value);
+    [gift, swapped] = rest > 0n ? [turn - to, turn - mid] : [mid - turn, to - turn];
+  }
+  // Covered before and after: nothing moved the ask.
+  if (from === 0n && to === 0n) [gift, swapped] = [0n, 0n];
+
+  if (given.length && gift > 0n) {
+    const senders = [...new Set(given.map((t) => getAddress(t.from)))];
+    const txs = [...new Set(given.map((t) => t.tx))];
+    const named = senders.length === 1 && !same(senders[0], COW_SETTLEMENT) &&
+      senders[0] !== zeroAddress;
+    out.push({
+      cause: {
+        kind: "donation",
+        project,
+        usd: gift,
+        donor: named ? senders[0] : null,
+        tx: txs.length === 1 ? txs[0] : null,
+      },
+      logIndex: given[0].logIndex,
+    });
+  }
+
+  // Several swaps share it by what came in for each.
+  const quotes = await quotesOf(swaps.length > 1 ? swaps.flat() : []);
+  const shares = swaps.map((got) =>
+    got.reduce((a, t) => {
+      const q = quotes.get(currencyOf(t)?.id ?? -1);
+      return q ? a + q.usd * t.value / q.sum : a;
+    }, 0n)
+  );
+  const total = shares.reduce((a, x) => a + x, 0n);
+  let rest = swapped;
   for (const [i, got] of swaps.entries()) {
     const change = i === swaps.length - 1
       ? rest
       : total
-      ? -left * values[i] / total
-      : -left / BigInt(swaps.length);
+      ? swapped * shares[i] / total
+      : swapped / BigInt(swaps.length);
     rest -= change;
     const tokens = new Set(got.map((t) => t.asset.toLowerCase()));
     const token = tokens.size === 1 ? symbolOf(m, got[0]) : null;
@@ -316,7 +354,10 @@ function minimumOf(t: Transfer): bigint {
   return token ? raw(MIN_TOKEN_DONATION[token[0]] ?? 1, token[1][1]) : 0n;
 }
 
-const askOf = (x?: ProjectConfig) => x && x.goalUsd > x.totalUsd ? x.goalUsd - x.totalUsd : 0n;
+/** What a project still needs, below zero past its goal (0n: not on the contract yet). The
+ * contract's ask is this, never below zero. */
+const needOf = (x?: ProjectConfig) => x ? x.goalUsd - x.totalUsd : 0n;
+const floored = (n: bigint) => n > 0n ? n : 0n;
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const symbolOf = (m: VoteManifest, t: Transfer): string | null =>
   t.kind === "eth"

@@ -10,7 +10,7 @@ import { voteTypedData } from "../../shared/vote/typed-data.ts";
 import { contractOwner, recordCall } from "../../shared/vote/record.ts";
 import { kvStateCache, type VoteRound } from "../services/vote-chain.ts";
 import { RelayBudgetError } from "../services/vote-relay-policy.ts";
-import { changeJson, changeLog } from "../services/vote-change-log.ts";
+import { changeJson, changeLog, LogBusy } from "../services/vote-change-log.ts";
 import { currentVote } from "../services/vote-active.ts";
 import { etagOf, matchesEtag } from "./feeds.ts";
 import { chainStates, type StateSource } from "../../shared/vote/chain-states.ts";
@@ -862,12 +862,16 @@ export function voteRoutes(deps: Deps) {
     }
     const d = await dc();
     const { slugs } = d.manifest;
-    const { entries, next, head } = await changeLog(deps.db.kv, d.manifest).page(after, size);
+    const { entries, next, head } = await changeLog(deps.db.kv, d.manifest).page(after, size)
+      .catch((e) => {
+        if (!(e instanceof LogBusy)) throw e;
+        throw fail(503, "busy", "The log is being written; try again in a moment.");
+      });
     const { checked } = head;
     return c.json({
       changes: entries.map((e) => changeJson(e, slugs)),
       next,
-      /** How far the log runs (null: not checked yet). */
+      /** How far the log runs (null: nothing checked yet, or not since a truncation). */
       head: checked && {
         moment: head.moment,
         checkedAt: checked.time,

@@ -258,11 +258,21 @@ export interface Donation {
   amountRaw: string;
   amountUsd: number;
   donor: string;
-  status: "pending" | "confirmed" | "failed";
+  status: "pending" | "confirmed" | "failed" | "swap";
   detail: string;
   source: "tx" | "safe-api";
   createdAt: number;
   confirmedAt: number | null;
+}
+
+/** A swap of the initiative's own money; a TWAP's parts are one. Sold is null when unknown. */
+export interface SwapGroup {
+  soldToken: string | null;
+  sold: number | null;
+  token: string;
+  amount: number;
+  /** In order; a plain swap has one. */
+  parts: { txHash: string; at: number; sold: number | null; amount: number }[];
 }
 
 /** A goal change on a ballot initiative waiting for a round admin to sign it (#149). */
@@ -287,6 +297,8 @@ export interface InitiativePage {
   pct: number;
   pledges: Pledge[];
   donations: Donation[];
+  /** Absent from an API older than the page. */
+  swaps?: SwapGroup[];
   funded: boolean;
   donationsEnabled: boolean;
   ledger: LedgerStatus | null;

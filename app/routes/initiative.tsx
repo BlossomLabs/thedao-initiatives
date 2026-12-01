@@ -319,6 +319,7 @@ export default function Initiative() {
             : (
               <DonationsTable
                 donations={page.donations}
+                swaps={page.swaps}
                 ledger={page.ledger}
                 updating={isUpdatingLedger}
               />

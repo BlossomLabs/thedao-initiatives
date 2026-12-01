@@ -22,6 +22,7 @@ import {
   publicInitiative,
   revisionJson,
   revisionMeta,
+  swapsJson,
 } from "../lib/json.ts";
 import { cleanText, parseGoal, validateForumUrl } from "../lib/validate.ts";
 import { pctOf } from "./board.ts";
@@ -203,16 +204,17 @@ export function initiativeRoutes(deps: Deps) {
     const paused = asked && await deps.maintenance.on();
     const refresh = asked && !paused;
     if (refresh) await refreshLedger(deps, initiative);
-    const [pledges, donations, chainState, revisions, ledger, pausedUntil, ballot] = await Promise
+    const [pledges, rows, chainState, revisions, ledger, pausedUntil, ballot] = await Promise
       .all([
         db.pledges.list(initiative.id),
-        db.donations.list(initiative.id),
+        db.donations.list(initiative.id, false),
         sharedChainState(deps, refresh),
         db.revisions.list(initiative.id, Boolean(user?.isAdmin)),
         ledgerStatus(deps, initiative),
         safeApiPausedUntil(deps),
         ballotFor(db, initiative),
       ]);
+    const donations = rows.filter((d) => d.status === "confirmed");
     // A goal the round has now: the page takes it (#149).
     const settled = await settleOnRead(
       db,
@@ -245,6 +247,7 @@ export function initiativeRoutes(deps: Deps) {
       pct: pctOf(summary.total, initiative.goalUsd),
       pledges: pledges.map((p) => pledgeJson(config, p)),
       donations: donations.map((d) => donationJson(d, decimalsOf)),
+      swaps: swapsJson(rows.filter((d) => d.status === "swap"), decimalsOf),
       funded: Boolean(initiative.goalUsd && summary.total >= initiative.goalUsd),
       donationsEnabled: Boolean(
         tokensUsable(chainState) && initiative.safeAddress && initiative.status === "approved",

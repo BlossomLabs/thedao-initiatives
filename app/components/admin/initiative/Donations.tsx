@@ -54,7 +54,7 @@ export default function Donations(
                         className={`chip st-${
                           d.status === "confirmed"
                             ? "approved"
-                            : d.status === "failed"
+                            : d.status === "failed" || d.status === "swap"
                             ? "rejected"
                             : "pending"
                         }`}

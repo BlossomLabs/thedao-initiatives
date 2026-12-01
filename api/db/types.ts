@@ -1,3 +1,4 @@
+import type { Swap } from "../../shared/swaps.ts";
 import type { Milestone, Sections } from "../../shared/draft/types.ts";
 import type { Stars } from "../../shared/ratings.ts";
 
@@ -126,7 +127,8 @@ export interface Pledge {
   createdAt: number;
 }
 
-export type DonationStatus = "pending" | "confirmed" | "failed";
+/** "swap": the initiative swapped its own money; not a donation. */
+export type DonationStatus = "pending" | "confirmed" | "failed" | "swap";
 
 export interface Donation {
   rfpId: string;
@@ -147,6 +149,8 @@ export interface Donation {
   seenOnChain?: boolean;
   retryAttempts?: number;
   retryAfter?: number;
+  /** On a "swap" row: what was sold; the token and amounts are what came in. */
+  swap?: Swap;
 }
 
 export type CommentType = "suggestion" | "question" | "other";

@@ -230,6 +230,8 @@ export function donateRoutes(deps: Deps) {
     let [recorded, status] = await db.donations.record(initiative.id, txHash, v, "tx");
     if (status === "confirmed") await deps.funding.invalidate(initiative.safeAddress);
     if (status === "already-confirmed") status = "confirmed";
+    // To whoever sent the hash, a swap is simply not a donation (the detail says so).
+    if (status === "swap") status = "failed";
     return c.json({
       status,
       association: association ? await db.terms.association(association.attemptId) : undefined,
@@ -258,7 +260,7 @@ export function donateRoutes(deps: Deps) {
       }
     }
     return c.json({
-      status: row.status,
+      status: row.status === "swap" ? "failed" : row.status,
       detail: donationDetail(row.detail),
       amount: tokenQty(row, decimalsOf),
       token: row.tokenSymbol,

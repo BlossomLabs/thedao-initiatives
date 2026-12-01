@@ -265,3 +265,47 @@ Deno.test("donation scan: a run out of time mid-range keeps the cursor before it
     h.close();
   }
 });
+
+Deno.test("the initiative page groups a TWAP's parts and keeps them out of the donations", async () => {
+  const { h, initiative } = await setup();
+  try {
+    const part = (n: number, validTo: number) =>
+      h.db.donations.record(initiative.id, "0x" + String(n).repeat(64), {
+        found: true,
+        pending: false,
+        ok: false,
+        tokenSymbol: "DAI",
+        tokenAddress: TOKENS.DAI[0],
+        amountRaw: (2660n * 10n ** 18n).toString(),
+        amount: 2660,
+        amountUsd: 2660,
+        donor: "",
+        detail: "a swap",
+        swap: {
+          soldToken: TOKENS.WETH[0].toLowerCase(),
+          soldRaw: (15n * 10n ** 17n).toString(),
+          block: 100 + n,
+          validTo,
+        },
+      });
+    await part(1, 3600);
+    await part(2, 7200);
+    const r = await h.app.request(`/api/initiatives/${initiative.slug}`);
+    const page = await r.json() as {
+      donations: unknown[];
+      swaps: { soldToken: string; sold: number; token: string; amount: number; parts: unknown[] }[];
+      summary: { ledger: number };
+    };
+    assertEquals(page.donations, []);
+    assertEquals(page.summary.ledger, 0);
+    assertEquals(
+      page.swaps.map((g) => [g.sold, g.soldToken, g.amount, g.token, g.parts.length]),
+      [[3, "WETH", 5320, "DAI", 2]],
+    );
+    // A donor who pastes it is told why: to them it is not a donation.
+    const status = await h.app.request(`/api/donate/status/${"0x" + "1".repeat(64)}`);
+    assertEquals((await status.json() as { status: string }).status, "failed");
+  } finally {
+    h.close();
+  }
+});

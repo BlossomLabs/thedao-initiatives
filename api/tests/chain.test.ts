@@ -27,7 +27,7 @@ import {
   recoverPersonalSign,
   SEL_IS_VALID_SIGNATURE,
 } from "../chain/sign.ts";
-import { encodeFunctionData, parseAbi } from "viem";
+import { encodeAbiParameters, encodeFunctionData, parseAbi, parseAbiParameters } from "viem";
 import { parseSiweMessage, verifySiwe } from "../chain/siwe.ts";
 import * as config from "../config.ts";
 import { encodeHex } from "@std/encoding";
@@ -111,6 +111,7 @@ Deno.test("verifyDonationTx: valid USDC transfer", async () => {
   assertEquals(r.donor.toLowerCase(), DONOR);
 });
 
+const E18 = 10n ** 18n;
 const WETH = config.TOKENS.WETH[0];
 const ROUTER = "0x" + "7a".repeat(20);
 const topicOf = (a: string) => "0x" + a.slice(2).toLowerCase().padStart(64, "0");
@@ -119,10 +120,26 @@ const eventLog = (address: string, event: string, indexed: string[] = [], value 
   topics: [eventTopic(event), ...indexed.map(topicOf)],
   data: "0x" + value.toString(16).padStart(64, "0"),
 });
-const cowTrade = (owner: string, address = config.COW_SETTLEMENT) =>
-  eventLog(address, "Trade(address,address,address,uint256,uint256,uint256,bytes)", [owner]);
+const cowTrade = (
+  owner: string,
+  address = config.COW_SETTLEMENT,
+  sold = 4n * E18,
+  validTo = 1_796_000_000,
+) => ({
+  ...eventLog(address, "Trade(address,address,address,uint256,uint256,uint256,bytes)", [owner]),
+  data: encodeAbiParameters(
+    parseAbiParameters("address, address, uint256, uint256, uint256, bytes"),
+    [
+      config.TOKENS.WETH[0] as `0x${string}`,
+      config.TOKENS.DAI[0] as `0x${string}`,
+      sold,
+      1n,
+      0n,
+      `0x${"11".repeat(52)}${validTo.toString(16).padStart(8, "0")}`,
+    ],
+  ),
+});
 const executed = (safe: string) => eventLog(safe, "ExecutionSuccess(bytes32,uint256)");
-const E18 = 10n ** 18n;
 
 Deno.test("verifyDonationTx: a part of a Safe's own CoW TWAP is no donation", async () => {
   const r = await verify(receipt("0x1", [
@@ -135,6 +152,14 @@ Deno.test("verifyDonationTx: a part of a Safe's own CoW TWAP is no donation", as
   assertFalse(r.pending);
   assertFalse(Boolean(r.allowIndexerEth), "the indexer must not credit it either");
   assertStringIncludes(r.detail, "swap");
+  // What was swapped: the order's side from its Trade, the money that came in from here.
+  assertEquals(r.swap, {
+    soldToken: WETH.toLowerCase(),
+    soldRaw: (4n * E18).toString(),
+    block: 100,
+    validTo: 1_796_000_000,
+  });
+  assertEquals([r.tokenSymbol, r.amount, r.donor], ["DAI", 12_000, ""]);
 });
 
 Deno.test("verifyDonationTx: a donor's CoW order that pays the Safe is a donation", async () => {
@@ -162,14 +187,114 @@ Deno.test("verifyDonationTx: a swap in the Safe's own transaction is no donation
   ]));
   assertFalse(token.ok);
   assertStringIncludes(token.detail, "swap");
-  // ETH has no Transfer: the router wraps it.
-  const eth = await verify(receipt("0x1", [
-    eventLog(WETH, "Deposit(address,uint256)", [ROUTER]),
-    transferLog(DAI, ROUTER, SAFE, 100n * E18),
-    executed(SAFE),
-  ]));
-  assertFalse(eth.ok);
-  assertStringIncludes(eth.detail, "swap");
+  assertEquals(token.swap, {
+    soldToken: USDC.toLowerCase(),
+    soldRaw: "100000000",
+    block: 100,
+  });
+});
+
+const EXEC = parseAbi([
+  "function execTransaction(address to, uint256 value, bytes data, uint8 operation, uint256 safeTxGas, uint256 baseGas, uint256 gasPrice, address gasToken, address refundReceiver, bytes signatures)",
+  "function multiSend(bytes transactions)",
+]);
+const ZERO = `0x${"0".repeat(40)}` as const;
+/** The transaction that runs `safe`: one call, or a MultiSend of `calls`. */
+const execTx = (calls: { to: string; value: bigint }[], safe = SAFE) => {
+  const [one] = calls;
+  const batch = calls.length > 1;
+  const packed = "0x" +
+    calls.map((c) =>
+      "00" + c.to.slice(2) + c.value.toString(16).padStart(64, "0") +
+      (2).toString(16).padStart(64, "0") + "abcd"
+    ).join("");
+  return {
+    to: safe,
+    from: DONOR,
+    value: "0x0",
+    input: encodeFunctionData({
+      abi: EXEC,
+      functionName: "execTransaction",
+      args: [
+        (batch ? "0x" + "9a".repeat(20) : one.to) as `0x${string}`,
+        batch ? 0n : one.value,
+        batch
+          ? encodeFunctionData({
+            abi: EXEC,
+            functionName: "multiSend",
+            args: [packed as `0x${string}`],
+          })
+          : "0xabcd",
+        batch ? 1 : 0,
+        0n,
+        0n,
+        0n,
+        ZERO,
+        ZERO,
+        "0x",
+      ],
+    }),
+  };
+};
+const daiIn = () => receipt("0x1", [transferLog(DAI, ROUTER, SAFE, 100n * E18), executed(SAFE)]);
+
+Deno.test("verifyDonationTx: ETH the Safe's own call sends makes it a swap, wrapped or not", async () => {
+  const single = await verify(daiIn(), execTx([{ to: ROUTER, value: E18 }]));
+  assertFalse(single.ok);
+  assertEquals(single.swap, { soldToken: "native", soldRaw: E18.toString(), block: 100 });
+  assertStringIncludes(single.detail, "swap");
+  const batch = await verify(
+    daiIn(),
+    execTx([{ to: USDC, value: 0n }, { to: ROUTER, value: E18 }]),
+  );
+  assertFalse(batch.ok);
+  assertStringIncludes(batch.detail, "swap");
+});
+
+Deno.test("verifyDonationTx: a claim is not hidden by calls that send no ETH", async () => {
+  for (
+    const tx of [
+      execTx([{ to: ROUTER, value: 0n }]),
+      execTx([{ to: USDC, value: 0n }, { to: ROUTER, value: 0n }]),
+      execTx([{ to: SAFE, value: E18 }]),
+      { to: ROUTER, from: DONOR, value: "0x0", input: "0x1234" },
+      { to: SAFE, from: DONOR, value: "0x0", input: "0x6a761202" },
+    ]
+  ) {
+    const r = await verify(daiIn(), tx);
+    assert(r.ok, r.detail);
+  }
+});
+
+Deno.test("verifyDonationTx: someone else's WETH deposit does not hide a claim", async () => {
+  const r = await verify(
+    receipt("0x1", [
+      eventLog(WETH, "Deposit(address,uint256)", [ROUTER], E18),
+      eventLog(WETH, "Deposit(address,uint256)", [SAFE], 0n),
+      transferLog(DAI, ROUTER, SAFE, 100n * E18),
+      executed(SAFE),
+    ]),
+    execTx([{ to: ROUTER, value: 0n }]),
+  );
+  assert(r.ok, r.detail);
+});
+
+Deno.test("verifyDonationTx: an outgoing Transfer after the Safe's execution does not count", async () => {
+  const r = await verify(
+    receipt("0x1", [
+      transferLog(DAI, ROUTER, SAFE, 100n * E18),
+      executed(SAFE),
+      transferLog("0x" + "99".repeat(20), SAFE, ROUTER, 5n),
+    ]),
+    execTx([{ to: ROUTER, value: 0n }]),
+  );
+  assert(r.ok, r.detail);
+});
+
+Deno.test("verifyDonationTx: a Safe's transaction the node can't return yet stays pending", async () => {
+  const r = await verify(daiIn(), null);
+  assertFalse(r.ok);
+  assert(r.pending);
 });
 
 Deno.test("verifyDonationTx: a Safe unwrapping its WETH is no donation", async () => {
@@ -187,10 +312,7 @@ Deno.test("verifyDonationTx: a Safe unwrapping its WETH is no donation", async (
 });
 
 Deno.test("verifyDonationTx: money a Safe claims, sending none, still counts", async () => {
-  const r = await verify(receipt("0x1", [
-    transferLog(DAI, ROUTER, SAFE, 100n * E18),
-    executed(SAFE),
-  ]));
+  const r = await verify(daiIn(), execTx([{ to: ROUTER, value: 0n }]));
   assert(r.ok, r.detail);
 });
 

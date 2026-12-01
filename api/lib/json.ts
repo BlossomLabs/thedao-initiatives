@@ -4,7 +4,8 @@
  */
 import type { Comment, Donation, Initiative, Pledge, Revision } from "../db/types.ts";
 import { LIVE_ROLES, ROLE_ORDER } from "../services/roles.ts";
-import type { Config } from "../config.ts";
+import { type Config, TOKENS } from "../config.ts";
+import { groupSwaps } from "../../shared/swaps.ts";
 import { isStructured } from "../../shared/draft/mod.ts";
 import { type CardRow, pickText } from "../db/initiatives.ts";
 import { categoriesOf } from "../../shared/categories.ts";
@@ -185,6 +186,35 @@ export function donationJson(
     createdAt: d.createdAt,
     confirmedAt: d.confirmedAt,
   };
+}
+
+/** The initiative's swaps for its page: one entry per swap, a TWAP's parts together. */
+export function swapsJson(
+  rows: Donation[],
+  decimalsOf: (sym: string) => number | undefined,
+) {
+  const known = new Map(
+    Object.entries(TOKENS).map(([sym, [address, dec]]) => [address.toLowerCase(), { sym, dec }]),
+  );
+  known.set("native", { sym: "ETH", dec: 18 });
+  return groupSwaps(rows.flatMap((d) => d.swap ? [{ ...d, swap: d.swap }] : [])).map((g) => {
+    const sold = known.get(g[0].swap.soldToken.toLowerCase());
+    const qty = (raw: bigint) => Number(raw) / 10 ** sold!.dec;
+    const raws = g.map((d) => BigInt(d.swap.soldRaw || "0"));
+    return {
+      /** Null when what was sold is unknown. */
+      soldToken: sold?.sym ?? null,
+      sold: sold ? qty(raws.reduce((a, b) => a + b, 0n)) : null,
+      token: g[0].tokenSymbol,
+      amount: g.reduce((n, d) => n + tokenQty(d, decimalsOf), 0),
+      parts: g.map((d, i) => ({
+        txHash: d.txHash,
+        at: d.confirmedAt ?? d.createdAt,
+        sold: sold ? qty(raws[i]) : null,
+        amount: tokenQty(d, decimalsOf),
+      })),
+    };
+  });
 }
 
 export type CommentJson = Record<string, unknown>;

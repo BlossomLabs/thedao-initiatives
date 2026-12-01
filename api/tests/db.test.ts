@@ -354,3 +354,48 @@ Deno.test("rate limit windows, locks, ai budget", async () => {
   assertFalse(await db.meta.aiBudgetOk());
   kv.close();
 });
+
+Deno.test("donations: an initiative's swap is kept apart from its donations", async () => {
+  const { kv, db } = await fresh();
+  try {
+    const base = {
+      found: true,
+      pending: false,
+      ok: true,
+      tokenSymbol: "DAI",
+      tokenAddress: "0xdai",
+      amountRaw: "10",
+      amount: 10,
+      amountUsd: 10,
+      donor: "0xcow",
+      detail: "verified",
+    };
+    const swapped = {
+      ...base,
+      ok: false,
+      donor: "",
+      swap: { soldToken: "0xweth", soldRaw: "1", block: 5 },
+    };
+    const tx = "0x" + "a1".repeat(32);
+    const [row, status] = await db.donations.record("r", tx, swapped);
+    assertEquals([status, row.status, row.swap?.block], ["swap", "swap", 5]);
+    assert(row.confirmedAt);
+    assertEquals(await db.donations.list("r"), []);
+    assertEquals(await db.donations.confirmedTotal("r"), 0);
+    assertEquals((await db.donations.list("r", false)).map((d) => d.status), ["swap"]);
+
+    // One credited as a donation before: checked again, it becomes a swap, date kept.
+    const old = "0x" + "a2".repeat(32);
+    const [was] = await db.donations.record("r", old, base);
+    const [now, s2] = await db.donations.record("r", old, swapped);
+    assertEquals([s2, now.status, now.donor], ["swap", "swap", ""]);
+    assertEquals([now.createdAt, now.confirmedAt], [was.createdAt, was.confirmedAt]);
+    // Anything else never replaces a confirmed donation.
+    const kept = "0x" + "a3".repeat(32);
+    await db.donations.record("r", kept, base);
+    const [, s3] = await db.donations.record("r", kept, { ...base, ok: false });
+    assertEquals(s3, "already-confirmed");
+  } finally {
+    kv.close();
+  }
+});

@@ -162,7 +162,7 @@ export async function scanDonations(
           }
           const initiative = bySafe.get(safe)!;
           const known = await deps.db.donations.get(initiative.id, txHash);
-          if (known?.status === "confirmed") continue;
+          if (known?.status === "confirmed" || known?.status === "swap") continue;
           const v = await deps.chain.verifyDonation(txHash, initiative.safeAddress, {
             getBlockNumber,
           });

@@ -23,12 +23,15 @@ export function donationsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions 
     const tx = txHash.toLowerCase();
     const verifiedStatus: DonationStatus = v.ok
       ? "confirmed"
+      : v.swap
+      ? "swap"
       : v.found && !v.pending
       ? "failed"
       : "pending";
     for (let i = 0; i < 5; i++) {
       const cur = await kv.get<Donation>(K.donation(rfpId, tx));
-      if (cur.value?.status === "confirmed") return [cur.value, "already-confirmed"];
+      // A swap credited as a donation before swaps were told apart: the one way out.
+      if (cur.value?.status === "confirmed" && !v.swap) return [cur.value, "already-confirmed"];
       const t = now();
       const createdAt = cur.value?.createdAt ?? t;
       // Legacy price/confirmation/mempool rows were observed. Only the exact
@@ -57,7 +60,10 @@ export function donationsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions 
           : donationDetail(v.detail),
         source,
         createdAt,
-        confirmedAt: status === "confirmed" ? t : null,
+        confirmedAt: status === "confirmed" || status === "swap"
+          ? cur.value?.confirmedAt ?? t
+          : null,
+        ...(v.swap ? { swap: v.swap } : {}),
         seenOnChain,
         retryAttempts,
         retryAfter: status === "pending" ? t + donationRetryDelay(retryAttempts) : undefined,
@@ -157,5 +163,16 @@ export function donationsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions 
     return out;
   }
 
-  return { get, record, scan, defer, list, byHash, pending, confirmedTotal, totalFor, byDonors };
+  return {
+    get,
+    record,
+    scan,
+    defer,
+    list,
+    byHash,
+    pending,
+    confirmedTotal,
+    totalFor,
+    byDonors,
+  };
 }

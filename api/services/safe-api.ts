@@ -115,7 +115,7 @@ async function creditTx(
   getBlockNumber: () => Promise<number>,
 ): Promise<void> {
   const existing = await deps.db.donations.get(initiative.id, txHash);
-  if (existing?.status === "confirmed") return;
+  if (existing?.status === "confirmed" || existing?.status === "swap") return;
   let v: Verification = await deps.chain.verifyDonation(txHash, initiative.safeAddress, {
     getBlockNumber,
   });
@@ -246,7 +246,7 @@ export async function syncSafe(
         // donor's manual paste of an internal ETH send the RPC path cannot
         // see, which the indexer fallback in creditTx can still credit.
         const known = await deps.db.donations.get(initiative.id, tx);
-        if (known?.status !== "confirmed") {
+        if (known?.status !== "confirmed" && known?.status !== "swap") {
           allKnown = false;
           // Only unknown/pending accepted transfers need a confirmation check.
           // Too-shallow transfers must not advance the cursor. A failed head

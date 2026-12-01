@@ -1,3 +1,4 @@
+import { decodeEventLog, decodeFunctionData, type Hex, parseAbi } from "viem";
 import {
   COW_SETTLEMENT,
   MIN_CONFIRMATIONS,
@@ -12,6 +13,7 @@ import { eventTopic } from "./keccak.ts";
 import { getBlockNumber, type Rpc } from "./rpc.ts";
 import type { UsdRate } from "./price.ts";
 import { PRICE_UNAVAILABLE_DETAIL } from "../lib/donation-detail.ts";
+import type { Swap } from "../../shared/swaps.ts";
 
 export const TRANSFER_TOPIC = eventTopic("Transfer(address,address,uint256)");
 /** Safe v1.3+ `receive()`: emitted by the Safe itself for every ETH it takes in,
@@ -24,8 +26,14 @@ const EXECUTED_TOPICS = new Set([
   eventTopic("ExecutionSuccess(bytes32,uint256)"),
   eventTopic("ExecutionFromModuleSuccess(address)"),
 ]);
-const WETH_DEPOSIT_TOPIC = eventTopic("Deposit(address,uint256)");
 const WETH_WITHDRAWAL_TOPIC = eventTopic("Withdrawal(address,uint256)");
+const COW_TRADE_ABI = parseAbi([
+  "event Trade(address indexed owner, address sellToken, address buyToken, uint256 sellAmount, uint256 buyAmount, uint256 feeAmount, bytes orderUid)",
+]);
+const EXEC_ABI = parseAbi([
+  "function execTransaction(address to, uint256 value, bytes data, uint8 operation, uint256 safeTxGas, uint256 baseGas, uint256 gasPrice, address gasToken, address refundReceiver, bytes signatures)",
+  "function multiSend(bytes transactions)",
+]);
 
 export interface Verification {
   /** Matching metadata is only provided by RPC verification, never indexer fallback. */
@@ -44,6 +52,9 @@ export interface Verification {
   amountUsd: number;
   donor: string;
   detail: string;
+  /** The initiative swapped its own money: not a donation (`ok` is false), and the token
+   * and amounts above are what came in. */
+  swap?: Swap;
 }
 
 export interface VerifyOptions {
@@ -60,31 +71,108 @@ interface Log {
   data?: string;
 }
 
+/** The ETH a Safe's `execTransaction` sends to other addresses: its call's value, or the
+ * values in its MultiSend. Zero for any other input, or one that does not decode. */
+function ethSentBy(input: string, safe: string): bigint {
+  const away = (to: string, value: bigint) => to.toLowerCase() === safe.toLowerCase() ? 0n : value;
+  try {
+    const call = decodeFunctionData({ abi: EXEC_ABI, data: input as Hex });
+    if (call.functionName !== "execTransaction") return 0n;
+    const [to, value, data, operation] = call.args;
+    if (operation === 0) return away(to, value);
+    const inner = decodeFunctionData({ abi: EXEC_ABI, data });
+    if (inner.functionName !== "multiSend") return 0n;
+    // Packed: operation (1 byte), to (20), value (32), data length (32), data.
+    const packed = inner.args[0].slice(2);
+    let sent = 0n;
+    for (let at = 0; at + 170 <= packed.length;) {
+      const value = BigInt("0x" + packed.slice(at + 42, at + 106));
+      const size = Number(BigInt("0x" + packed.slice(at + 106, at + 170)));
+      if (packed.slice(at, at + 2) === "00") {
+        sent += away("0x" + packed.slice(at + 2, at + 42), value);
+      }
+      at += 170 + 2 * size;
+    }
+    return sent;
+  } catch {
+    return 0n;
+  }
+}
+
+type Sold = Omit<Swap, "block">;
+/** One sum when a single token was sold; unknown when several were. */
+function soldOf(sales: { token: string; raw: bigint }[]): Sold {
+  const [first] = sales;
+  return first && sales.every((x) => x.token === first.token)
+    ? { soldToken: first.token, soldRaw: sales.reduce((n, x) => n + x.raw, 0n).toString() }
+    : { soldToken: "", soldRaw: "" };
+}
+
+/** What `safe`'s CoW orders sold, from their Trade logs; one order's expiry too (the
+ * last four bytes of its id), which tells a TWAP's parts. */
+function cowSale(trades: Log[]): Sold {
+  try {
+    const orders = trades.map((l) =>
+      decodeEventLog({
+        abi: COW_TRADE_ABI,
+        data: l.data as Hex,
+        topics: l.topics as [Hex, ...Hex[]],
+      }).args
+    );
+    const sold = soldOf(
+      orders.map((o) => ({ token: o.sellToken.toLowerCase(), raw: o.sellAmount })),
+    );
+    return orders.length === 1
+      ? { ...sold, validTo: Number("0x" + orders[0].orderUid.slice(-8)) }
+      : sold;
+  } catch {
+    return { soldToken: "", soldRaw: "" };
+  }
+}
+
 /**
- * Did `safe` swap its own money in this transaction (a CoW order or TWAP part, a swap
- * through a router, unwrapping WETH)? What arrives then is not a donation. Outgoing
- * transfers count only in a transaction the Safe itself ran: anyone can make a token log
- * a transfer "from" it. A claim it ran that sends nothing out is not a swap.
+ * What `safe` sold when it swapped its own money in this transaction (a CoW order or TWAP
+ * part, a swap through a router, unwrapping WETH), or false: what arrives in a swap is
+ * not a donation. Money out counts only in a transaction the Safe itself ran, logged
+ * before its execution ended: anyone can make a token log a transfer "from" it. ETH out
+ * leaves no log, so it is read from the Safe's own call. A claim it ran that sends
+ * nothing out is not a swap. Null: the node does not return the transaction yet.
  */
-function ownSwap(logs: Log[], safe: string): boolean {
+async function ownSwap(
+  rpc: Rpc,
+  txHash: string,
+  logs: Log[],
+  safe: string,
+): Promise<Sold | false | null> {
   const self = addressTopic(safe);
   const settlement = COW_SETTLEMENT.toLowerCase();
   const weth = TOKENS.WETH[0].toLowerCase();
-  let executed = false;
-  let sent = false;
-  for (const log of logs) {
-    const address = (log.address ?? "").toLowerCase();
-    const [topic, first, second] = (log.topics ?? []).map((t) => t.toLowerCase());
-    if (address === settlement && topic === COW_TRADE_TOPIC && first === self) return true;
-    if (address === safe.toLowerCase() && EXECUTED_TOPICS.has(topic)) executed = true;
-    if (topic === TRANSFER_TOPIC && first === self && second !== self) {
-      if (decodeHexInt(log.data) > 0n) sent = true;
-    }
-    // ETH leaves no Transfer: whoever wraps it for the Safe (a router) logs a Deposit.
-    if (address === weth && topic === WETH_DEPOSIT_TOPIC) sent = true;
-    if (address === weth && topic === WETH_WITHDRAWAL_TOPIC && first === self) sent = true;
+  const address = (log: Log) => (log.address ?? "").toLowerCase();
+  const topic = (log: Log, i: number) => (log.topics?.[i] ?? "").toLowerCase();
+  const trades = logs.filter((l) =>
+    address(l) === settlement && topic(l, 0) === COW_TRADE_TOPIC && topic(l, 1) === self
+  );
+  if (trades.length) return cowSale(trades);
+  const ended = logs.findLastIndex((l) =>
+    address(l) === safe.toLowerCase() && EXECUTED_TOPICS.has(topic(l, 0))
+  );
+  if (ended < 0) return false;
+  const sent = logs.slice(0, ended).filter((l) =>
+    topic(l, 1) === self && decodeHexInt(l.data) > 0n &&
+    ((topic(l, 0) === TRANSFER_TOPIC && topic(l, 2) !== self) ||
+      (address(l) === weth && topic(l, 0) === WETH_WITHDRAWAL_TOPIC))
+  );
+  if (sent.length) {
+    return soldOf(sent.map((l) => ({ token: address(l), raw: decodeHexInt(l.data) })));
   }
-  return executed && sent;
+  const tx = await rpc("eth_getTransactionByHash", [txHash]) as
+    | { to?: string; input?: string }
+    | null;
+  if (!tx) return null;
+  const eth = (tx.to ?? "").toLowerCase() === safe.toLowerCase()
+    ? ethSentBy(tx.input ?? "0x", safe)
+    : 0n;
+  return eth > 0n && { soldToken: "native", soldRaw: eth.toString() };
 }
 
 /**
@@ -99,6 +187,30 @@ export async function verifyDonationTx(
   recipient: string,
   allowedTokens: Record<string, [string, number]>,
   opts: VerifyOptions = {},
+): Promise<Verification> {
+  const found: { sold?: Sold } = {};
+  const r = await verifyIncoming(rpc, usdRate, txHash, recipient, allowedTokens, opts, found);
+  if (!found.sold || r.pending) return r;
+  const { allowIndexerEth: _, ok, ...rest } = r;
+  return {
+    ...rest,
+    ok: false,
+    donor: "",
+    detail: "a swap of the initiative's own money, not a donation",
+    // Nothing accepted came in (a wrap, a payment): there is no swap to show.
+    ...(ok && r.blockNumber ? { swap: { ...found.sold, block: r.blockNumber } } : {}),
+  };
+}
+
+/** What came in, as if donated; `found.sold` is set when the Safe swapped for it. */
+async function verifyIncoming(
+  rpc: Rpc,
+  usdRate: UsdRate,
+  txHash: string,
+  recipient: string,
+  allowedTokens: Record<string, [string, number]>,
+  opts: VerifyOptions,
+  found: { sold?: Sold },
 ): Promise<Verification> {
   const minConf = opts.minConfirmations ?? MIN_CONFIRMATIONS;
   const nativeEth = opts.nativeEth ?? NATIVE_ETH;
@@ -153,10 +265,13 @@ export async function verifyDonationTx(
     return r;
   }
 
-  if (ownSwap(receipt.logs ?? [], recipient)) {
-    r.detail = "a swap of the initiative's own money, not a donation";
+  const swap = await ownSwap(rpc, txHash, receipt.logs ?? [], recipient);
+  if (swap === null) {
+    r.pending = true;
+    r.detail = "transaction details not available yet, will retry";
     return r;
   }
+  if (swap) found.sold = swap;
 
   const byAddr = new Map<string, [string, number]>();
   for (const [sym, [a, dec]] of Object.entries(allowedTokens)) {

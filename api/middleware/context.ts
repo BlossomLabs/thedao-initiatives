@@ -33,6 +33,12 @@ export interface Deps {
   vote?: VoteRound;
   voteEnvironment?: import("../../shared/vote/environment.ts").VoteEnvironment;
   testVoteRound?: (() => Promise<VoteRound | undefined>) & { forget?: () => void };
+  /** The rounds as the change log's job reads them (services/vote-changes-job.ts): through
+   * reads of its own, so that no request waits for its reads or fails with them. */
+  changesRounds?: Record<
+    import("../../shared/vote/environment.ts").VoteEnvironment,
+    () => Promise<VoteRound | undefined>
+  >;
   /** Production resolver, or the environment resolver in a scoped request.
    * Wins over the fixed test dependency `vote`; use `currentVote(deps)`. */
   voteRound?: (() => Promise<VoteRound | undefined>) & { forget?: () => void };

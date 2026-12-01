@@ -49,12 +49,17 @@ export function entryWriter(
     const entry: Entry = {
       ...{ moment, at, moved, amounts },
       block: { block, hash },
-      causes: causes.slice(0, MAX_CAUSES),
+      causes: [...causes],
       final: moment <= o.final.timestamp + 1,
     };
-    while (entry.causes.length && !entryFits(entry, c.picture)) entry.causes.pop();
-    const left = causes.length - entry.causes.length;
-    if (left) o.say(`the entry at ${moment} leaves out ${left} causes of ${causes.length}`);
+    const fits = () => entry.causes.length <= MAX_CAUSES && entryFits(entry, c.picture);
+    while (entry.causes.length && !fits()) {
+      entry.causes.pop();
+      entry.left = causes.length - entry.causes.length;
+    }
+    if (entry.left) {
+      o.say(`the entry at ${moment} leaves out ${entry.left} causes of ${causes.length}`);
+    }
     // A block that isn't final was read by its number.
     if (!entry.final) await o.confirm();
     return entry;

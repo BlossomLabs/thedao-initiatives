@@ -80,24 +80,27 @@ export async function createServer(siteOptions?: SiteOptions) {
   const relayerKey = /^0x[0-9a-fA-F]{64}$/.test(config.voteRelayerKey)
     ? config.voteRelayerKey as `0x${string}`
     : null;
-  const stateMemos = new Map<string, StateSourceMemo>();
-  /** One per round configuration, shared by its pins (each new head block builds a new
+  /** One memo per round configuration, shared by its pins (each new head block builds a new
    * VoteRound): logs, finalized prefixes and searches outlive a pin. */
-  const memoFor = (m: VoteManifest) => {
-    const key = `${m.kind}:${m.chainId}:${m.contract}:${m.configRevision ?? "legacy"}:${
-      m.configAnchor?.hash ?? ""
-    }`;
-    let memo = stateMemos.get(key);
-    if (!memo) {
-      if (stateMemos.size >= 4) stateMemos.delete(stateMemos.keys().next().value!);
-      stateMemos.set(key, memo = stateSourceMemo());
-    }
-    return memo;
+  const memos = (make: () => StateSourceMemo) => {
+    const known = new Map<string, StateSourceMemo>();
+    return (m: VoteManifest) => {
+      const key = `${m.kind}:${m.chainId}:${m.contract}:${m.configRevision ?? "legacy"}:${
+        m.configAnchor?.hash ?? ""
+      }`;
+      let memo = known.get(key);
+      if (!memo) {
+        if (known.size >= 4) known.delete(known.keys().next().value!);
+        known.set(key, memo = make());
+      }
+      return memo;
+    };
   };
-  const stateSourceFor = (m: VoteManifest) =>
-    createStateSource(m, voteRpcUrl(m), undefined, memoFor(m));
+  const siteMemo = memos(stateSourceMemo);
+  // The change log's job shares no read with the requests: a memo joins reads in flight.
+  const jobMemo = memos(() => ({ ...stateSourceMemo(), blockTimes: new Map() }));
   await migrateVoteSettings(db);
-  const activeVote = (environment: "production" | "test") =>
+  const activeVote = (environment: "production" | "test", memoFor = siteMemo) =>
     createActiveVote({
       environment,
       read: () => db.meta.get<VoteRoundSetting>(voteSettingKey(environment)),
@@ -140,7 +143,7 @@ export async function createServer(siteOptions?: SiteOptions) {
           memoFor(m),
         ),
         // Past blocks need an archive node: the round's RPC (RPC_URL / SEPOLIA_RPC_URL) must be one.
-        source: stateSourceFor(m),
+        source: createStateSource(m, voteRpcUrl(m), undefined, memoFor(m)),
         blocks: createBlockSource(
           m,
           voteRpcUrl(m),
@@ -165,6 +168,10 @@ export async function createServer(siteOptions?: SiteOptions) {
     voteEnvironment: "production",
     voteRound: activeVote("production"),
     testVoteRound: activeVote("test"),
+    changesRounds: {
+      production: activeVote("production", jobMemo),
+      test: activeVote("test", jobMemo),
+    },
   };
   // Load the image decoder before the first upload asks for it.
   if (deps.pinata.enabled) warmImageWorker();

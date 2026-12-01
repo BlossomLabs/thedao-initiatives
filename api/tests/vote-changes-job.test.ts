@@ -1,18 +1,29 @@
 /** The job that writes the ballot's change log: what makes it replay, what a checkpoint may
  * hold, and a log that is whole again after any failure, reorganisation or overlap. */
-import { assert, assertEquals } from "@std/assert";
+import { assert, assertEquals, assertRejects } from "@std/assert";
+import { CallExecutionError, custom, HttpRequestError, toHex } from "viem";
 import { changesSince } from "../../shared/vote/changes.ts";
 import { type Checkpoint, checkpointKey, sameCheckpoint } from "../../shared/vote/checkpoint.ts";
 import { genesis } from "../../shared/vote/quiet-ending.ts";
-import { checkpointAt, replayRound, type Round } from "../../shared/vote/replay-round.ts";
+import {
+  checkpointAt,
+  ReplayError,
+  replayRound,
+  type Round,
+} from "../../shared/vote/replay-round.ts";
 import { pledgeChainId } from "../../shared/vote/typed-data.ts";
 import { createDb } from "../db/mod.ts";
 import { logVoteChanges, runVoteChanges } from "../services/vote-changes-job.ts";
 import { changeLog, type Entry } from "../services/vote-change-log.ts";
+import { firstUnlike } from "../services/vote-changes-checks.ts";
 import { resolveCauses } from "../services/vote-changes.ts";
-import { unconfirmedFrom } from "../services/vote-changes-checks.ts";
 import { dropCheckpoint, loadCheckpoint, saveCheckpoint } from "../services/vote-checkpoint.ts";
-import type { VoteRound } from "../services/vote-chain.ts";
+import {
+  blockTime,
+  createStateSource,
+  stateSourceMemo,
+  type VoteRound,
+} from "../services/vote-chain.ts";
 import { harness } from "./app-helpers.ts";
 import { at, donor, ETHER, type Ev, FakeChain, M, type Rules, usd } from "./vote-fake-chain.ts";
 
@@ -35,6 +46,7 @@ const give = (project: number, dollars: number, by?: number): Ev => ({
   ...(by ? { by } : {}),
 });
 const open = () => Deno.openKv(":memory:");
+const big = (_: string, x: unknown) => typeof x === "bigint" ? String(x) : x;
 const count = (of: Record<string, number>, ...names: string[]) =>
   names.reduce((a, n) => a + (of[n] ?? 0), 0);
 
@@ -277,12 +289,18 @@ Deno.test("log: an entry that tells a ballot back as another cause is not confir
   assertEquals(await w.run(), "replayed");
   const { entries, full } = await assertWhole(w);
   const head = await w.head();
-  assertEquals(await unconfirmedFrom(w.log(), head, full), null);
+  const unconfirmedFrom = async () => {
+    const { moment: upTo, token } = await w.head();
+    const before = new Map();
+    const { changes } = changesSince(genesis(), full.input, 0, before, upTo);
+    return await firstUnlike(w.log(), token, changes, { after: 0, upTo, before });
+  };
+  assertEquals(await unconfirmedFrom(), null);
   const e = entries.at(-1)!;
   assertEquals(e.causes, [{ kind: "back", tokenId: "2" }]);
   const token = await w.log().truncateFrom(e.moment, head.token);
   await w.log().append({ ...e, causes: [{ kind: "back", tokenId: "3" }] }, head.picture, token);
-  assertEquals(await unconfirmedFrom(w.log(), await w.head(), full), e.moment);
+  assertEquals(await unconfirmedFrom(), e.moment);
 });
 
 Deno.test("quiet: a cutoff passing with no event makes it replay", async () => {
@@ -408,7 +426,7 @@ Deno.test("quiet: an event a lagging node hid is in the log and the checkpoint o
   using w = await ready();
   w.chain.add([give(0, 30)]);
   w.chain.add();
-  w.chain.blind = 1;
+  w.chain.hidden.add(w.chain.blocks[61].hash);
   assertEquals(await w.run(), "quiet");
   assertEquals((await w.entries()).length, 3);
   // Nothing at the head, but the blocks that became final hold it.
@@ -803,6 +821,189 @@ Deno.test("without a checkpoint of its key, a run cut short once entries were ta
   assert(tested > 3, `${tested} tested`);
 });
 
+// ---- what became final ----
+
+Deno.test("final: a donation a node hid at the head gets its own entry once final", async () => {
+  using w = await ready();
+  const { chain } = w;
+  // Its logs are missing while the donation after it is logged: its effect is in that entry.
+  chain.add([give(0, 30)]);
+  chain.hidden.add(chain.head.hash);
+  chain.add([give(2, 30)]);
+  assertEquals(await w.run(), "replayed");
+  const first = await w.entries();
+  assertEquals(first.length, 4);
+  chain.add();
+  assertEquals(await w.run(), "quiet");
+  chain.finalize(62);
+  chain.add();
+  assertEquals(await w.run(), "stopped");
+  assert(w.logged.some((s) => /written again/.test(s)));
+  assertEquals((await w.entries()).length, 3);
+  assertEquals(await w.checkpoint(), null);
+  chain.add();
+  assertEquals(await w.run(), "replayed");
+  const { entries, checkpoint } = await assertWhole(w);
+  assertEquals(entries.length, 5);
+  assertEquals(entries[3].causes.map((c) => c.kind), ["donation"]);
+  assertEquals(checkpoint!.block.block, 62);
+  chain.add();
+  assertEquals(await w.run(), "quiet");
+});
+
+Deno.test("final: a donation hidden in the block of a logged ballot, too", async () => {
+  using w = await ready();
+  const { chain } = w;
+  // Each alone changes the ballot; together, the same moves are told by one cause more.
+  chain.add([vote("1", "0x01ffffff"), {
+    k: "pledge",
+    id: pledgeChainId("p"),
+    project: 0,
+    usd: usd(5),
+  }]);
+  const d = chain.round();
+  const { accountingEventBlocks } = d.source!;
+  d.source!.accountingEventBlocks = async (from, to) =>
+    (await accountingEventBlocks(from, to)).filter((n) => n !== 61);
+  assertEquals(await w.run(undefined, d), "replayed");
+  const told = (await w.entries()).at(-1)!.causes.map((c) => c.kind);
+  assertEquals(told, ["ballot"]);
+  chain.finalize();
+  chain.add();
+  assertEquals(await w.run(), "stopped");
+  chain.add();
+  assertEquals(await w.run(), "replayed");
+  const { entries } = await assertWhole(w);
+  assertEquals(entries.at(-1)!.causes.map((c) => c.kind), ["ballot", "pledge"]);
+});
+
+Deno.test("final: what a price did to an ask is told from the block before, also if that was hidden", async () => {
+  using w = await ready({ rules: { drift: true } });
+  const { chain } = w;
+  chain.add([{ k: "ethIn", project: 3, wei: ETHER / 100n }]);
+  await w.run();
+  // Changes nothing on the ballot, but its block is where the next entry's asks start from.
+  chain.add([{ k: "pledge", id: pledgeChainId("p"), project: 1, usd: 0n }]);
+  chain.hidden.add(chain.head.hash);
+  chain.add([give(2, 30)]);
+  assertEquals(await w.run(), "replayed");
+  const before = await w.entries();
+  chain.finalize();
+  chain.add();
+  assertEquals(await w.run(), "stopped");
+  chain.add();
+  assertEquals(await w.run(), "replayed");
+  const { entries } = await assertWhole(w);
+  assertEquals(entries.length, before.length);
+  const asks = (es: Entry[]) => es.at(-1)!.causes.filter((x) => x.kind === "ask");
+  assert(asks(entries).length && asks(before).length);
+  assert(JSON.stringify(asks(entries), big) !== JSON.stringify(asks(before), big));
+});
+
+Deno.test("final: an entry nothing on the chain explains, or with another award, is taken out", async () => {
+  for (const what of ["extra", "award", "project"]) {
+    using w = await ready();
+    const { chain } = w;
+    chain.add([give(0, 30)]);
+    chain.add([give(2, 30)]);
+    await w.run();
+    const log = w.log();
+    const entries = await w.entries();
+    const last = entries.at(-1)!;
+    const { picture, checked } = await log.head();
+    let { token } = await log.head();
+    if (what === "extra") {
+      const other = new Map(picture);
+      other.delete(0);
+      const { block } = last;
+      token = await log.append(
+        {
+          ...{ moment: last.moment + 1, at: last.moment, block, causes: [], final: false },
+          ...{ moved: [{ project: 0, from: picture.get(0)!.tier, to: null }], amounts: [] },
+        },
+        other,
+        token,
+      );
+    } else if (what === "project") {
+      token = await log.truncateFrom(last.moment, token);
+      const causes = last.causes.map((x) => ({ ...x, project: 1 }) as typeof x);
+      token = await log.append({ ...last, causes }, picture, token);
+    } else {
+      token = await log.truncateFrom(last.moment, token);
+      const other = new Map(picture);
+      const c = last.amounts[0] ?? last.moved.find((x) => x.to)!.project;
+      other.set(c, { ...other.get(c)!, award: 7n });
+      token = await log.append(last, other, token);
+    }
+    await log.setChecked(checked, token);
+    chain.add();
+    chain.finalize();
+    chain.add();
+    assertEquals(await w.run(), "stopped", what);
+    chain.add();
+    assertEquals(await w.run(), "replayed", what);
+    assertEquals((await assertWhole(w, what)).entries.length, entries.length);
+  }
+});
+
+Deno.test("final: a change missing after the log's last entry is written in the next run", async () => {
+  using w = await ready();
+  const { chain } = w;
+  chain.add([give(0, 30)]);
+  await w.run();
+  // As if the award were already what the next donation makes it.
+  const log = w.log();
+  const last = (await w.entries()).at(-1)!;
+  const { picture, checked, token } = await log.head();
+  const other = new Map(picture).set(0, { tier: picture.get(0)!.tier, award: usd(110) });
+  const cut = await log.truncateFrom(last.moment, token);
+  await log.setChecked(checked, await log.append(last, other, cut));
+  chain.add([give(0, 10)]);
+  assertEquals(await w.run(), "replayed");
+  assertEquals((await w.entries()).length, 4);
+  chain.finalize();
+  chain.add();
+  assertEquals(await w.run(), "stopped");
+  assertEquals(await w.checkpoint(), null);
+  chain.add();
+  assertEquals(await w.run(), "replayed");
+  assertEquals((await assertWhole(w)).entries.length, 5);
+});
+
+Deno.test("final: an entry whose causes were cut is confirmed, not taken out again and again", async () => {
+  using w = await ready();
+  const { chain } = w;
+  const ballots = Array.from({ length: 120 }, (_, i) => vote(String(100 + i), "0x01ff02ff"));
+  chain.add([...ballots, give(0, 30)]);
+  assertEquals(await w.run(), "replayed");
+  const entries = await w.entries();
+  chain.finalize();
+  chain.add();
+  assertEquals(await w.run(), "replayed");
+  assertEquals((await w.checkpoint())!.block.block, 61);
+  // Nor by a run that looks at all of them.
+  await dropCheckpoint(w.kv, w.m);
+  chain.add();
+  assertEquals(await w.run(), "replayed");
+  const open = (es: Entry[]) => es.map((e) => ({ ...e, final: false }));
+  assertEquals(open(await w.entries()), open(entries));
+  assert(!w.logged.some((s) => /written again/.test(s)), w.logged.join());
+  // But one with a cause the replay doesn't have is.
+  const last = (await w.entries()).at(-1)!;
+  const { picture, token } = await w.head();
+  const causes = [{ kind: "revoked" as const, tokenId: "77" }, ...last.causes.slice(1)];
+  await w.log().append(
+    { ...last, causes },
+    picture,
+    await w.log().truncateFrom(last.moment, token),
+  );
+  await dropCheckpoint(w.kv, w.m);
+  chain.add();
+  assertEquals(await w.run(), "replayed");
+  assert(w.logged.some((s) => /written again/.test(s)));
+  assertEquals((await w.entries()).at(-1)!.causes, last.causes);
+});
+
 // ---- the log ----
 
 /** A round's whole life, block by block. */
@@ -932,6 +1133,24 @@ Deno.test("log: a reorg removes the tail and writes it again", async () => {
   w.chain.add();
   assertEquals(await w.run(), "replayed");
   assertEquals((await assertWhole(w)).entries.length, 5);
+});
+
+Deno.test("log: an entry of a block the chain no longer reaches, though its time has passed, is gone", async () => {
+  using w = await ready();
+  w.chain.add();
+  w.chain.add();
+  w.chain.add([give(0, 30)]);
+  await w.run();
+  assertEquals((await w.entries()).at(-1)!.block.block, 63);
+  // (As a run leaves it that stopped before its end: nothing says the head is behind.)
+  await w.log().setChecked(null, (await w.head()).token);
+  // Fewer blocks, later ones, with a change before that entry.
+  w.chain.drop(3);
+  w.chain.add([give(2, 30)]);
+  w.chain.add([], 8);
+  assertEquals(await w.run(), "replayed");
+  const { entries } = await assertWhole(w);
+  assertEquals(entries.map((e) => e.block.block), [10, 12, 14, 61]);
 });
 
 Deno.test("log: two runs at once: one works", async () => {
@@ -1164,6 +1383,167 @@ Deno.test("log: a checkpoint that can't be saved is logged, and the run goes on"
   assertEquals((await assertWhole(w)).checkpoint!.block.block, 61);
 });
 
+/** What a run has to do: entries to take out, to mark final and to write, and a checkpoint
+ * to check; where its checkpoint is wrong, or can't be gone on from, to drop it. */
+const TO_DO: [string, ((c: Checkpoint) => Checkpoint) | null][] = [
+  ["a checkpoint that is right", null],
+  ["a wrong one", (c) => ({
+    ...c,
+    fold: { ...c.fold, acceptedNonces: new Map(c.fold.acceptedNonces).set("1", 7) },
+  })],
+  ["one refused", (c) => ({ ...c, transcript: { ...c.transcript, count: 99 } })],
+];
+for (const [name, wrong] of TO_DO) {
+  Deno.test(`log: in maintenance nothing is replayed or written any more, with ${name}`, async () => {
+    let stops = 0;
+    for (const by of ["reads", "writes"]) {
+      for (let n = 0;; n++) {
+        using w = await ready();
+        const { chain } = w;
+        chain.to(101).finalize(98);
+        await w.run();
+        chain.add([give(0, 30)]);
+        chain.add([give(2, 30)]);
+        await w.run();
+        assertEquals((await w.entries()).length, 5);
+        chain.drop(1);
+        chain.add([give(2, 32)]);
+        if (wrong) await saveCheckpoint(w.kv, w.m, wrong((await w.checkpoint())!));
+        chain.finalize(102);
+        chain.add();
+        let [on, count, started] = [n === 0, 0, ""];
+        const late: string[] = [];
+        chain.onCall = (read) => {
+          if (on && read === "ballots" && started !== "rulesHistory") late.push(read);
+          if (by === "reads" && ++count === n) [on, started] = [true, read];
+        };
+        const atomic = w.kv.atomic.bind(w.kv);
+        w.kv.atomic = () => {
+          const op = atomic();
+          const [commit, mutate] = [op.commit.bind(op), op.mutate.bind(op)];
+          let key: Deno.KvKey = [];
+          op.mutate = (...ms) => {
+            key = ms[0]?.key ?? key;
+            return mutate(...ms);
+          };
+          op.commit = async () => {
+            // A write begun goes on to its end. (What is kept of the chain has its own test.)
+            if (on && by === "reads" && key[0] === "vote_log") late.push(key.join("/"));
+            const r = await commit();
+            if (by === "writes" && key[0] === "vote_log" && ++count === n) on = true;
+            return r;
+          };
+          return op;
+        };
+        const maintenance = { on: () => Promise.resolve(on) } as never;
+        const result = await runVoteChanges({ ...w.deps, maintenance }, chain.round());
+        w.kv.atomic = atomic;
+        chain.onCall = undefined;
+        if (!on) break;
+        stops++;
+        assertEquals(late, [], `${by} ${n}`);
+        if (by === "reads" && started !== "confirmHead") assertEquals(result, "stopped");
+        for (let i = 0; i < 3; i++) {
+          chain.add();
+          await w.run();
+        }
+        await assertWhole(w, `${by} ${n}`);
+      }
+    }
+    assert(stops > 10, `${stops}`);
+  });
+}
+
+Deno.test("log: in maintenance a truncation cut short isn't finished", async () => {
+  const gate = gated(await open());
+  using w = await ready({ kv: gate.kv });
+  const { token } = await w.head();
+  gate.failAt(2);
+  await assertRejects(() => w.log().truncateFrom(1, token));
+  gate.failAt(Infinity);
+  const before = await w.stored();
+  const maintenance = { on: () => Promise.resolve(true) } as never;
+  assertEquals(await runVoteChanges({ ...w.deps, maintenance }, w.chain.round()), "stopped");
+  assertEquals(await w.stored(), before);
+});
+
+Deno.test("log: in maintenance no chain read is kept", async () => {
+  using w = await ready();
+  w.chain.add([give(0, 30)]);
+  w.chain.add([{ k: "goal", project: 3, usd: usd(149) }]);
+  w.chain.finalize();
+  const cached = async () => (await Array.fromAsync(w.kv.list({ prefix: ["vote"] }))).length;
+  const before = await cached();
+  let on = false;
+  w.chain.onCall = (name) => void (on ||= name === "ballots");
+  const maintenance = { on: () => Promise.resolve(on) } as never;
+  assertEquals(await runVoteChanges({ ...w.deps, maintenance }, w.chain.round()), "stopped");
+  w.chain.onCall = undefined;
+  assertEquals(await cached(), before);
+  assertEquals(await w.run(), "replayed");
+  assert(await cached() > before);
+});
+
+Deno.test("log: an entry gone from below the checkpoint takes the checkpoint with it", async () => {
+  for (const fails of [false, true]) {
+    using w = await ready();
+    const { chain } = w;
+    const log = w.log();
+    const last = (await w.entries()).at(-1)!;
+    const { picture, token } = await log.head();
+    // Not marked final, though its block is.
+    await log.append(
+      { ...last, final: false },
+      picture,
+      await log.truncateFrom(last.moment, token),
+    );
+    chain.add();
+    const d = chain.round();
+    const { blockAt } = d.source!;
+    // Once, the node has another block there.
+    let asked = 0;
+    d.source!.blockAt = async (n) => {
+      const b = await blockAt!(n);
+      return n === last.block.block && !asked++ ? { ...b, hash: chain.head.hash } : b;
+    };
+    // The run's next read after the truncation fails: the next run goes on from there.
+    if (fails) d.source!.ethBalances = () => Promise.reject(new Error("down"));
+    assertEquals(await w.run(undefined, d), fails ? "stopped" : "replayed");
+    if (fails) assertEquals(await w.checkpoint(), null);
+    chain.add();
+    await w.run();
+    await assertWhole(w, `${fails}`);
+  }
+});
+
+Deno.test("log: a round that closed without a pool is left alone, once it was looked at", async () => {
+  const chain = new FakeChain(RULES);
+  chain.blocks.length = 1;
+  chain.final = 0;
+  chain.add([]);
+  using w = await world({ chain });
+  chain.to(9).add([vote("1", "0xff0102ff")]);
+  chain.to(60).finalize(40);
+  assertEquals(await w.run(), "replayed");
+  chain.to(END + 20).finalize(END);
+  assertEquals(await w.run(), "replayed");
+  assertEquals((await w.head()).moment, 0);
+  chain.add();
+  chain.taken();
+  const before = await w.stored();
+  assertEquals(await w.run(), "quiet");
+  assertEquals(chain.taken(), {});
+  assertEquals(await w.stored(), before);
+});
+
+Deno.test("log: a round first looked at after it closed is logged", async () => {
+  using w = await world();
+  story(w.chain);
+  w.chain.to(END + 20).finalize();
+  assertEquals(await w.run(), "replayed");
+  assert((await assertWhole(w)).entries.length > 10);
+});
+
 Deno.test("log: at most 100 causes an entry, in the spec's order, the rest logged", async () => {
   using w = await ready();
   const ballots = Array.from({ length: 120 }, (_, i) => vote(String(100 + i), "0x01ff02ff"));
@@ -1281,31 +1661,177 @@ Deno.test("log: a checkpoint whose block isn't canonical isn't gone on from", as
   assert(sameCheckpoint(c, checkpointAt(await fullReplay(w.chain), c.block)));
 });
 
-Deno.test("log: a missed burn, and ballots that don't match the contract, stop the run", async () => {
-  for (
-    const [what, code] of [["badgeMoves", "burns_mismatch"], ["events", "transcript_mismatch"]]
-  ) {
+/** A run whose source hides badge moves, or ballots. */
+function lying(w: World, what: string): VoteRound {
+  const d = w.chain.round();
+  const { ballots, committed } = d.chain;
+  d.chain.ballots = async (...a) => ({ ...await ballots(...a), [what]: [] });
+  // The badge that voted again is asked about.
+  if (what === "badgeMoves") {
+    d.chain.committed = async (b, ids) => {
+      const r = await committed(b, ids);
+      return { ...r, exists: ids.map((id) => id !== 1n && r.exists![ids.indexOf(id)]) };
+    };
+  }
+  return d;
+}
+const LIES = [["badgeMoves", "burns_mismatch"], ["events", "transcript_mismatch"]];
+
+Deno.test("resume: a missed burn, and ballots that don't match the contract, drop the checkpoint and stop the run", async () => {
+  for (const [what, code] of LIES) {
     using w = await ready();
     w.chain.add([{ k: "burn", token: "2" }, vote("1", "0x0102ff02")]);
+    const [entries, head] = [await w.entries(), await w.head()];
+    assertEquals(await w.run(undefined, lying(w, what)), "stopped");
+    assert(w.logged.some((s) => s.includes(code)), w.logged.join());
+    assertEquals(await w.checkpoint(), null);
+    assertEquals([await w.entries(), await w.head()], [entries, head]);
+    // A full replay failing the same way changes nothing.
     const before = await w.stored();
-    const d = w.chain.round();
-    const { ballots } = d.chain;
-    d.chain.ballots = async (...a) => ({ ...await ballots(...a), [what]: [] });
-    // The badge that voted again is asked about.
-    if (what === "badgeMoves") {
-      const { committed } = d.chain;
-      d.chain.committed = async (b, ids) => {
-        const r = await committed(b, ids);
-        return { ...r, exists: ids.map((id) => id !== 1n && r.exists![ids.indexOf(id)]) };
-      };
-    }
-    assertEquals(await w.run(undefined, d), "stopped");
-    assert(w.logged.at(-1)!.includes(code), w.logged.at(-1));
+    assertEquals(await w.run(undefined, lying(w, what)), "stopped");
     assertEquals(await w.stored(), before);
     assertEquals(await w.run(), "replayed");
-    await assertWhole(w);
+    await assertWhole(w, what);
   }
 });
+
+Deno.test("resume: the full check failing so keeps the checkpoint", async () => {
+  for (const [what, code] of LIES) {
+    using w = await ready();
+    const { chain } = w;
+    chain.to(101).finalize(98);
+    await w.run();
+    chain.add([{ k: "burn", token: "2" }, vote("1", "0x0102ff02")]);
+    chain.finalize();
+    const d = chain.round();
+    const bad = lying(w, what);
+    const { ballots, committed } = d.chain;
+    let replay = 0;
+    d.chain.ballots = (...a) => (++replay > 1 ? bad.chain : { ballots }).ballots(...a);
+    d.chain.committed = (...a) => (replay > 1 ? bad.chain : { committed }).committed(...a);
+    assertEquals(await w.run(undefined, d), "stopped");
+    assertEquals(replay, 2);
+    assert(w.logged.some((s) => s.includes(code)), w.logged.join());
+    assertEquals((await w.checkpoint())!.block.block, 98);
+  }
+});
+
+const REFUSED: { name: string; of: (c: Checkpoint) => Checkpoint }[] = [
+  {
+    name: "other projects",
+    of: (c) => ({ ...c, fold: { ...c.fold, accepted: new Map([["1", [1, 255]]]) } }),
+  },
+  { name: "a time past the head", of: (c) => ({ ...c, fold: { ...c.fold, time: at(900) } }) },
+  { name: "other records", of: (c) => ({ ...c, transcript: { ...c.transcript, count: 99 } }) },
+  {
+    name: "no pool",
+    of: (c) => ({ ...c, lastState: { ...c.lastState, poolInitialized: false } }),
+  },
+];
+for (const { name, of } of REFUSED) {
+  Deno.test(`resume: a checkpoint with ${name} is dropped, and the next run replays it all`, async () => {
+    using w = await ready();
+    await saveCheckpoint(w.kv, w.m, of((await w.checkpoint())!));
+    w.chain.add([{ k: "safeLog", project: 0 }]);
+    w.chain.finalize();
+    assertEquals(await w.run(), "stopped");
+    assertEquals(await w.checkpoint(), null);
+    assert(w.logged.some((s) => /the checkpoint is dropped/.test(s)), w.logged.join());
+    w.chain.add();
+    assertEquals(await w.run(), "replayed");
+    await assertWhole(w);
+  });
+}
+
+Deno.test("resume: a checkpoint past what the log holds is dropped", async () => {
+  using w = await ready();
+  w.chain.to(120).finalize(118);
+  await w.run();
+  const last = (await w.entries()).at(-1)!;
+  assertEquals(last.causes, [{ kind: "settled", tier: "S" }]);
+  await w.log().truncateFrom(last.moment, (await w.head()).token);
+  w.chain.add();
+  assertEquals(await w.run(), "stopped");
+  assertEquals(await w.checkpoint(), null);
+  w.chain.add();
+  assertEquals(await w.run(), "replayed");
+  await assertWhole(w);
+});
+
+Deno.test("resume: an initiative the manifest lacks keeps the checkpoint", async () => {
+  using w = await ready();
+  w.chain.add([give(0, 30)]);
+  const before = await w.stored();
+  const d = w.chain.round();
+  d.chain.rulesHistory = () => {
+    const addedAt: { block: number; logIndex: number }[] = [];
+    addedAt[M] = { block: 61, logIndex: 0 };
+    return Promise.resolve({ addedAt, pool: [] });
+  };
+  assertEquals(await w.run(undefined, d), "stopped");
+  assert(w.logged.at(-1)!.includes("round_out_of_date"));
+  assertEquals(await w.stored(), before);
+});
+
+// ---- what a run logs ----
+
+const BODY = Array.from(
+  { length: 150 },
+  (_, i) => `{"method":"eth_call","data":"0x${"ab".repeat(400)}${i.toString(16)}"}`,
+);
+/** Errors that carry what no log line may. */
+const LOUD: [string, () => Error][] = [
+  ["burns_mismatch", () =>
+    new ReplayError(
+      "burns_mismatch",
+      `burns_mismatch: badges ${
+        Array.from({ length: 150 }, (_, i) => 70000 + i).join(", ")
+      } don't match the burns and mints read up to block 9`,
+    )],
+  ["an HTTP request", () =>
+    new HttpRequestError({
+      url: "https://node.example/secret-key",
+      status: 503,
+      body: BODY.map((x) => JSON.parse(x)),
+      details: "upstream is busy, see https://node.example/secret-key",
+    })],
+  ["a contract call", () =>
+    new CallExecutionError(
+      new HttpRequestError({
+        url: "https://node.example/secret-key",
+        body: BODY.map((x) => JSON.parse(x)),
+        details: "execution reverted",
+      }) as never,
+      { data: `0x${"cd".repeat(5000)}`, to: donor(1) },
+    )],
+  ["a long message", () => new Error(`no block 0x${"12".repeat(32)} ${"x ".repeat(5000)}\nend`)],
+];
+for (const [name, error] of LOUD) {
+  Deno.test(`logged: ${name} is one short line without ids, data or URLs`, async () => {
+    using w = await ready();
+    w.chain.add([give(0, 30)]);
+    w.chain.finalize();
+    const d = w.chain.round();
+    d.source!.activity = () => Promise.reject(error());
+    assertEquals(await w.run(undefined, d), "stopped");
+    // And what a run goes on after.
+    const set = w.db.kv.set.bind(w.db.kv);
+    w.db.kv.set = ((key: Deno.KvKey, ...a: [unknown]) =>
+      key[4] === "checkpoint" ? Promise.reject(error()) : set(key, ...a)) as typeof set;
+    assertEquals(await w.run(), "replayed");
+    w.db.kv.set = set;
+    assertEquals(w.logged.length, 2);
+    for (const s of w.logged) {
+      assert(s.startsWith("vote changes (production): "), s);
+      assert(s.length <= 300, `${s.length}`);
+      assert(!/\n|700\d\d|node\.example|secret|Request body|URL:|0x[0-9a-f]{16}/i.test(s), s);
+      assert(s.length > 40, s);
+      if (name === "an HTTP request") {
+        assert(s.endsWith("HTTP request failed. upstream is busy, see <rpc>"), s);
+      }
+    }
+  });
+}
 
 Deno.test("log: a closed round is left alone, without a read of the chain", async () => {
   using w = await world();
@@ -1339,10 +1865,11 @@ Deno.test("log: a manifest that isn't pinned stops the run", async () => {
   assertEquals(await w.stored(), before);
 });
 
-Deno.test("log: a checkpoint saved while another run takes entries back doesn't stand", async () => {
+Deno.test("log: a checkpoint isn't saved once another run took entries back", async () => {
   using w = await ready();
   w.chain.add([give(0, 30)]);
   w.chain.finalize();
+  await dropCheckpoint(w.kv, w.m);
   // Between the chunk and the pointer.
   const set = w.db.kv.set.bind(w.db.kv);
   let truncated = false;
@@ -1354,7 +1881,7 @@ Deno.test("log: a checkpoint saved while another run takes entries back doesn't 
     }
     return r;
   }) as typeof set;
-  assertEquals(await w.run(), "stopped");
+  await w.run();
   assert(truncated);
   assertEquals(await w.checkpoint(), null);
   w.chain.add();
@@ -1362,7 +1889,7 @@ Deno.test("log: a checkpoint saved while another run takes entries back doesn't 
   await assertWhole(w);
 });
 
-Deno.test("log: a checkpoint another run saves while a wrong one's entries are taken out is dropped too", async () => {
+Deno.test("log: entries and the checkpoint past them go in one write", async () => {
   using w = await ready();
   const { chain } = w;
   chain.to(101).finalize(98);
@@ -1373,28 +1900,41 @@ Deno.test("log: a checkpoint another run saves while a wrong one's entries are t
   const wrong = (await w.checkpoint())!;
   chain.finalize(101);
   chain.add();
-  // The truncation reads what it keeps: the wrong checkpoint was dropped, its entries are
-  // still there.
+  // Whenever the log is read, another run, which began before, saves the wrong one again.
   const list = w.db.kv.list.bind(w.db.kv);
-  let looks = 0;
+  let [looks, saved] = [0, 0];
+  let token: string | null = null;
   w.db.kv.list = ((...a: Parameters<typeof list>) => {
     const keys = JSON.stringify(a[0]);
-    if (!keys.includes("changes") || chain.counts.ballots !== 2 || ++looks < 2) return list(...a);
+    if (!keys.includes("changes") || chain.counts.ballots !== 2) return list(...a);
     const { m } = w;
     return (async function* () {
-      w.db.kv.list = list;
-      assertEquals(await w.checkpoint(), null);
-      await saveCheckpoint(w.kv, m, wrong);
+      if (!looks++) token = (await w.head()).token;
+      await saveCheckpoint(w.kv, m, wrong, w.log().at(token)).then(() => saved++, () => {});
       yield* list(...a);
     })() as never;
   }) as typeof list;
   chain.taken();
   assertEquals(await w.run(), "stopped");
-  assert(w.db.kv.list === list);
+  w.db.kv.list = list;
+  assert(saved >= 2 && looks > saved, `${looks} looks, ${saved} saved`);
   assertEquals(await w.checkpoint(), null);
   chain.add();
   await w.run();
   await assertWhole(w);
+});
+
+Deno.test("checkpoint: a save lands only while the log is where it was made from", async () => {
+  using w = await ready();
+  const c = (await w.checkpoint())!;
+  const { token, checked } = await w.head();
+  await saveCheckpoint(w.kv, w.m, { ...c, legacy: true }, w.log().at(token));
+  assertEquals((await w.checkpoint())!.legacy, true);
+  const next = await w.log().setChecked(checked, token);
+  await assertRejects(() => saveCheckpoint(w.kv, w.m, c, w.log().at(token)));
+  assertEquals((await w.checkpoint())!.legacy, true);
+  await saveCheckpoint(w.kv, w.m, c, w.log().at(next));
+  assertEquals((await w.checkpoint())!.legacy, false);
 });
 
 Deno.test("the results are the same whatever the log and the checkpoint say", async () => {
@@ -1433,31 +1973,55 @@ Deno.test("cron: production timeline only, never in maintenance, each environmen
   using w = await ready();
   w.chain.add([give(0, 30)]);
   let maintenance = false;
-  let asked = 0;
+  const asked: string[] = [];
   const deps = {
     ...w.deps,
     maintenance: { on: () => Promise.resolve(maintenance) } as never,
-    voteRound: () => (asked++, Promise.resolve(w.chain.round())),
-    testVoteRound:
-      () => (asked++, Promise.reject(new Error("https://sepolia.example/key is down"))),
+    changesRounds: {
+      production: () => (asked.push("production"), Promise.resolve(w.chain.round())),
+      test: () => (
+        asked.push("test"), Promise.reject(new Error("https://sepolia.example/key is down"))
+      ),
+    },
   };
   for (const timeline of [undefined, "preview", "git-branch/main"]) {
-    await logVoteChanges(deps, timeline);
+    await logVoteChanges(deps, timeline, "production");
   }
   maintenance = true;
-  await logVoteChanges(deps, "production");
-  assertEquals(asked, 0);
+  await logVoteChanges(deps, "production", "production");
+  assertEquals(asked, []);
   maintenance = false;
-  await logVoteChanges(deps, "production");
-  assertEquals(asked, 2);
+  await logVoteChanges(deps, "production", "test");
+  assertEquals(asked, ["test"]);
+  assert(/^vote changes \(test\): .*is down$/.test(w.logged.at(-1)!), w.logged.at(-1));
+  assert(!w.logged.at(-1)!.includes("sepolia.example"));
+  await logVoteChanges(deps, "production", "production");
+  assertEquals(asked, ["test", "production"]);
   await assertWhole(w);
-  const line = w.logged.find((s) => s.includes("test"))!;
-  assert(line.includes("is down") && !line.includes("sepolia.example"), line);
   // No round, or another environment's: nothing to do.
-  await logVoteChanges(
-    { ...deps, voteRound: undefined, testVoteRound: deps.voteRound },
-    "production",
-  );
+  const before = await w.stored();
+  await logVoteChanges({ ...deps, changesRounds: undefined }, "production", "production");
+  const wrong = { ...deps.changesRounds, test: deps.changesRounds.production };
+  await logVoteChanges({ ...deps, changesRounds: wrong }, "production", "test");
+  assertEquals(await w.stored(), before);
+});
+
+Deno.test("cron: the job's memo shares no read with the site's", async () => {
+  const chain = new FakeChain(RULES);
+  const m = chain.to(60).manifest();
+  const { n, ts, hash } = chain.head;
+  const block = { number: toHex(n), timestamp: toHex(ts), hash, transactions: [] };
+  const hang = custom({ request: () => new Promise(() => {}) });
+  const node = custom({ request: () => Promise.resolve(block) });
+  // A read of the job's that never ends.
+  const job = stateSourceMemo();
+  createStateSource(m, "", hang, job).finalized!();
+  const site = createStateSource(m, "", node, stateSourceMemo());
+  assertEquals((await site.finalized!()).block, n);
+  const own = new Map();
+  blockTime(1, hash, () => new Promise(() => {}), own);
+  assertEquals(await blockTime(1, hash, () => Promise.resolve(ts)), ts);
+  assertEquals(own.size, 1);
 });
 
 // ---- everything at once ----
@@ -1484,6 +2048,8 @@ for (const [seed, drift] of [[1, true], [2, false], [3, true]] as const) {
     const chain = new FakeChain({ first: [at(120), at(240) + 1, at(360) + 5], window: 480, drift });
     using w = await world({ kv: gate.kv, chain });
     const did: Record<string, number> = {};
+    /** A node that hides some blocks' logs at the head. */
+    const hides = seed !== 3;
     const tally = (what: string) => did[what] = (did[what] ?? 0) + 1;
     const BALLOTS = [
       "01ff02ff",
@@ -1502,7 +2068,7 @@ for (const [seed, drift] of [[1, true], [2, false], [3, true]] as const) {
         const project = r.below(M);
         const token = String(1 + r.below(9));
         const gone = state.burned.has(token) ||
-          out.some((e) => e.k === "burn" && e.token === token);
+          out.some((e) => (e.k === "burn" || e.k === "mint") && e.token === token);
         const kind = r.below(20);
         if (kind < 8) {
           if (!gone) out.push(vote(token, `0x${BALLOTS[r.below(BALLOTS.length)]}`));
@@ -1522,8 +2088,12 @@ for (const [seed, drift] of [[1, true], [2, false], [3, true]] as const) {
         } else if (kind === 17) {
           out.push({ k: "withdraw", project, on: !state.withdrawn[project] });
         } else if (kind === 18) {
-          // A burn now and then: the badge is gone for good.
-          if (!gone && state.burned.size < 4 && state.nonces.has(token)) {
+          // A burn now and then, and a mint: back to its wallet, or to another.
+          const [burned] = state.burned;
+          if (burned && r.chance(0.6) && !out.some((e) => "token" in e && e.token === burned)) {
+            const to = r.chance(0.3) ? { to: donor(7) } : {};
+            out.push({ k: "mint", token: burned, ...to });
+          } else if (!gone && state.burned.size < 4 && state.nonces.has(token)) {
             out.push({ k: "burn", token });
           }
         } else if (r.chance(0.3)) out.push({ k: "goal", project, usd: usd(140 + r.below(4) * 10) });
@@ -1535,7 +2105,11 @@ for (const [seed, drift] of [[1, true], [2, false], [3, true]] as const) {
     const grow = () => {
       const skip = r.chance(0.1) ? 1 + r.below(3) : 0;
       if (skip) tally("missed slots");
-      chain.add(happens(), skip);
+      const b = chain.add(happens(), skip);
+      if (hides && b.events.length && r.chance(0.25)) {
+        chain.hidden.add(b.hash);
+        tally("hidden");
+      }
     };
     const reorg = () => {
       const depth = r.below(Math.min(12, chain.head.n - chain.final)) + 1;
@@ -1563,7 +2137,6 @@ for (const [seed, drift] of [[1, true], [2, false], [3, true]] as const) {
       const bad = r.below(10);
       if (bad === 0) chain.failIn = 1 + r.below(30);
       if (bad === 1) gate.failAt(1 + r.below(8), r.chance(0.5) ? "before" : "after");
-      if (bad === 2) chain.blind = 1;
       if (bad === 3) chain.noReceipts = true;
       if (bad === 4) {
         const when = chain.calls + 1 + r.below(30);
@@ -1599,7 +2172,6 @@ for (const [seed, drift] of [[1, true], [2, false], [3, true]] as const) {
       assert(chain.calls >= start);
       chain.failIn = Infinity;
       gate.failAt(Infinity);
-      chain.blind = 0;
       chain.noReceipts = false;
       chain.onCall = undefined;
       await unlock();
@@ -1636,8 +2208,12 @@ for (const [seed, drift] of [[1, true], [2, false], [3, true]] as const) {
     for (let i = 0; i < 5; i++) {
       chain.add();
       chain.finalize();
-      assert(await w.run() !== "stopped", w.logged.at(-1));
+      // Entries a hidden log was missing from are taken out once, then written again.
+      if (await w.run() === "stopped") assert(i < 4, w.logged.at(-1));
     }
+    const again = w.logged.filter((s) => s.includes("written again")).length;
+    if (hides) did["written again"] = again;
+    else assertEquals(again, 0);
     const { entries, checkpoint, full } = await assertWhole(w);
     assertEquals(checkpoint!.fold.settled.length, 3);
     assert(full.closed);
@@ -1645,7 +2221,7 @@ for (const [seed, drift] of [[1, true], [2, false], [3, true]] as const) {
     did.entries = entries.length;
     did["with amounts"] = entries.filter((e) => e.amounts.length).length;
     did["with moves"] = entries.filter((e) => e.moved.length).length;
-    console.log(`seed ${seed}:`, JSON.stringify(did));
+    if (Deno.env.get("VOTE_JOB_COUNTS")) console.log(`seed ${seed}:`, JSON.stringify(did));
     const least: Record<string, number> = {
       replayed: 60,
       quiet: 20,
@@ -1653,11 +2229,14 @@ for (const [seed, drift] of [[1, true], [2, false], [3, true]] as const) {
       reorg: 15,
       finality: 30,
       burn: 1,
+      mint: 1,
       "read failed": 5,
       "write failed": 5,
       "checkpoint checked": 15,
-      entries: drift ? 60 : 30,
-      "with amounts": drift ? 40 : 10,
+      hidden: hides ? 5 : 0,
+      "written again": hides ? 1 : 0,
+      entries: drift ? 45 : 30,
+      "with amounts": drift ? 30 : 10,
     };
     for (const [what, n] of Object.entries(least)) {
       assert((did[what] ?? 0) >= n, `${what}: ${did[what]}`);

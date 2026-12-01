@@ -16,6 +16,8 @@ import { roundPrefix } from "./vote-checkpoint.ts";
 export type Entry = Omit<Change, "picture" | "block" | "causes"> & {
   block: { block: number; hash: Hex };
   causes: LoggedCause[];
+  /** How many causes were left out, where an entry couldn't hold them all. */
+  left?: number;
   final: boolean;
 };
 /** The block the last job run looked at, and what it compares the next one with. */
@@ -62,6 +64,7 @@ const entryOf = ({ after: _, ...e }: Stored): Entry => e;
 const storedOf = (e: Entry, picture: Picture): Stored => ({
   ...{ moment: e.moment, at: e.at, block: e.block, causes: e.causes },
   ...{ moved: e.moved, amounts: e.amounts, final: e.final },
+  ...(e.left ? { left: e.left } : {}),
   after: new Map(
     [...e.moved.map((x) => x.project), ...e.amounts].map((p) => [p, picture.get(p) ?? null]),
   ),
@@ -91,9 +94,18 @@ export function changeLog(kv: Deno.Kv, m: VoteManifest) {
     if (!done.ok) throw moved();
     return done.versionstamp;
   };
-  const writeHead = async (read: HeadEntry, value: StoredHead): Promise<HeadEntry> => {
+  /** `gone`: keys deleted in the same write. */
+  const writeHead = async (
+    read: HeadEntry,
+    value: StoredHead,
+    gone: Deno.KvKey[] = [],
+  ): Promise<HeadEntry> => {
     const bytes = encode(value);
-    return { ...read, value, versionstamp: await commit(read, (op) => op.set(headKey, bytes)) };
+    const versionstamp = await commit(
+      read,
+      (op) => gone.reduce((o, key) => o.delete(key), op.set(headKey, bytes)),
+    );
+    return { ...read, value, versionstamp };
   };
   /** The entries stamped from `from` to `to`, both included. */
   const list = (from: number, to: number, opts: Deno.KvListOptions = {}) =>
@@ -135,6 +147,21 @@ export function changeLog(kv: Deno.Kv, m: VoteManifest) {
     throw new LogBusy("change log: it kept changing while it was read");
   };
 
+  /** The ballot after the entries up to `moment`, and the last one's moment (0: none). */
+  const ballotAt = async (moment: number): Promise<{ last: number; picture: Picture }> => {
+    const ballot: Stored["after"] = new Map();
+    let last = 0;
+    for await (const e of list(1, moment)) {
+      const stored = decode<Stored>(e.value);
+      for (const [p, x] of stored.after) ballot.set(p, x);
+      last = stored.moment;
+    }
+    const picture: Picture = new Map(
+      [...ballot].flatMap(([p, x]) => x ? [[p, x] as const] : []).sort(([a], [b]) => a - b),
+    );
+    return { last, picture };
+  };
+
   /** The entries not final yet, oldest first. */
   const openOnes = async ({ moment }: StoredHead) => {
     const out: { key: Deno.KvKey; value: Stored }[] = [];
@@ -153,6 +180,15 @@ export function changeLog(kv: Deno.Kv, m: VoteManifest) {
   return {
     async head(): Promise<LogHead & { token: Token }> {
       return logHead(await readHead());
+    },
+
+    /** What another write checks, to land only while the log is at `token`. */
+    at: (token: Token): Deno.AtomicCheck => ({ key: headKey, versionstamp: token }),
+
+    /** The ballot after the last entry at or before `moment`. */
+    async pictureAt(moment: number): Promise<{ picture: Picture; token: Token }> {
+      const { head, value } = await reading((h) => ballotAt(Math.min(moment, h.moment)));
+      return { picture: value.picture, token: head.versionstamp };
     },
 
     /** Finishes a truncation that was cut short. A run begins with it: until then every
@@ -187,22 +223,14 @@ export function changeLog(kv: Deno.Kv, m: VoteManifest) {
     },
 
     /** Takes out the entries from `moment` on. The head goes back first, in one write: a
-     * run cut short leaves only entries nobody is shown, for `tidy`. */
-    async truncateFrom(moment: number, token: Token): Promise<Token> {
+     * run cut short leaves only entries nobody is shown, for `tidy`. `gone`: keys deleted
+     * in that one write (what must not outlive the entries). */
+    async truncateFrom(moment: number, token: Token, gone: Deno.KvKey[] = []): Promise<Token> {
       const head = await headAt(token);
       if (moment > head.value.moment) return token;
-      const ballot: Stored["after"] = new Map();
-      let last = 0;
-      for await (const e of list(1, moment - 1)) {
-        const stored = decode<Stored>(e.value);
-        for (const [p, x] of stored.after) ballot.set(p, x);
-        last = stored.moment;
-      }
-      const picture: Picture = new Map(
-        [...ballot].flatMap(([p, x]) => x ? [[p, x] as const] : []).sort(([a], [b]) => a - b),
-      );
+      const { last, picture } = await ballotAt(moment - 1);
       return await tidyFrom(
-        await writeHead(head, { moment: last, picture, checked: null, stray: true }),
+        await writeHead(head, { moment: last, picture, checked: null, stray: true }, gone),
       );
     },
 

@@ -2,24 +2,18 @@
  * move to, when a replay from the beginning has to agree with it, and which entries one
  * confirms. */
 import type { ChainBlock, StateSource } from "../../shared/vote/chain-states.ts";
-import { type Change, changesSince } from "../../shared/vote/changes.ts";
-import { type Checkpoint, toText } from "../../shared/vote/checkpoint.ts";
+import type { Change } from "../../shared/vote/changes.ts";
+import { type Checkpoint, type Picture, toText } from "../../shared/vote/checkpoint.ts";
 import type { ChangeCause } from "../../shared/vote/last-change.ts";
 import type { VoteManifest } from "../../shared/vote/manifest.ts";
-import { advance, genesis } from "../../shared/vote/quiet-ending.ts";
+import { advance } from "../../shared/vote/quiet-ending.ts";
 import {
   checkpointAt,
   type Round,
   type RoundSource,
   tallyTimes,
 } from "../../shared/vote/replay-round.ts";
-import {
-  type changeLog,
-  type Entry,
-  HeadMoved,
-  type LogHead,
-  type Token,
-} from "./vote-change-log.ts";
+import { type changeLog, type Entry, HeadMoved, type Token } from "./vote-change-log.ts";
 import type { LoggedCause } from "./vote-changes.ts";
 import type { VoteRound } from "./vote-chain.ts";
 
@@ -77,6 +71,8 @@ export async function firstGone(src: JobSource, open: Entry[], head: Pinned) {
     ),
   );
   return open.find(({ block: { block, hash }, moment }) => {
+    // Past the head, its block would be later than the head: not the one the entry is of.
+    if (block > head.block) return moment <= head.timestamp + 1;
     const [same, next] = [now.get(block), now.get(block + 1)];
     // A settlement also falls with a block that came before its cutoff after all.
     return same && same.hash !== hash || next && next.timestamp < moment;
@@ -116,33 +112,40 @@ export function checkIsDue(
     input.states.some((x) => x.event && within(x));
 }
 
-/** The moment of the log's first entry that the changes of a replay from the beginning
- * don't confirm, or null: they all are. */
-export async function unconfirmedFrom(
+/** The first moment after `after`, up to `upTo`, at which the log isn't what `changes` (all
+ * of a replay's in there) say: an entry that differs, is missing or is one too many. Null:
+ * it is. `before` is the ballot at `after`. */
+export async function firstUnlike(
   log: ReturnType<typeof changeLog>,
-  { moment, picture, token }: LogHead & { token: Token },
-  full: Round,
+  token: Token,
+  changes: Change[],
+  span: { after: number; upTo: number; before: Picture },
 ): Promise<number | null> {
-  if (!moment) return null;
-  const { changes } = changesSince(genesis(), full.input, 0, new Map(), moment);
-  let first: number | null = null;
-  for (let after: number | null = 0, i = 0; after !== null;) {
+  const same = (read: Token) => {
+    if (read !== token) throw new HeadMoved("change log: another run wrote to it");
+  };
+  const entries: Entry[] = [];
+  for (let after: number | null = span.after; after !== null;) {
     const page: Awaited<ReturnType<typeof log.page>> = await log.page(after, 500);
-    if (page.head.token !== token) throw new HeadMoved("change log: another run wrote to it");
-    for (const e of page.entries) {
-      first ??= e.moment;
-      const c = changes[i++];
-      if (!c || !confirms(c, e)) return e.moment;
+    same(page.head.token);
+    entries.push(...page.entries.filter((e) => e.moment <= span.upTo));
+    after = (page.entries.at(-1)?.moment ?? Infinity) < span.upTo ? page.next : null;
+  }
+  for (let i = 0; i < Math.max(changes.length, entries.length); i++) {
+    const [c, e] = [changes[i], entries[i]];
+    if (!c || !e || !confirms(c, e)) {
+      return Math.min(c?.moment ?? Infinity, e?.moment ?? Infinity);
     }
-    after = page.next;
   }
   // The same moves can end at other awards: no entry says which of them it was.
-  const end = changes.at(-1)?.picture ?? new Map();
-  return toText([...end]) === toText([...picture]) ? null : first;
+  const end = await log.pictureAt(span.upTo);
+  same(end.token);
+  const picture = changes.at(-1)?.picture ?? span.before;
+  return toText([...picture]) === toText([...end.picture]) ? null : entries[0]?.moment ?? null;
 }
 
-/** Whether the entry says what the change does, in all that a replay alone can tell: what
- * its asks' causes were isn't. */
+/** Whether the entry says what the change does, in all that a replay alone can tell: of an
+ * ask, only whose it is. */
 function confirms(c: Change, e: Entry): boolean {
   const { moment, at, moved, amounts } = c;
   if (
@@ -151,13 +154,15 @@ function confirms(c: Change, e: Entry): boolean {
       block: e.block.block,
     })
   ) return false;
-  // With as many causes as an entry lists, some may have been left out.
-  if (Math.max(c.causes.length, e.causes.length) >= MAX_CAUSES) return true;
-  const told = (causes: (ChangeCause | LoggedCause)[]) =>
-    causes.filter((x) => TOLD.has(x.kind)).map(toText).sort().join();
-  return told(c.causes) === told(e.causes);
+  // An ask no log explains is logged as the replay tells it.
+  const asks = new Set(c.causes.map(toText));
+  if (e.causes.some((x) => x.kind === "ask" && !asks.has(toText(x)))) return false;
+  const [told, logged] = [tellable(c.causes), tellable(e.causes)];
+  // An entry that couldn't hold them all tells some of them.
+  return [...logged].every((x) => told.has(x)) && (Boolean(e.left) || told.size === logged.size);
 }
-/** The causes a replay tells as they are logged. */
-const TOLD = new Set<LoggedCause["kind"]>(
-  ["ballot", "revoked", "back", "withdrawn", "settled", "pool"],
-);
+/** Causes as a replay and the log tell them alike: every ask's cause names its project. */
+const tellable = (causes: (ChangeCause | LoggedCause)[]) =>
+  new Set(
+    causes.map((x) => "project" in x && x.kind !== "withdrawn" ? `ask ${x.project}` : toText(x)),
+  );

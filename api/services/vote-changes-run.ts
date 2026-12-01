@@ -1,0 +1,327 @@
+/** One run of the change log's job (./vote-changes-job.ts), step by step. */
+import { type ChainBlock, finalizedBlock } from "../../shared/vote/chain-states.ts";
+import { changesSince } from "../../shared/vote/changes.ts";
+import {
+  type Checkpoint,
+  checkpointKey,
+  ResumeError,
+  sameCheckpoint,
+} from "../../shared/vote/checkpoint.ts";
+import { voteEnvironment } from "../../shared/vote/environment.ts";
+import { roundDeployed, type VoteManifest } from "../../shared/vote/manifest.ts";
+import { genesis } from "../../shared/vote/quiet-ending.ts";
+import {
+  checkpointAt,
+  ReplayError,
+  replayRound,
+  type Round,
+  tallyTimes,
+} from "../../shared/vote/replay-round.ts";
+import type { Deps } from "../middleware/context.ts";
+import { changeLog, type Entry, HeadMoved, type LogHead, type Token } from "./vote-change-log.ts";
+import { kvStateCache, type VoteRound } from "./vote-chain.ts";
+import {
+  advanced,
+  checkIsDue,
+  firstGone,
+  firstUnlike,
+  type JobSource,
+  overNothing,
+  type Pinned,
+  wholeSource,
+} from "./vote-changes-checks.ts";
+import { entryWriter } from "./vote-changes-entry.ts";
+import { changesLine } from "./vote-changes-line.ts";
+import {
+  checkpointPointer,
+  dropCheckpoint,
+  loadCheckpoint,
+  saveCheckpoint,
+} from "./vote-checkpoint.ts";
+
+export type JobDeps = Pick<Deps, "db" | "now" | "log"> & Partial<Pick<Deps, "maintenance">>;
+
+type Head = LogHead & { token: Token };
+export type Run = {
+  deps: JobDeps;
+  d: VoteRound;
+  m: VoteManifest;
+  src: JobSource;
+  log: ReturnType<typeof changeLog>;
+  /** The pinned head and the finalized block, as read at the start. */
+  head: Pinned;
+  final: Pinned;
+  /** The log's head as this run knows it, and the checkpoint it goes on from. */
+  at: Head;
+  from: Checkpoint | null;
+  /** The entries not final yet. */
+  open: Entry[];
+  key: string;
+  now: number;
+};
+
+const say = (r: Run, e: unknown) => r.deps.log(changesLine(voteEnvironment(r.m), e));
+const moved = () => new HeadMoved("change log: another run wrote to it");
+
+/** Nothing is replayed or written once maintenance is on. */
+const live = async ({ maintenance }: JobDeps) => {
+  if (await maintenance?.on()) throw new Error("maintenance is on");
+};
+/** The log's head after a write of this run's: another run's is never taken over. */
+const reread = async (r: Run, token: Token) => {
+  const now = await r.log.head();
+  if (now.token !== token) throw moved();
+  r.at = now;
+};
+/** The pinned head is still canonical, so are the blocks read by number since. */
+const confirm = async ({ src, head }: Run) => {
+  const b = await src.confirmHead();
+  if (b.block !== head.block || b.hash !== head.hash) throw new Error("the head changed");
+};
+const drop = async (r: Run) => {
+  await live(r.deps);
+  await dropCheckpoint(r.deps.db.kv, r.m);
+};
+/** Takes out the entries from `moment` on; a checkpoint that would then be past the log goes
+ * in the same write. */
+const truncate = async (r: Run, moment: number, checkpoint: boolean) => {
+  await live(r.deps);
+  const gone = checkpoint ? [checkpointPointer(r.m)] : [];
+  // Nothing to take out from there: the next run looks at all of the log.
+  if (checkpoint && moment > r.at.moment) await dropCheckpoint(r.deps.db.kv, r.m);
+  await reread(r, await r.log.truncateFrom(moment, r.at.token, gone));
+  if (checkpoint) r.from = null;
+};
+const replay = async (r: Run, from: Checkpoint | null) => {
+  await live(r.deps);
+  const cache = kvStateCache(r.deps.db.kv, r.m);
+  return await replayRound(r.m, r.src, {
+    now: r.now,
+    cache: {
+      get: cache.get,
+      set: async (key, value) => {
+        if (!await r.deps.maintenance?.on()) await cache.set(key, value);
+      },
+    },
+    eventsFrom: r.m.opensAt,
+    log: r.deps.log,
+    ...(from ? { from } : {}),
+  });
+};
+/** What is worked out from the checkpoint: one that can't be gone on from is dropped, and
+ * the next run replays from the beginning. (The records and badge moves it was read against
+ * may have been another node's: that costs a full replay. Nothing else read can.) */
+const goingOn = async <T>(r: Run, work: () => T | Promise<T>): Promise<T> => {
+  try {
+    return await work();
+  } catch (e) {
+    const refused = e instanceof ResumeError || e instanceof ReplayError &&
+        (e.code === "transcript_mismatch" || e.code === "burns_mismatch");
+    if (r.from && refused) {
+      say(r, `it can't be gone on from block ${r.from.block.block}: the checkpoint is dropped`);
+      await drop(r);
+    }
+    throw e;
+  }
+};
+
+/** The log, the checkpoint and the blocks a run goes by, or null: there is nothing to do. */
+export async function begin(deps: JobDeps, d: VoteRound): Promise<Run | null> {
+  const { manifest: m } = d;
+  const { kv } = deps.db;
+  if (!roundDeployed(m)) return null;
+  const { hash } = m.readAt ?? {};
+  if (!m.readAt || !hash) throw new Error("the round isn't pinned to a head");
+  const head: Pinned = { ...m.readAt, hash };
+  if (head.timestamp < m.opensAt) return null;
+
+  await live(deps);
+  const log = changeLog(kv, m);
+  await log.tidy();
+  const at = await log.head();
+  const from = await loadCheckpoint(kv, m);
+  const { entries: open, token } = await log.unfinal();
+  if (token !== at.token) throw moved();
+  const key = checkpointKey(m);
+  // Closed, all of it final.
+  if (from?.fold.settled.length === 3 && !open.length) return null;
+  // Closed without a pool: a tier that settled would be in the log.
+  const { checked } = at;
+  const end = Math.max(...tallyTimes(m.schedule));
+  if (!from && !at.moment && checked?.key === key && checked.time + 1 >= end) return null;
+
+  const src = wholeSource(d);
+  const final = await finalizedBlock(src, head);
+  if (!final?.hash) throw new Error("no finalized block");
+  return {
+    ...{ deps, d, m, src, log, head, at, from, open, key },
+    final: { ...final, hash: final.hash },
+    // The head's own time, whatever this clock says: the block is there.
+    now: Math.max(deps.now(), head.timestamp + 1),
+  };
+}
+
+const canonical = async ({ src }: Run, b: Pick<ChainBlock, "block" | "hash">) =>
+  (await src.blockAt(b.block)).hash === b.hash;
+
+/** Takes out the entries whose block is gone, and marks those whose block is final now. */
+export async function settleOpen(r: Run): Promise<void> {
+  const gone = await firstGone(r.src, r.open, r.head);
+  if (gone) {
+    await confirm(r);
+    await truncate(r, gone.moment, r.from !== null && gone.moment <= r.from.fold.time);
+    r.open = r.open.filter((e) => e.moment < gone.moment);
+  }
+  const { head, final, from, at, open } = r;
+  if (
+    at.moment > head.timestamp + 1 || (at.checked?.block ?? 0) > head.block ||
+    (from?.block.block ?? 0) > head.block
+  ) throw new Error("the head is behind what the log was checked at");
+  if (from && !await canonical(r, from.block)) {
+    say(r, `the checkpoint's block ${from.block.block} isn't canonical: replaying it all`);
+    r.from = null;
+  }
+  const late = open.find((e) => e.moment > final.timestamp + 1);
+  const upTo = Math.min(final.block, late ? late.block.block - 1 : Infinity);
+  if (open.some((e) => e.block.block <= upTo)) {
+    await live(r.deps);
+    await r.log.finalize(upTo, at.token);
+  }
+}
+
+/** The log was walked up to the head. */
+async function setChecked(r: Run, eth: string): Promise<void> {
+  await confirm(r);
+  await live(r.deps);
+  const { block, timestamp: time, hash } = r.head;
+  await reread(r, await r.log.setChecked({ block, hash, time, eth, key: r.key }, r.at.token));
+}
+
+/** Saved only while the log is as this run left it: a checkpoint never ends up past it. */
+async function save(r: Run, c: Checkpoint): Promise<void> {
+  await live(r.deps);
+  try {
+    await saveCheckpoint(r.deps.db.kv, r.m, c, r.log.at(r.at.token));
+  } catch (e) {
+    say(r, e); // The one before stands.
+  }
+}
+
+/** Whether nothing happened, since the last check and in the blocks that became final. Then
+ * the checked block is the head, and the checkpoint goes over the blocks that hold nothing.
+ * (The opening is no tally: before it, nothing is checked.) */
+export async function quiet(r: Run): Promise<boolean> {
+  const { m, src, head, final, from, at: { checked } } = r;
+  const nothing = async (a: ChainBlock, b: ChainBlock) =>
+    !tallyTimes(m.schedule).some((p) => p > a.timestamp + 1 && p <= b.timestamp + 1) &&
+    (a.block === b.block || !await src.activity(a.block + 1, b.block));
+  if (!from || !checked || checked.key !== r.key) return false;
+  const eth = await src.ethBalances(head.block);
+  if (
+    checked.eth !== eth || !await canonical(r, checked) ||
+    !await nothing({ ...checked, timestamp: checked.time }, head)
+  ) return false;
+  const further = final.block > from.block.block;
+  if (
+    further && (!await nothing(from.block, final) ||
+      await src.ethBalances(final.block) !== await src.ethBalances(from.block.block))
+  ) return false;
+  if (checked.hash === head.hash) await confirm(r);
+  else await setChecked(r, eth);
+  if (further) await save(r, await goingOn(r, () => overNothing(m, from, final)));
+  return true;
+}
+
+/** Replays to the head, from the checkpoint if there is one. Without one, the log is checked
+ * against the replay: how it is repaired after a checkpoint was dropped. */
+export async function replayHead(r: Run): Promise<Round> {
+  const round = await goingOn(r, () => replay(r, r.from));
+  if (round.head.block !== r.head.block) throw new Error("the replay is of another head");
+  if (!r.from) await keepConfirmed(r, round);
+  return round;
+}
+
+/** Takes out the entries a replay from the beginning doesn't confirm. */
+async function keepConfirmed(r: Run, full: Round): Promise<void> {
+  const { moment: upTo, token } = r.at;
+  if (!upTo) return;
+  const { changes } = changesSince(genesis(), full.input, 0, new Map(), upTo);
+  const first = await firstUnlike(r.log, token, changes, { after: 0, upTo, before: new Map() });
+  if (first !== null) await rewrite(r, first);
+}
+async function rewrite(r: Run, first: number): Promise<void> {
+  say(r, `entries from ${first} on aren't the replay's: they are written again`);
+  await truncate(r, first, true);
+}
+
+/** Appends what changed since the log's head, within the budget but one entry at least.
+ * Returns the time the log was walked to: the head's, if nothing is left. */
+export async function walk(r: Run, round: Round, budgetMs: number): Promise<number> {
+  const judged = r.head.timestamp + 1;
+  const ends = Date.now() + budgetMs;
+  let cut = false;
+  const { moment, picture } = r.at;
+  const { changes, reached } = await goingOn(
+    r,
+    () =>
+      changesSince(r.from?.fold ?? genesis(), round.input, moment, picture, judged, {
+        until: () => cut = Date.now() >= ends,
+      }),
+  );
+  const write = entryWriter(r.deps, r.d, r.src, {
+    final: r.final,
+    confirm: () => confirm(r),
+    say: (e) => say(r, e),
+  });
+  let written = 0;
+  for (const c of changes) {
+    if (written && Date.now() >= ends) return r.at.moment;
+    const entry = await write(c);
+    await live(r.deps);
+    const token = await r.log.append(entry, c.picture, r.at.token);
+    r.at = { ...r.at, moment: c.moment, picture: c.picture, token };
+    written++;
+  }
+  if (cut) return reached;
+  await setChecked(r, await r.src.ethBalances(r.head.block));
+  return judged;
+}
+
+/** Moves the checkpoint to the newest final block the log was walked to: one that a replay
+ * from the beginning gives too, where that is due, and whose blocks the log tells as they
+ * are now that they are final. False: it was dropped instead. */
+export async function advance(r: Run, round: Round, walked: number): Promise<boolean> {
+  const { m, from } = r;
+  const target = await r.src.finalUpTo(r.final, walked);
+  if (from && target.block <= from.block.block) return true;
+  const next = await goingOn(r, () => advanced(round, target));
+  if (!next) return true;
+  if (from && checkIsDue(m, round, from.block, target)) {
+    const full = await replay(r, null);
+    if (!sameCheckpoint(next, checkpointAt(full, target))) {
+      say(
+        r,
+        `ERROR: the checkpoint at block ${target.block} differs from the full replay: dropped`,
+      );
+      await drop(r);
+      await keepConfirmed(r, full);
+      return false;
+    }
+  }
+  if (from) {
+    // At the head a lagging node may have hidden a log.
+    const [after, upTo] = [from.fold.time, target.timestamp + 1];
+    const { picture: before } = await r.log.pictureAt(after);
+    const { changes } = await goingOn(
+      r,
+      () => changesSince(from.fold, round.input, after, before, upTo),
+    );
+    const first = await firstUnlike(r.log, r.at.token, changes, { after, upTo, before });
+    if (first !== null) {
+      await rewrite(r, first);
+      return false;
+    }
+  }
+  await save(r, next);
+  return true;
+}

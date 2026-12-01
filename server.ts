@@ -31,9 +31,12 @@ Deno.cron("scan-donation-logs", "*/5 * * * *", async () => {
   });
 });
 
-// The vote's change log. Nothing the vote page reads depends on it.
+// The vote's change log, and the test vote's by itself. No result depends on it.
 Deno.cron("log-vote-changes", "* * * * *", async () => {
-  await logVoteChanges(deps, Deno.env.get("DENO_TIMELINE"));
+  await logVoteChanges(deps, Deno.env.get("DENO_TIMELINE"), "production");
+});
+Deno.cron("log-test-vote-changes", "* * * * *", async () => {
+  await logVoteChanges(deps, Deno.env.get("DENO_TIMELINE"), "test");
 });
 
 // Pass Deno's connection metadata through for client IP attribution.

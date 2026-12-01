@@ -73,8 +73,9 @@ export class FakeChain {
   #newest?: unknown;
   /** Run before each read answers. */
   onCall?: (name: string, call: number) => unknown;
-  /** The node answers the next `activity` past the final blocks as if it had no logs. */
-  blind = 0;
+  /** Blocks (by hash) whose donations and other ask-side logs the node doesn't give until
+   * they are final, though the state at them is there. */
+  hidden = new Set<Hex>();
   /** The node doesn't have the transactions yet. */
   noReceipts = false;
   #salt = 0;
@@ -187,10 +188,11 @@ export class FakeChain {
       if (!b) throw new Error(`block ${hash} is not canonical`);
       return b;
     };
+    const hides = (b: Block) => b.n > this.final && this.hidden.has(b.hash);
     const ref = (b: Block) => ({ block: b.n, timestamp: b.ts, hash: b.hash });
     const inRange = (from: number, to: number, ks: Ev["k"][]) =>
       this.blocks.slice(Math.max(0, from), to + 1)
-        .filter((b) => b.events.some((e) => ks.includes(e.k))).map((b) => b.n);
+        .filter((b) => !hides(b) && b.events.some((e) => ks.includes(e.k))).map((b) => b.n);
     const state = (b: Block) => ({
       timestamp: b.ts,
       asks: this.asksAt(b),
@@ -400,9 +402,8 @@ export class FakeChain {
           read("balanceChangeBlocks", () => inRange(from, to, ["donate", "ethIn", "ethOut"])),
         activity: (from, to) =>
           read("activity", () => {
-            if (this.blind > 0 && to > this.final) return this.blind--, false;
             return this.blocks.slice(from, to + 1)
-              .some((b) => b.events.some((e) => !(e.k === "ethIn" && e.silent)));
+              .some((b) => !hides(b) && b.events.some((e) => !(e.k === "ethIn" && e.silent)));
           }),
         ethBalances: (n) => read("ethBalances", () => block(n).state.wei.join()),
       },

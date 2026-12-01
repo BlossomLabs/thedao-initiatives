@@ -27,6 +27,9 @@ export const roundPrefix = (m: VoteManifest): Deno.KvKey => [
 ];
 const prefixOf = (m: VoteManifest): Deno.KvKey => [...roundPrefix(m), "checkpoint"];
 
+/** The key that says there is a checkpoint: without it, none is read. */
+export const checkpointPointer = prefixOf;
+
 const isPointer = (v: unknown): v is Pointer => {
   const p = v as Pointer | null;
   return !!p && typeof p === "object" && typeof p.key === "string" &&
@@ -93,8 +96,14 @@ async function deleteGenerations(kv: Deno.Kv, prefix: Deno.KvKey, gone: Set<Deno
  * what an earlier failed save left behind). The pointer is written only if nobody wrote or
  * dropped it since the save began: otherwise this save removes its own chunks and throws,
  * and the other stands. A save never touches a generation that appeared after it began,
- * so overlapping saves (a job whose lock expired) cannot delete each other's chunks. */
-export async function saveCheckpoint(kv: Deno.Kv, m: VoteManifest, c: Checkpoint) {
+ * so overlapping saves (a job whose lock expired) cannot delete each other's chunks.
+ * With `also`, the pointer is written only while that entry stands too. */
+export async function saveCheckpoint(
+  kv: Deno.Kv,
+  m: VoteManifest,
+  c: Checkpoint,
+  also?: Deno.AtomicCheck,
+) {
   const prefix = prefixOf(m);
   const key = checkpointKey(m);
   const bytes = new TextEncoder().encode(encodeCheckpoint(c));
@@ -107,7 +116,8 @@ export async function saveCheckpoint(kv: Deno.Kv, m: VoteManifest, c: Checkpoint
     await kv.set([...prefix, generation, i], bytes.slice(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES));
   }
   const pointer: Pointer = { key, generation, chunks };
-  const done = await kv.atomic().check(before).set(prefix, pointer).commit();
+  const checks = also ? [before, also] : [before];
+  const done = await kv.atomic().check(...checks).set(prefix, pointer).commit();
   if (!done.ok) {
     await deleteGenerations(kv, prefix, new Set([generation]));
     throw new Error("checkpoint: another save or drop came first; this save was discarded");

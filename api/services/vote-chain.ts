@@ -476,10 +476,12 @@ export function createVoteChain(
           exact,
           (blockNumber) => {
             const l = logs.find((x) => x.block === Number(blockNumber))!;
-            return l.timestamp !== undefined
-              ? Promise.resolve(l.timestamp)
-              : blockTime(m.chainId, l.blockHash, async () =>
-                Number((await pub.getBlock({ blockNumber })).timestamp));
+            return l.timestamp !== undefined ? Promise.resolve(l.timestamp) : blockTime(
+              m.chainId,
+              l.blockHash,
+              async () => Number((await pub.getBlock({ blockNumber })).timestamp),
+              memo.blockTimes,
+            );
           },
         );
         const events: BallotEvent[] = [];
@@ -546,6 +548,7 @@ export function createVoteChain(
                 m.chainId,
                 l.blockHash!,
                 async () => Number((await pub.getBlock({ blockNumber })).timestamp),
+                memo.blockTimes,
               );
           },
         );
@@ -642,23 +645,25 @@ export function createVoteChain(
  * a new VoteChain: a per-chain cache started empty each time, so every results poll
  * after S's first tally read one block per ballot block again. A hash names one block,
  * so a reorganized block is simply a different entry. */
-const BLOCK_TIMES = new Map<string, Promise<number>>();
+export type BlockTimes = Map<string, Promise<number>>;
+const BLOCK_TIMES: BlockTimes = new Map();
 const BLOCK_TIMES_MAX = 20_000;
 export function blockTime(
   chainId: number,
   hash: Hex,
   read: () => Promise<number>,
+  times: BlockTimes = BLOCK_TIMES,
 ): Promise<number> {
   const key = `${chainId}:${hash.toLowerCase()}`;
-  let t = BLOCK_TIMES.get(key);
+  let t = times.get(key);
   if (!t) {
     t = read();
-    BLOCK_TIMES.set(key, t);
+    times.set(key, t);
     // A failed read is not kept: the next replay asks again.
     t.catch(() => {
-      if (BLOCK_TIMES.get(key) === t) BLOCK_TIMES.delete(key);
+      if (times.get(key) === t) times.delete(key);
     });
-    if (BLOCK_TIMES.size > BLOCK_TIMES_MAX) BLOCK_TIMES.delete(BLOCK_TIMES.keys().next().value!);
+    if (times.size > BLOCK_TIMES_MAX) times.delete(times.keys().next().value!);
   }
   return t;
 }
@@ -715,6 +720,8 @@ export type StateSourceMemo = {
   histories: Map<number, Promise<AccountChange[]>>;
   /** A pinned manifest's shared reads, and what outlives a pin (./vote-pinned.ts). */
   pins: PinMemo;
+  /** Block times of its own, where it must not wait for another's reads. */
+  blockTimes?: BlockTimes;
 };
 export const stateSourceMemo = (): StateSourceMemo => ({
   histories: new Map(),

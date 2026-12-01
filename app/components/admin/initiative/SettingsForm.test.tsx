@@ -41,3 +41,24 @@ it("an affiliations draft from before the ballot is never sent with another sett
     json: { paidOutUsd: "500" },
   });
 });
+
+it("the videos are edited as lines, and sent only when they change", () => {
+  adminApi.mockReset().mockResolvedValue({});
+  const run = vi.fn((fn: () => Promise<unknown>) => Promise.resolve(fn()));
+  const cid = "bafybeia4e22smdnjxaspzd2i6ef6p4dv5yx7eq6i6yz6b2fkibyloj3pee";
+  render(
+    <SettingsForm
+      r={{ ...grant, videos: [{ label: "1080p WEBM", cid }] }}
+      run={run as never}
+    />,
+  );
+  const field = document.getElementById("s-videos")!;
+  expect(field).toHaveValue(`- 1080p WEBM ${cid}`);
+  expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled();
+  fireEvent.change(field, { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+  expect(adminApi).toHaveBeenCalledWith("/api/admin/initiatives/rfp23", {
+    method: "PATCH",
+    json: { videos: "" },
+  });
+});

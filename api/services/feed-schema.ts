@@ -138,6 +138,16 @@ export const FEED_JSON_SCHEMA = {
           },
         },
         links: { type: "array", items: { type: "string" } },
+        videos: {
+          type: "array",
+          description: "On IPFS, one per format",
+          items: {
+            type: "object",
+            required: ["label", "cid"],
+            properties: { label: { type: "string" }, cid: { type: "string" } },
+          },
+        },
+        videoThumbnail: { type: ["string", "null"], description: "IPFS CID" },
         details: { type: ["string", "null"], description: "Legacy single-body text" },
       },
     },

@@ -1,5 +1,6 @@
 /** Enforced static-site policy. Inline build scripts use hashes; connections use approved origins. */
 import { encodeBase64 } from "@std/encoding/base64";
+import { VIDEO_HOST } from "../../shared/videos.ts";
 
 /** Always enforced: no resource-loading directive, so nothing can break. */
 export const MINIMAL_CSP = "frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
@@ -49,8 +50,8 @@ export function fullCsp(
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",
     "img-src 'self' data: blob: https:",
-    // The vote's explainer video (app/components/vote/VoteVideo.tsx).
-    "media-src 'self' https://ipfs.blossom.software",
+    // The vote's explainer video and the initiatives' (app/components/ui/VideoPlayer.tsx).
+    `media-src 'self' ${VIDEO_HOST}`,
     `connect-src 'self' ${
       [...new Set([...CONNECT_ORIGINS, ...connectOrigins.map(connectOrigin)])].join(" ")
     }`,

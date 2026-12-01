@@ -22,6 +22,8 @@ const base: Initiative = {
   recipientUrl: "https://vyperlang.org/",
   topup: false,
   milestoneReviewer: "",
+  videos: [],
+  videoThumbnail: "",
   categories: [],
   sections: {},
   milestones: [],

@@ -41,6 +41,8 @@ export function publicInitiative(r: Initiative) {
     topup: Boolean(r.topup),
     milestoneReviewer: r.milestoneReviewer ?? "",
     categories: categoriesOf(r),
+    videos: r.videos ?? [],
+    videoThumbnail: r.videoThumbnail ?? "",
     ...structuredJson(r),
     revision: r.revision ?? 0,
     createdAt: r.createdAt,
@@ -65,6 +67,8 @@ export function cardInitiative(r: CardRow) {
     categories: categoriesOf(r),
     /** Grants only; the board's keyword filter searches it. */
     recipientTeam: r.type === "grant" ? r.recipientTeam ?? "" : "",
+    /** Only when it has some: the card plays them over its title. */
+    ...(r.videos?.length ? { videos: r.videos, videoThumbnail: r.videoThumbnail ?? "" } : {}),
     createdAt: r.createdAt,
     approvedAt: r.approvedAt,
   };

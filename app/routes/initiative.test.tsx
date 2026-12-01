@@ -283,3 +283,32 @@ it("an admin proposer's card says their edits wait for another admin and the fac
   unmount();
   qc.clear();
 });
+
+it("an initiative's videos play on its page, with their thumbnail; none, no player", () => {
+  const webm = "bafybeia4e22smdnjxaspzd2i6ef6p4dv5yx7eq6i6yz6b2fkibyloj3pee";
+  const mp4 = "QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWKPbdG";
+  const show = (facts: Partial<InitiativePage["initiative"]>) => {
+    vi.mocked(useInitiative).mockReturnValue({
+      data: { ...page(), initiative: { ...page().initiative, ...facts } },
+      isLoading: false,
+      isPlaceholderData: false,
+      error: null,
+      isUpdatingLedger: false,
+    } as unknown as ReturnType<typeof useInitiative>);
+    return render(tree(new QueryClient()));
+  };
+  const videos = [{ label: "1080p WEBM", cid: webm }, { label: "720p MP4", cid: mp4 }];
+  const { unmount } = show({ videos, videoThumbnail: mp4 });
+  const video = screen.getByLabelText("Video: Audit tooling for rollups");
+  expect(video).toHaveAttribute("poster", `https://ipfs.blossom.software/ipfs/${mp4}`);
+  expect(video).toHaveAttribute("preload", "none");
+  expect([...video.querySelectorAll("source")].map((s) => [s.src.split("/").pop(), s.media]))
+    .toEqual([[mp4, "(max-width: 767.98px)"], [webm, ""], [mp4, ""]]);
+  unmount();
+  // Without a thumbnail its first frame shows; a thumbnail alone is nothing to play.
+  const bare = show({ videos });
+  expect(screen.getByLabelText(/^Video:/)).toHaveAttribute("preload", "metadata");
+  bare.unmount();
+  show({ videos: [], videoThumbnail: mp4 });
+  expect(screen.queryByLabelText(/^Video:/)).toBeNull();
+});

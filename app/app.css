@@ -547,6 +547,12 @@
   .card-hover:hover {
     @apply border-[rgba(92,183,90,.4)] shadow-card-hover;
   }
+  /* The board's two columns: the cards of a row share a height, except beside one with a
+     video, where a card without keeps its own (no gap in the middle of it). */
+  .card-grid > :nth-child(odd):not(:has(video)):has(+ * video),
+  .card-grid > :nth-child(odd):has(video) + :not(:has(video)) {
+    align-self: start;
+  }
   .panel {
     @apply rounded-[18px] bg-white/5 border border-white/10 px-[22px] py-5;
   }

@@ -527,3 +527,23 @@ it("a card withdrawn from the vote says so in place of its %", () => {
   expect(screen.getByTitle("Withdrawn from the vote by an admin")).toHaveTextContent("Withdrawn");
   expect(screen.queryByText("40%")).toBeNull();
 });
+
+it("plays the initiative's videos over its title; none, no player", () => {
+  const cid = "bafybeia4e22smdnjxaspzd2i6ef6p4dv5yx7eq6i6yz6b2fkibyloj3pee";
+  const plain = mount(card({}));
+  expect(screen.queryByLabelText(/^Video:/)).toBeNull();
+  plain.unmount();
+  mount(card({
+    initiative: {
+      ...card({}).initiative,
+      videos: [{ label: "1080p WEBM", cid }],
+      videoThumbnail: cid,
+    },
+  }));
+  const video = screen.getByLabelText("Video: Audit tooling for rollups");
+  expect(video).toHaveAttribute("poster", `https://ipfs.blossom.software/ipfs/${cid}`);
+  expect(
+    video.compareDocumentPosition(screen.getByText("Audit tooling for rollups")) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});

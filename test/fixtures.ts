@@ -21,6 +21,8 @@ export const structuredRow = (): Initiative => ({
   recipientUrl: "https://rollup.example",
   topup: false,
   milestoneReviewer: "",
+  videos: [],
+  videoThumbnail: "",
   categories: ["audits-analysis"],
   sections: {
     why: "why",

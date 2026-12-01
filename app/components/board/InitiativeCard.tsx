@@ -25,6 +25,8 @@ import Money from "~/components/ui/Money";
 import { Button, LinkButton } from "~/components/ui/Button";
 import { DonateStandIn, DonateWidget, preloadDonate } from "~/components/donate/LazyDonate";
 import Reveal from "~/components/ui/Reveal";
+import VideoPlayer from "~/components/ui/VideoPlayer";
+import { videoUrl } from "@shared/videos";
 import type { Card } from "~/lib/api-types";
 import { pctText, plural, usd, usdShort } from "~/lib/format";
 import { usePrefetchInitiative } from "~/hooks/use-initiative";
@@ -136,13 +138,27 @@ export default function InitiativeCard({
           {label.map((k) => <CardLabel key={k} kind={k} aiScore={aiScore} />)}
         </span>
       )}
-      {final === undefined && <TypeBadge type={r.type} />}
-      <CardTitle
-        title={r.title}
-        href={`/initiative/${r.slug}`}
-        categories={r.categories}
-        onPrefetch={prefetch}
-      />
+      {r.videos && (
+        // Over the title, edge to edge.
+        <div className="-mx-6 -mt-6 mb-5">
+          <VideoPlayer
+            videos={r.videos}
+            poster={r.videoThumbnail ? videoUrl(r.videoThumbnail) : undefined}
+            label={`Video: ${r.title}`}
+            className="rounded-b-none rounded-t-[15px] border-x-0 border-t-0"
+          />
+        </div>
+      )}
+      {/* Its own box, so the type badge stays by the title under a video. */}
+      <div className="relative">
+        {final === undefined && <TypeBadge type={r.type} className="right-0 top-2.5" />}
+        <CardTitle
+          title={r.title}
+          href={`/initiative/${r.slug}`}
+          categories={r.categories}
+          onPrefetch={prefetch}
+        />
+      </div>
       <p className="mb-5 mt-2.5 line-clamp-3 min-h-[42px] text-[13px] leading-[1.6] text-white/55">
         {r.summary}
       </p>

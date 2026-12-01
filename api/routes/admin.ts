@@ -3,6 +3,7 @@ import { DatasetAbort, stageDataset } from "../db/dataset.ts";
 import { roundKey } from "../../shared/vote/keys.ts";
 import { voteCorrectionRoutes } from "./vote-corrections.ts";
 import { parseAffiliations } from "../../shared/affiliations.ts";
+import { parseThumbnail, parseVideos } from "../../shared/videos.ts";
 import { type Context, Hono } from "hono";
 import { voteSettings } from "./board.ts";
 import { readVoteSettings } from "../../shared/vote.ts";
@@ -1000,13 +1001,20 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
   });
 
   /**
-   * The admin settings of an initiative: board pin, owner and paid out. The
+   * The admin settings of an initiative: board pin, owner, paid out, affiliations and videos. The
    * text, the categories and the page facts are edited through the routes a
    * proposer uses.
    */
   r.patch("/initiatives/:id", async (c) => {
     const initiative = await initiativeOr404(c.req.param("id"), true);
-    const body = await jsonBody(c, ["sortRank", "paidOutUsd", "proposer", "affiliations"]);
+    const body = await jsonBody(c, [
+      "sortRank",
+      "paidOutUsd",
+      "proposer",
+      "affiliations",
+      "videos",
+      "videoThumbnail",
+    ]);
     if (body.paidOutUsd !== undefined || body.proposer !== undefined) assertRecentAuth(c, deps.now);
     const patch: Partial<Initiative> = {};
     if (body.sortRank !== undefined) {
@@ -1059,6 +1067,14 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
       const onBallot = ballotSlot(await productionManifest(db), initiative) >= 0;
       assertOffBallot(onBallot, changed);
       if (changed || !onBallot) patch.affiliations = affiliations;
+    }
+    try {
+      if (body.videos !== undefined) patch.videos = parseVideos(s(body.videos, 4000));
+      if (body.videoThumbnail !== undefined) {
+        patch.videoThumbnail = parseThumbnail(s(body.videoThumbnail, 500));
+      }
+    } catch (e) {
+      throw new HttpError(400, (e as Error).message);
     }
     const next = Object.keys(patch).length
       ? await db.initiatives.update(initiative.id, patch)

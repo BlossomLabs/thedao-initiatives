@@ -165,6 +165,8 @@ describe("useDraft reducer", () => {
       recipientUrl: "https://team.example",
       topup: true,
       milestoneReviewer: "N.",
+      videos: [],
+      videoThumbnail: "",
       categories: [],
       sections: { why: "w", team: "t" },
       milestones: [{

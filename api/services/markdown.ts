@@ -6,6 +6,7 @@
  */
 import type { Initiative, Pledge } from "../db/types.ts";
 import { escapeBackerCell, FIELDS, milestonesToMd, SECTIONS } from "../../shared/draft/mod.ts";
+import { videoLines } from "../../shared/videos.ts";
 import { isStructured } from "../../shared/draft/normalise.ts";
 
 /** A front-matter value: one line, or indented continuation lines. */
@@ -40,6 +41,8 @@ export function initiativeMarkdown(
     fm.push("topup: true");
     if (r.milestoneReviewer) fm.push(`reviewer: ${value(r.milestoneReviewer)}`);
   }
+  if (r.videos?.length) fm.push("videos:", ...videoLines(r.videos).map((l) => `  ${l}`));
+  if (r.videoThumbnail) fm.push(`video_thumbnail: ${r.videoThumbnail}`);
   const backers = pledges.filter((p) => p.status !== "withdrawn" && p.company);
   if (backers.length) {
     fm.push("backers:");

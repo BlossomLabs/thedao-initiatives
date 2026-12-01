@@ -7,6 +7,7 @@ import { DatasetAbort, stageDataset } from "../db/dataset.ts";
 import type { VoteManifest } from "../../shared/vote/manifest.ts";
 import { ballotSlot } from "./ballot-lock.ts";
 import { parseAffiliations } from "../../shared/affiliations.ts";
+import { parseThumbnail, parseVideos, type Video } from "../../shared/videos.ts";
 import { MAX_SUMMARY, MAX_TITLE } from "../config.ts";
 import { parseDuration, parseGoal, validateHttpsLink } from "../lib/validate.ts";
 import type { Db } from "../db/mod.ts";
@@ -52,12 +53,16 @@ export interface ContentFields {
   milestoneReviewer: string;
   /** `affiliations:`, comma-separated (vote affiliations, shared/affiliations.ts); absent when the line is. */
   affiliations?: string[];
+  /** `videos:` block, one per line (shared/videos.ts); absent when the line is. */
+  videos?: Video[];
+  /** `video_thumbnail:`, a CID; absent when the line is. */
+  videoThumbnail?: string;
   /** `backers:` block, one 'Org | $amount | https://link' per line. */
   backers: PastedBacker[];
 }
 
 /** Frontmatter keys whose indented continuation lines stay separate lines. */
-const LINE_KEYS = new Set(["backers"]);
+const LINE_KEYS = new Set(["backers", "videos"]);
 
 /**
  * The `backers:` block: an org per line, an amount each, an https link at most,
@@ -230,6 +235,10 @@ export function parseInitiativeFile(text: string): ContentFields {
     topup,
     milestoneReviewer,
     ...(affiliations === undefined ? {} : { affiliations }),
+    ...(fields.videos === undefined ? {} : { videos: parseVideos(fields.videos) }),
+    ...(fields.video_thumbnail === undefined
+      ? {}
+      : { videoThumbnail: parseThumbnail(fields.video_thumbnail) }),
     backers: parseContentBackers(fields.backers ?? ""),
   };
 }

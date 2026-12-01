@@ -44,6 +44,18 @@ Frontmatter keys:
 - `affiliations` (grants only, optional, comma-separated, e.g. `Seal`): projects that
   share one count as one for the vote's S-Tier rules. Never shown on the site;
   without the line, the admin's affiliations stay.
+- `videos` (optional, on IPFS: one indented `- name CID` line per format, at most 8).
+  Without the key, the admin's videos stay; with no lines under it, they are cleared.
+
+  ```markdown
+  videos:
+    - 1080p WEBM bafybeia4e22smdnjxaspzd2i6ef6p4dv5yx7eq6i6yz6b2fkibyloj3pee
+    - 720p MP4 bafybeidsxxaxcmweah6sghw4nioao3erqc7qzqmaluwvzvzuoo54dappci
+  ```
+
+- `video_thumbnail` (optional, the IPFS CID of the videos' thumbnail). Without the key, the
+  admin's stays; left empty, it is cleared.
+
 - `type` (optional, `rfp` or `grant`, default `rfp`: an RFP is an open
   competitive bid with no preset vendor; a Grant means the team presenting
   the idea does the work)

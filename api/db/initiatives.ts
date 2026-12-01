@@ -68,6 +68,8 @@ export const CARD_FIELDS = [
   "categories",
   "recipientTeam",
   "affiliations",
+  "videos",
+  "videoThumbnail",
   "createdAt",
   "approvedAt",
   "pendingRevision",
@@ -201,6 +203,8 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
         topup: fields.topup ?? false,
         milestoneReviewer: fields.milestoneReviewer ?? "",
         categories: fields.categories ?? [],
+        ...(fields.videos?.length ? { videos: fields.videos } : {}),
+        ...(fields.videoThumbnail ? { videoThumbnail: fields.videoThumbnail } : {}),
         revision: 1,
         createdAt: t,
         approvedAt: fields.approvedAt ?? (status === "approved" ? t : null),
@@ -385,6 +389,8 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
     "topup",
     "milestoneReviewer",
     "affiliations",
+    "videos",
+    "videoThumbnail",
   ]);
 
   /** Patch allowed fields; keeps the Safe index in step. `allow` sees the row
@@ -646,6 +652,10 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
       milestoneReviewer: string;
       /** Only when the file has a `affiliations:` line; otherwise the admin's affiliations stay. */
       affiliations?: string[];
+      /** Only when the file has a `videos:` line; otherwise the admin's videos stay. */
+      videos?: Initiative["videos"];
+      /** The same for its `video_thumbnail:` line. */
+      videoThumbnail?: string;
     },
     /** `keep(row)` true (on the ballot, #149): its goal, type and affiliations stay. */
     opts: { keep?: (row: Initiative) => boolean } = {},
@@ -672,6 +682,8 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
         milestoneReviewer: f.milestoneReviewer,
       };
       if (f.sortRank !== null) patch.sortRank = f.sortRank;
+      if (f.videos !== undefined) patch.videos = f.videos;
+      if (f.videoThumbnail !== undefined) patch.videoThumbnail = f.videoThumbnail;
       if (f.affiliations !== undefined && !keep) patch.affiliations = f.affiliations;
       await update(existing.id, patch);
       await revise(existing.id, keep ? { ...f, goalUsd: undefined } : f, origin);

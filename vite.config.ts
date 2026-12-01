@@ -22,6 +22,15 @@ if (g.Deno && g.addEventListener) {
   });
 }
 
+// React Router gives each prerendered page 10 s and takes no setting for it
+// (@react-router/dev, `prerender`). The first one loads the whole server bundle, which a
+// busy CI runner can't always do in time. Builds only: `build` is the command.
+const PRERENDER_TIMEOUT_MS = 60_000;
+if (process.argv.includes("build")) {
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  AbortSignal.timeout = (ms) => timeout(ms === 10_000 ? PRERENDER_TIMEOUT_MS : ms);
+}
+
 // The API the dev server forwards to. Only `dev:prod` (API_PROXY): its requests carry
 // production's own origin, or its cross-site guard refuses every POST from localhost.
 // Dev server only; the build never reads `server.proxy`.

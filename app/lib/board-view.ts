@@ -252,7 +252,8 @@ export function sortCards(cards: Card[], sort: BoardSort, ratings: Ratings = {})
   let key: SortKey | null;
   if (sort === "category") {
     const order = categoryOrder();
-    key = (c) => order.indexOf(primary(c));
+    // Within a category, those on the ballot first.
+    key = (c) => order.indexOf(primary(c)) * 2 + (c.vote === "ballot" ? 0 : 1);
   } else key = KEYS[sort];
   if (!key) return [...cards];
   return cards.map((c, i) => [c, key(c, ratings), i] as const)
@@ -284,7 +285,8 @@ export function facetCounts(cards: Card[], v: BoardView, watched?: string[]) {
   return { type, cats };
 }
 
-/** "By category": sections by primary category in categoryOrder, untagged last,
+/** "By category": sections by primary category in categoryOrder, untagged last, the cards
+ * of each in the order they came (sortCards: those on the ballot first),
  * each with what its cards raised in total. */
 export function groupByPrimary(
   cards: Card[],

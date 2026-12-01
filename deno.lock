@@ -3047,10 +3047,10 @@
     "isbot@5.2.4": {
       "integrity": "sha512-qFPSy82nnxEUrHdKpIQPVpYwsGJqL/+VGWYVYP5c8XMOyRRPDVb1C5ZMwmKs3nB4Evsw/ux0WqHBkf2UUawC1A=="
     },
-    "isows@1.0.7_ws@8.21.0": {
+    "isows@1.0.7_ws@8.23.0": {
       "integrity": "sha512-I1fSfDCZL5P0v33sVqeTDSpcstAg/N+wF5HS033mogOVIp4B+oHC7oOCsA3axAbBSGTJ8QubbNmnIRN/h8U7hg==",
       "dependencies": [
-        "ws@8.21.0"
+        "ws@8.23.0"
       ]
     },
     "jiti@2.7.0": {
@@ -4583,7 +4583,7 @@
         "isows",
         "ox@0.14.67_typescript@7.0.2_zod@4.6.7",
         "typescript",
-        "ws@8.21.0"
+        "ws@8.23.0"
       ],
       "optionalPeers": [
         "typescript"
@@ -4700,9 +4700,6 @@
     },
     "ws@7.5.14": {
       "integrity": "sha512-u9Oi2nQ8SZnTUAf6spLLKF5TyqoG3Nbbrd4ai6Sjo4P24bycDewhQqtNMIg4bFpnpH/TD4qk4IuAVhT0HIIqug=="
-    },
-    "ws@8.21.0": {
-      "integrity": "sha512-Vsp28b7DRcimFQvrqu2Wek3z1iYxDCWqHYB8Qsnk/S4RfaCQzPGPyBNuVjJV3cd6UiKtUtp6sNM77gWvzcCH+g=="
     },
     "ws@8.23.0": {
       "integrity": "sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ=="
@@ -4849,6 +4846,9 @@
           "@walletconnect/universal-provider": "2.26.0",
           "lucide-react": "1.80.0",
           "viem": "^2.58.6"
+        },
+        "viem": {
+          "ws": "^8.23.0"
         },
         "zod": "^4.6.6"
       }

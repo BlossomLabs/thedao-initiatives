@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Button } from "~/components/ui/Button";
-import { Field, Input } from "~/components/ui/Field";
+import { Field, Input, Textarea } from "~/components/ui/Field";
 import { useAdminApi } from "~/hooks/use-admin-api";
 import type { AdminInitiative } from "~/lib/api-types";
 import type { Run } from "./run";
+import { videoLines } from "../../../../shared/videos";
 import { ON_BALLOT } from "../../../../shared/vote/ballot-facts";
 
 /** Two fields side by side on shared grid rows, so the inputs line up when one hint wraps
@@ -16,10 +17,12 @@ const settingsOf = (r: AdminInitiative) => ({
   sortRank: r.sortRank ? String(r.sortRank) : "",
   paidOutUsd: r.paidOutUsd ? String(r.paidOutUsd) : "",
   affiliations: (r.affiliations ?? []).join(", "),
+  videos: videoLines(r.videos ?? []).join("\n"),
+  videoThumbnail: r.videoThumbnail ?? "",
 });
 
 /**
- * What only the team sets: owner, board pin and paid out. Only the fields
+ * What only the team sets: owner, board pin, paid out, affiliations and videos. Only the fields
  * that changed are sent, so the wallet is asked to sign again only for the
  * two that need it (owner, paid out).
  */
@@ -39,7 +42,14 @@ export default function SettingsForm(
     const next = settingsOf(r);
     setSaved(next);
     setForm(next);
-  }, [r.proposer, r.sortRank, r.paidOutUsd, r.affiliations?.join(", ")]);
+  }, [
+    r.proposer,
+    r.sortRank,
+    r.paidOutUsd,
+    r.affiliations?.join(", "),
+    settingsOf(r).videos,
+    r.videoThumbnail,
+  ]);
   // On the ballot the affiliations are the round's: a draft of them is never sent (#149).
   const keys = (Object.keys(saved) as (keyof typeof saved)[])
     .filter((k) => !(onBallot && k === "affiliations"));
@@ -47,8 +57,9 @@ export default function SettingsForm(
     keys.filter((k) => form[k].trim() !== saved[k]).map((k) => [k, form[k].trim()]),
   );
   const dirty = Object.keys(changed).length > 0;
-  const set = (k: keyof typeof saved) => (e: React.ChangeEvent<HTMLInputElement>) =>
-    setForm((s) => ({ ...s, [k]: e.target.value }));
+  const set =
+    (k: keyof typeof saved) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      setForm((s) => ({ ...s, [k]: e.target.value }));
 
   return (
     <form
@@ -126,6 +137,35 @@ export default function SettingsForm(
           />
         </Field>
       )}
+      <Field
+        label="Videos"
+        htmlFor="s-videos"
+        hint="On IPFS, one per line: a name and a CID. Public: in the initiative's data and its .md file."
+      >
+        <Textarea
+          id="s-videos"
+          rows={3}
+          maxLength={2000}
+          placeholder="- 1080p WEBM Qm…&#10;- 720p MP4 Qm…"
+          className="mono"
+          value={form.videos}
+          onChange={set("videos")}
+        />
+      </Field>
+      <Field
+        label="Video thumbnail"
+        htmlFor="s-video-thumbnail"
+        hint="An image on IPFS: its CID. Public, like the videos."
+      >
+        <Input
+          id="s-video-thumbnail"
+          maxLength={500}
+          placeholder="Qm…"
+          className="mono"
+          value={form.videoThumbnail}
+          onChange={set("videoThumbnail")}
+        />
+      </Field>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button type="submit" sm loading={busy} disabled={!dirty}>Save settings</Button>
         {r.contact && (

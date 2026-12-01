@@ -1802,3 +1802,25 @@ describe("an open green row's jumps (worked out on the page from the tally's inp
     expect(screen.queryByText(/elsewhere could then move it out/)).toBeNull();
   });
 });
+
+it("an open row plays the initiative's video, over its sentence", async () => {
+  const alpha = boardCards[0].initiative as { videos?: unknown };
+  alpha.videos = [{
+    label: "720p MP4",
+    cid: "bafybeia4e22smdnjxaspzd2i6ef6p4dv5yx7eq6i6yz6b2fkibyloj3pee",
+  }];
+  try {
+    await showOpen(openWith({}, { alpha: [20_000, "S"] }, {}, { alpha: usdMicro(12_340) }));
+    const row = await list().findByRole("button", { name: /Alpha fuzzing/ });
+    expect(screen.queryByLabelText(/^Video:/)).toBeNull();
+    fireEvent.click(row);
+    const sentence = screen.getByText((_, el) =>
+      el?.tagName === "P" && el.textContent!.startsWith("A donation of $12,340")
+    );
+    const video = screen.getByLabelText("Video: Alpha fuzzing");
+    expect(row.compareDocumentPosition(video) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(video.compareDocumentPosition(sentence) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  } finally {
+    delete alpha.videos;
+  }
+});

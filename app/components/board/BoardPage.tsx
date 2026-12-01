@@ -481,7 +481,7 @@ export default function BoardPage(
                   )
                   : (
                     // `relative`: cards leaving are taken out of the flow while they fade.
-                    <div className="relative grid grid-cols-2 gap-5 max-[860px]:grid-cols-1">
+                    <div className="card-grid relative grid grid-cols-2 gap-5 max-[860px]:grid-cols-1">
                       <AnimatePresence mode="popLayout">
                         {
                           /* Under 69 approved initiatives the suggest card leads the grid (Griff, 20 -> 69 on

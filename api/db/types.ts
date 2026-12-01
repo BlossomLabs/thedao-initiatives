@@ -1,5 +1,6 @@
 import type { Swap } from "../../shared/swaps.ts";
 import type { Milestone, Sections } from "../../shared/draft/types.ts";
+import type { Video } from "../../shared/videos.ts";
 import type { Stars } from "../../shared/ratings.ts";
 
 export type InitiativeStatus = "pending" | "approved" | "rejected" | "archived";
@@ -51,6 +52,11 @@ export interface Initiative {
   /** Affiliations (shared/affiliations.ts): related projects share one for the ballot rules.
    * Admin-only, never on an RFP, not in any public shape. */
   affiliations?: string[];
+  /** Videos on IPFS (shared/videos.ts), set by an admin. Rows written before it lack the
+   * key; readers treat it as none. */
+  videos?: Video[];
+  /** IPFS CID of their thumbnail; "" or absent for none. */
+  videoThumbnail?: string;
   /** Structured body (submission redesign, Sep 2026): one answer per section
    * of the type, milestone rows, links. A structured row stores `details: ""`
    * (structured XOR details, enforced by `revise`). Rows written before it

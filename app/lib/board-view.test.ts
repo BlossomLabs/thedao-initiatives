@@ -271,6 +271,26 @@ describe("board view", () => {
     expect(slugs.at(-1)).toBeNull();
   });
 
+  it("by category, those on the ballot come first in each, the rest as they came", () => {
+    const at = (title: string, vote: Card["vote"], cats = ["opsec"]) => ({
+      ...card(title, { cats }),
+      vote,
+    });
+    const sorted = sortCards([
+      at("a", "eligible"),
+      at("b", "ballot"),
+      at("other", "closed", ["defi"]),
+      at("c", "below"),
+      at("d", "ballot"),
+    ], "category");
+    const opsec = groupByPrimary(sorted).find((g) => g.slug === "opsec")!;
+    expect(titles(opsec.cards)).toEqual(["b", "d", "a", "c"]);
+    // The categories keep their own order, whoever is on the ballot.
+    expect(groupByPrimary(sorted).map((g) => g.slug)).toEqual(
+      categoryOrder().filter((s) => s === "opsec" || s === "defi"),
+    );
+  });
+
   it("facet counts apply the other filters", () => {
     const f = facetCounts(board, { ...DEFAULT_VIEW, type: "rfp", cats: ["opsec"] });
     expect(f.type).toEqual({ all: 1, rfp: 0, grant: 1 });
@@ -368,8 +388,8 @@ describe("On the ballot filter", () => {
     ]);
     const q = { ...DEFAULT_VIEW, status: "qualified" as const };
     expect(applyView([below, past, ballot], q).map((c) => c.initiative.title)).toEqual([
-      "Past",
       "Ballot",
+      "Past",
     ]);
   });
   it("?status=ballot is read and written", () => {

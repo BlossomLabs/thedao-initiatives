@@ -44,6 +44,8 @@ export function previewInitiative(d: Draft, as: PreviewAs = {}): Initiative {
     discourseUrl: d.page.discourseUrl.trim(),
     goalUsd: parseAmount(d.page.goal),
     categories: d.categories,
+    videos: [],
+    videoThumbnail: "",
     status: as.status ?? "pending",
     type: d.type,
     sortRank: null,

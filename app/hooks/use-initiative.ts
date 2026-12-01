@@ -38,6 +38,8 @@ function fromBoard(board: Board | undefined, slug: string): InitiativePage | und
       recipientUrl: "",
       topup: false,
       milestoneReviewer: "",
+      videos: card.initiative.videos ?? [],
+      videoThumbnail: card.initiative.videoThumbnail ?? "",
       sections: {},
       milestones: [],
       links: [],

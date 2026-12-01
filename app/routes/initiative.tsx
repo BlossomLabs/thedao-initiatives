@@ -33,6 +33,7 @@ import { ApiError, errorMessage } from "~/lib/api";
 import { diffCategories, diffRevisions } from "~/lib/revision-diff";
 import type { RevisionState, RevisionText } from "~/lib/api-types";
 import Status from "~/components/ui/Status";
+import InitiativeVideo from "~/components/ui/InitiativeVideo";
 import { SITE_NAME } from "~/data/site";
 import { dt, usd } from "~/lib/format";
 import { discussionKind } from "~/lib/discussion";
@@ -242,6 +243,11 @@ export default function Initiative() {
             onBallot={onBallot}
           />
           {!isPlaceholderData && <Backers pledges={page.pledges} />}
+          {r.videos?.length > 0 && (
+            <div className="mt-6">
+              <InitiativeVideo r={r} />
+            </div>
+          )}
           <SectionHeading>Summary</SectionHeading>
           {diff
             ? <DiffBlock chunks={diff.summary} className="diff-body" />

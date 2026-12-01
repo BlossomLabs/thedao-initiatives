@@ -2,6 +2,7 @@
 import type { VoteManifest } from "../../shared/vote/manifest";
 import type { AddBlocker } from "../../shared/vote/add-plan";
 import type { Finding, Findings, Milestone, SectionKey, Sections } from "@shared/draft/types";
+import type { Video } from "@shared/videos";
 import type { VoteSettings, VoteState } from "@shared/vote";
 
 export type { Finding, Findings, Milestone, SectionKey, Sections };
@@ -49,6 +50,10 @@ export interface Initiative {
   milestoneReviewer: string;
   /** 1 to 3 category slugs (app/lib/categories.ts), primary first; [] on untagged rows. */
   categories: string[];
+  /** On IPFS, one per format; [] when there are none. */
+  videos: Video[];
+  /** IPFS CID of their thumbnail; "" for none. */
+  videoThumbnail: string;
   /** Structured body (sections per type, milestones, links). A structured
    * row has `details === ""`; a legacy row has empty sections. */
   sections: Sections;
@@ -143,22 +148,24 @@ export interface LedgerStatus {
 
 /** A board card's initiative: identity, pitch and funding facts only. The
  * text and the page facts come with GET /api/initiatives/:slug. */
-export type CardInitiative = Pick<
-  Initiative,
-  | "id"
-  | "slug"
-  | "title"
-  | "summary"
-  | "goalUsd"
-  | "status"
-  | "type"
-  | "sortRank"
-  | "safeAddress"
-  | "categories"
-  | "recipientTeam"
-  | "createdAt"
-  | "approvedAt"
->;
+export type CardInitiative =
+  & Pick<
+    Initiative,
+    | "id"
+    | "slug"
+    | "title"
+    | "summary"
+    | "goalUsd"
+    | "status"
+    | "type"
+    | "sortRank"
+    | "safeAddress"
+    | "categories"
+    | "recipientTeam"
+    | "createdAt"
+    | "approvedAt"
+  > /** Only when it has videos. */
+  & Partial<Pick<Initiative, "videos" | "videoThumbnail">>;
 
 export interface Card {
   initiative: CardInitiative;

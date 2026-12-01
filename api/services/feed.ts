@@ -57,6 +57,9 @@ export interface FeedInitiative {
     criteria: string[];
   }[];
   links: string[];
+  /** On IPFS. Absent from a feed cached before they existed. */
+  videos?: { label: string; cid: string }[];
+  videoThumbnail?: string | null;
   /** Legacy rows keep one markdown body instead of sections. */
   details: string | null;
 }
@@ -133,6 +136,8 @@ export function feedInitiative(
       criteria: m.criteria,
     })),
     links: t.links,
+    videos: r.videos ?? [],
+    videoThumbnail: r.videoThumbnail || null,
     details: structured ? null : t.details.trim() || null,
   };
 }

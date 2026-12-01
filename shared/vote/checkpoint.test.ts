@@ -18,6 +18,7 @@ import {
   replay,
   type ReplayInput,
   type Schedule,
+  windowEnds,
 } from "./quiet-ending";
 import { type TranscriptEvent, transcriptOf } from "./transcript";
 
@@ -46,28 +47,40 @@ const at = (time: number, asks: bigint[], poolUsd: bigint, event = true): ChainS
   event,
 });
 
-/** A round of three initiatives and three voters in which the asks move inside each
- * tier's first window, so every tier needs more than one window to settle. */
+/** A round of four initiatives (S-Tier: 0, A-Tier: 1, B-Tier: 2 and 3) and three voters.
+ * Initiative 0 asks too much for a moment inside S-Tier's first window, so S-Tier settles
+ * in its second; initiative 1 does the same in each of A-Tier's three windows, so A-Tier
+ * settles `forced` at its last; B-Tier's first window changes what it funds and its second
+ * is quiet, with something funded. */
 function longRound(): ReplayInput {
+  const asks = (p0: bigint, p1: bigint, p2: bigint) => [p0, p1, p2, 100n];
+  const [lo, hi] = [100n, 9000n];
   return {
     schedule,
-    m: 3,
+    m: 4,
     states: [
-      at(0, [100n, 100n, 100n], 300n, false),
-      at(T + 1000, [100n, 150n, 100n], 300n),
-      at(T + 6400, [100n, 100n, 100n], 300n),
-      at(T + 12700, [100n, 100n, 70n], 300n),
+      at(0, asks(lo, lo, lo), 1000n, false),
+      at(T + 500, asks(hi, lo, lo), 1000n),
+      at(T + 1000, asks(lo, lo, lo), 1000n),
+      at(T + 7000, asks(lo, hi, lo), 1000n),
+      at(T + 8000, asks(lo, lo, lo), 1000n),
+      at(T + 9500, asks(lo, hi, lo), 1000n),
+      at(T + 10000, asks(lo, lo, lo), 1000n),
+      at(T + 11800, asks(lo, hi, lo), 1000n),
+      at(T + 12000, asks(lo, lo, lo), 1000n),
+      at(T + 13000, asks(lo, lo, hi), 1000n),
+      at(T + 13500, asks(lo, lo, lo), 1000n),
     ],
     receipts: [
-      r("a", 1, [1, 2, 3]),
-      r("b", 2, [2, 1, 3]),
-      r("c", 3, [3, 2, 1]),
-      r("a", 4, [1, 3, 2]),
+      r("a", 1, [1, 2, 3, 3]),
+      r("b", 2, [1, 2, 3, 3]),
+      r("c", 3, [1, 2, 3, 3]),
+      r("a", 4, [1, 2, 3, 255]),
     ],
   };
 }
 
-const END = T + 12600 + W + 10;
+const END = T + 12600 + W + 10_000;
 
 describe("the checkpoint's form", () => {
   const full = (): Checkpoint => {
@@ -293,14 +306,26 @@ describe("the engine's results", () => {
       }
     }
     const long = longRound();
-    for (const now of [T - 1, T + 4000, T + 8000, T + 12000, END]) {
+    for (
+      const now of [T - 1, T + 4000, T + 8000, T + 12000, T + 14000, T + 16000, T + 21000, END]
+    ) {
       results.push(canon(replay(long, now)));
     }
     const closed = replay(long, END);
-    expect(closed.tiers.every((t) => t.status === "settled")).toBe(true);
-    expect(closed.tiers[0].status === "settled" && closed.tiers[0].at).toBeGreaterThan(T + W);
+    // Every tier settled after its first window with something funded, and one was forced.
+    closed.tiers.forEach((t, k) => {
+      expect(t.status).toBe("settled");
+      if (t.status !== "settled") return;
+      expect(t.at).toBeGreaterThan(windowEnds(schedule, k)[0]);
+      expect(t.funded.length).toBeGreaterThan(0);
+    });
+    expect(closed.tiers.map((t) => t.status === "settled" && t.forced)).toEqual([
+      false,
+      true,
+      false,
+    ]);
     const hash = keccak256(stringToHex(JSON.stringify(results)));
     expect(hash, "The replay's results changed: bump ENGINE_VERSION, then update this hash.")
-      .toBe("0x4bbb37cdfb80b3f10bb59afd7d3174da013d37e992189e90e4f7ff8c293d5086");
+      .toBe("0x0a0a343c0cc43a8ce62568c88c61a83323614b1fd93f34758e89134d0a44fa08");
   });
 });

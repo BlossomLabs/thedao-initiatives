@@ -8,6 +8,7 @@ import DaoBallot, { daoResult, type SettledTier } from "./DaoBallot";
 import GiveList, { ClosestBox, gapUsd, type GiveRow, knockOnVerb } from "./GiveList";
 import MockNav from "./MockNav";
 import type { BallotItem } from "./TierBallot";
+import VoteVideo from "./VoteVideo";
 import BoardPage from "~/components/board/BoardPage";
 import Hero from "~/components/board/Hero";
 import PledgeBand from "~/components/board/PledgeBand";
@@ -666,6 +667,9 @@ export default function VoteResults(
           </LinkButton>
         </div>
       )}
+      <div className="mx-auto mt-6 max-w-[1052px]">
+        <VoteVideo />
+      </div>
       {R.schedule && (
         // Where the round is (two thirds), and beside it the initiatives closest to the tier
         // settling now (a third); stacked on a phone.

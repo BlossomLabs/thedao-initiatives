@@ -19,7 +19,7 @@ import {
 } from "../../shared/vote/replay-round.ts";
 import type { Deps } from "../middleware/context.ts";
 import { changeLog, type Entry, HeadMoved, type LogHead, type Token } from "./vote-change-log.ts";
-import { kvStateCache, type VoteRound } from "./vote-chain.ts";
+import { memoStateCache, type StateMemo, type VoteRound } from "./vote-chain.ts";
 import {
   advanced,
   checkIsDue,
@@ -38,6 +38,15 @@ import {
   loadCheckpoint,
   saveCheckpoint,
 } from "./vote-checkpoint.ts";
+
+/** The change log job's block states per database, by dataset, round and block hash
+ * (memoStateCache). */
+const jobStates = new WeakMap<Deno.Kv, StateMemo>();
+const statesOf = (kv: Deno.Kv) => {
+  let memo = jobStates.get(kv);
+  if (!memo) jobStates.set(kv, memo = new Map());
+  return memo;
+};
 
 export type JobDeps = Pick<Deps, "db" | "now" | "log"> & Partial<Pick<Deps, "maintenance">>;
 
@@ -99,7 +108,9 @@ const markFinal = async (r: Run, { block, timestamp }: ChainBlock) => {
 };
 const replay = async (r: Run, from: Checkpoint | null) => {
   await live(r.deps);
-  const cache = kvStateCache(r.deps.db.kv, r.m);
+  // Final block states kept in the isolate too: a full replay reads one per ballot and
+  // event block, every minute once S-Tier is tallied. The job's own memo, not the site's.
+  const cache = memoStateCache(r.deps.db.kv, r.m, statesOf(r.deps.db.kv));
   return await replayRound(r.m, r.src, {
     now: r.now,
     cache: {

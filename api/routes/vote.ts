@@ -8,7 +8,7 @@ import { HttpError } from "../lib/errors.ts";
 import { isValidBallotShape, tierName } from "../../shared/vote/ballot.ts";
 import { voteTypedData } from "../../shared/vote/typed-data.ts";
 import { contractOwner, recordCall } from "../../shared/vote/record.ts";
-import { kvStateCache, type VoteRound } from "../services/vote-chain.ts";
+import { memoStateCache, type StateMemo, type VoteRound } from "../services/vote-chain.ts";
 import { roundPrefix } from "../services/vote-checkpoint.ts";
 import { RelayBudgetError } from "../services/vote-relay-policy.ts";
 import { changeJson, changeLog, LogBusy } from "../services/vote-change-log.ts";
@@ -293,6 +293,7 @@ export function voteRoutes(deps: Deps) {
     inBackground: boolean;
   };
   const reading = new Map<string, Reading>();
+  const stateMemo: StateMemo = new Map();
   /** The round's chain states at `now`, waited for at most STATES_WAIT_MS. One read per
    * round at a time: a request joins one started within the last few seconds that has a
    * state for each of its receipts; otherwise it waits for it (it warms the cache) and
@@ -324,7 +325,7 @@ export function voteRoutes(deps: Deps) {
           return await chainStates(m, d.source, {
             now,
             receiptBlocks,
-            cache: kvStateCache(deps.db.kv, m),
+            cache: memoStateCache(deps.db.kv, m, stateMemo),
           });
         })();
         const entry: Reading = {

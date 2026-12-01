@@ -18,7 +18,10 @@ export async function migrateVoteSettings(db: Db) {
   if (!set) return;
   const env = voteEnvironment(set.manifest);
   const key = voteSettingKey(env);
-  await db.meta.update<VoteRoundSetting>(key, (cur) => cur ?? { ...legacy, round: set });
+  // Each isolate boots through here: write only when the new key is missing.
+  if (!await db.meta.get(key)) {
+    await db.meta.update<VoteRoundSetting>(key, (cur) => cur ?? { ...legacy, round: set });
+  }
   const marker = `${key}_records_migrated`;
   if (await db.meta.get(marker)) return;
   const old = ["vote", set.manifest.chainId, set.manifest.contract.toLowerCase()];

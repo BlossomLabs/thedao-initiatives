@@ -39,12 +39,11 @@ Deno.cron("scan-donation-logs", "*/5 * * * *", async () => {
   });
 });
 
-// The vote's change log, and the test vote's by itself. No result depends on it.
+// The vote's change log. No result depends on it. The test vote's log is off (its
+// minute runs cost KV reads for a round nobody follows); to turn it back on, add a cron
+// calling logVoteChanges(deps, Deno.env.get("DENO_TIMELINE"), "test").
 Deno.cron("log-vote-changes", "* * * * *", async () => {
   await logVoteChanges(deps, Deno.env.get("DENO_TIMELINE"), "production");
-});
-Deno.cron("log-test-vote-changes", "* * * * *", async () => {
-  await logVoteChanges(deps, Deno.env.get("DENO_TIMELINE"), "test");
 });
 
 // Pass Deno's connection metadata through for client IP attribution.

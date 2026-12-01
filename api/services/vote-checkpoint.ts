@@ -37,10 +37,25 @@ const isPointer = (v: unknown): v is Pointer => {
     p.chunks <= MAX_CHUNKS;
 };
 
+/** This isolate's last checkpoint text, by its save's generation (a new one per save): the
+ * job runs every minute and the checkpoint changes far less often. Decoded anew each time,
+ * so no caller shares an object. */
+const lastRead = new WeakMap<Deno.Kv, { generation: string; text: string }>();
+
+const decoded = (text: string) => {
+  try {
+    return { done: true, value: decodeCheckpoint(text) } as const;
+  } catch {
+    return { done: true, value: null } as const;
+  }
+};
+
 async function readOnce(kv: Deno.Kv, prefix: Deno.KvKey, key: string) {
   const { value } = await kv.get(prefix);
   if (!isPointer(value)) return { done: true, value: null } as const;
   if (value.key !== key) return { done: true, value: null } as const;
+  const known = lastRead.get(kv);
+  if (known?.generation === value.generation) return decoded(known.text);
   const keys = Array.from({ length: value.chunks }, (_, i) => [...prefix, value.generation, i]);
   const parts: Uint8Array[] = [];
   for (let i = 0; i < keys.length; i += GROUP) {
@@ -55,14 +70,15 @@ async function readOnce(kv: Deno.Kv, prefix: Deno.KvKey, key: string) {
     bytes.set(p, at);
     at += p.length;
   }
+  let text: string;
   try {
-    return {
-      done: true,
-      value: decodeCheckpoint(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
-    } as const;
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
     return { done: true, value: null } as const;
   }
+  const out = decoded(text);
+  if (out.value) lastRead.set(kv, { generation: value.generation, text });
+  return out;
 }
 
 /** The stored checkpoint, or null: none, another key, a missing chunk or an unreadable

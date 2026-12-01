@@ -3,6 +3,7 @@
 import { createServer } from "./api/bootstrap.ts";
 import { refreshDailyCache } from "./api/services/daily-cache.ts";
 import { scanDonations } from "./api/services/donation-scan.ts";
+import { logVoteChanges } from "./api/services/vote-changes-job.ts";
 import { withDataset } from "./api/db/dataset.ts";
 import { retryDonationMatches } from "./api/services/donation-matching.ts";
 
@@ -28,6 +29,11 @@ Deno.cron("scan-donation-logs", "*/5 * * * *", async () => {
     const { touched } = await scanDonations(deps);
     for (const id of touched) await retryDonationMatches(deps.db, deps.chain, id);
   });
+});
+
+// The vote's change log. Nothing the vote page reads depends on it.
+Deno.cron("log-vote-changes", "* * * * *", async () => {
+  await logVoteChanges(deps, Deno.env.get("DENO_TIMELINE"));
 });
 
 // Pass Deno's connection metadata through for client IP attribution.

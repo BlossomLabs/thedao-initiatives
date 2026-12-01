@@ -5,7 +5,7 @@ import {
   assertRejects,
   assertStringIncludes,
 } from "@std/assert";
-import { keccak256, selector, utf8 } from "../chain/keccak.ts";
+import { eventTopic, keccak256, selector, utf8 } from "../chain/keccak.ts";
 import { isAddress, toChecksum } from "../chain/address.ts";
 import {
   encodeCreateProxy,
@@ -109,6 +109,100 @@ Deno.test("verifyDonationTx: valid USDC transfer", async () => {
   assertEquals(r.amount, 250);
   assertEquals(r.amountUsd, 250);
   assertEquals(r.donor.toLowerCase(), DONOR);
+});
+
+const WETH = config.TOKENS.WETH[0];
+const ROUTER = "0x" + "7a".repeat(20);
+const topicOf = (a: string) => "0x" + a.slice(2).toLowerCase().padStart(64, "0");
+const eventLog = (address: string, event: string, indexed: string[] = [], value = 1n) => ({
+  address,
+  topics: [eventTopic(event), ...indexed.map(topicOf)],
+  data: "0x" + value.toString(16).padStart(64, "0"),
+});
+const cowTrade = (owner: string, address = config.COW_SETTLEMENT) =>
+  eventLog(address, "Trade(address,address,address,uint256,uint256,uint256,bytes)", [owner]);
+const executed = (safe: string) => eventLog(safe, "ExecutionSuccess(bytes32,uint256)");
+const E18 = 10n ** 18n;
+
+Deno.test("verifyDonationTx: a part of a Safe's own CoW TWAP is no donation", async () => {
+  const r = await verify(receipt("0x1", [
+    cowTrade(SAFE),
+    transferLog(WETH, SAFE, config.COW_SETTLEMENT, 4n * E18),
+    transferLog(DAI, config.COW_SETTLEMENT, SAFE, 12_000n * E18),
+  ]));
+  assert(r.found);
+  assertFalse(r.ok);
+  assertFalse(r.pending);
+  assertFalse(Boolean(r.allowIndexerEth), "the indexer must not credit it either");
+  assertStringIncludes(r.detail, "swap");
+});
+
+Deno.test("verifyDonationTx: a donor's CoW order that pays the Safe is a donation", async () => {
+  const r = await verify(receipt("0x1", [
+    cowTrade(DONOR),
+    transferLog(WETH, DONOR, config.COW_SETTLEMENT, E18),
+    transferLog(DAI, config.COW_SETTLEMENT, SAFE, 3_000n * E18),
+  ]));
+  assert(r.ok, r.detail);
+});
+
+Deno.test("verifyDonationTx: a Trade log of another contract does not hide a donation", async () => {
+  const r = await verify(receipt("0x1", [
+    cowTrade(SAFE, ROUTER),
+    transferLog(DAI, DONOR, SAFE, 50n * E18),
+  ]));
+  assert(r.ok, r.detail);
+});
+
+Deno.test("verifyDonationTx: a swap in the Safe's own transaction is no donation", async () => {
+  const token = await verify(receipt("0x1", [
+    transferLog(USDC, SAFE, ROUTER, 100n * 10n ** 6n),
+    transferLog(DAI, ROUTER, SAFE, 100n * E18),
+    executed(SAFE),
+  ]));
+  assertFalse(token.ok);
+  assertStringIncludes(token.detail, "swap");
+  // ETH has no Transfer: the router wraps it.
+  const eth = await verify(receipt("0x1", [
+    eventLog(WETH, "Deposit(address,uint256)", [ROUTER]),
+    transferLog(DAI, ROUTER, SAFE, 100n * E18),
+    executed(SAFE),
+  ]));
+  assertFalse(eth.ok);
+  assertStringIncludes(eth.detail, "swap");
+});
+
+Deno.test("verifyDonationTx: a Safe unwrapping its WETH is no donation", async () => {
+  const r = await verify(
+    receipt("0x1", [
+      eventLog(WETH, "Withdrawal(address,uint256)", [SAFE], E18),
+      eventLog(SAFE, "SafeReceived(address,uint256)", [WETH], E18),
+      executed(SAFE),
+    ]),
+    { to: SAFE, from: DONOR, value: "0x0" },
+  );
+  assertFalse(r.ok);
+  assertFalse(Boolean(r.allowIndexerEth));
+  assertStringIncludes(r.detail, "swap");
+});
+
+Deno.test("verifyDonationTx: money a Safe claims, sending none, still counts", async () => {
+  const r = await verify(receipt("0x1", [
+    transferLog(DAI, ROUTER, SAFE, 100n * E18),
+    executed(SAFE),
+  ]));
+  assert(r.ok, r.detail);
+});
+
+Deno.test("verifyDonationTx: an outgoing Transfer anyone can fake does not hide a donation", async () => {
+  // Not the Safe's transaction: transferFrom(safe, x, 0) works for anyone, and a made-up
+  // token can log any Transfer.
+  const r = await verify(receipt("0x1", [
+    transferLog(USDC, SAFE, ROUTER, 0n),
+    transferLog("0x" + "99".repeat(20), SAFE, ROUTER, 5n),
+    transferLog(DAI, DONOR, SAFE, 50n * E18),
+  ]));
+  assert(r.ok, r.detail);
 });
 
 Deno.test("verifyDonationTx: 18-decimal DAI", async () => {

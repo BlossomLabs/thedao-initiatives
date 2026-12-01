@@ -32,6 +32,9 @@ export const TOKENS: Record<string, [string, number]> = {
  */
 export const COUNTED_ONLY: ReadonlySet<string> = new Set(["WETH"]);
 
+/** CoW Protocol's GPv2Settlement: its `Trade` logs name whose order was filled. */
+export const COW_SETTLEMENT = "0x9008D19f58AAbD9eD0D60971565AA8510560ab41";
+
 export const NATIVE_ETH = true;
 export const MIN_ETH_DONATION = 0.0005;
 /** The smallest transfer credited, in whole tokens, where it is not one token. */

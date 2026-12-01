@@ -53,13 +53,23 @@ export function snapshotsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions 
       }
       return { bytes, until: head.until };
     },
-    /** Store a copy for ttlSecs; false when it is too large for one atomic write. */
-    async set(name: string, origin: string, bytes: Uint8Array, ttlSecs: number): Promise<boolean> {
+    /** Read before building a value: `set` with it refuses the value if `drop` ran since. */
+    epoch: (name: string): Promise<Deno.AtomicCheck> => kv.get(K.snapshotEpoch(name)),
+    /** Store a copy for ttlSecs; false when it is too large for one atomic write, or
+     * dropped since `epoch`. */
+    async set(
+      name: string,
+      origin: string,
+      bytes: Uint8Array,
+      ttlSecs: number,
+      epoch?: Deno.AtomicCheck,
+    ): Promise<boolean> {
       if (bytes.length > MAX_BYTES) return false;
       const generation = crypto.randomUUID();
       const expireIn = ttlSecs * 1000;
       const parts = Math.max(1, Math.ceil(bytes.length / CHUNK_BYTES));
       const op = kv.atomic();
+      if (epoch) op.check(epoch);
       for (let i = 0; i < parts; i++) {
         const chunk: Chunk = {
           generation,
@@ -70,6 +80,15 @@ export function snapshotsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions 
       const head: Head = { generation, parts, until: now() + ttlSecs };
       op.set(K.snapshotHead(name, origin), head, { expireIn });
       return (await op.commit()).ok;
+    },
+    /** Drop one copy and refuse those being built (`epoch`). The chunks are left to expire:
+     * nothing is read without its head. A durable write only when there is a copy, so a
+     * request that changes nothing can't fail a staged dataset change. */
+    async drop(name: string, origin: string): Promise<void> {
+      const head = K.snapshotHead(name, origin);
+      const op = kv.atomic().set(K.snapshotEpoch(name), crypto.randomUUID());
+      if ((await kv.get(head)).value) op.delete(head);
+      await op.commit();
     },
     /** Drop every origin's copy of `name`. */
     async clear(name: string): Promise<void> {

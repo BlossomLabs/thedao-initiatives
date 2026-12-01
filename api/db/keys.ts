@@ -67,6 +67,8 @@ export const K = {
   snapshotHead: (name: string, origin: string) => ["snapshot", name, origin, "head"] as const,
   snapshotChunk: (name: string, origin: string, i: number) =>
     ["snapshot", name, origin, "chunk", i] as const,
+  /** Changes whenever a snapshot is dropped: one built before that is not stored after it. */
+  snapshotEpoch: (name: string) => ["snapshot_epoch", name] as const,
   meta: (key: string) => ["meta", key] as const,
   /** A credential an admin set on the dashboard (services/safe-api-key.ts). Its own prefix:
    * never in a backup file, never versioned with the dataset. */

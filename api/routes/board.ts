@@ -4,14 +4,15 @@ import type { Deps, Vars } from "../middleware/context.ts";
 import { currentVote } from "../services/vote-active.ts";
 import { onBallotSlugs, type VoteManifest } from "../../shared/vote/manifest.ts";
 import { cardInitiative, ipfsUrl } from "../lib/json.ts";
-import type { Donation, Pledge } from "../db/types.ts";
+import type { Donation, Pledge, SafeSyncState } from "../db/types.ts";
 import type { CardRow } from "../db/initiatives.ts";
 import type { CardSummary } from "../db/cards.ts";
 import { SAFE_OWNER_COUNT, SAFE_THRESHOLD } from "../config.ts";
-import type { FundingSummary } from "../services/funding.ts";
+import type { CachedBalances, FundingSummary } from "../services/funding.ts";
 import { chainStateFresh, tokensUsable } from "../chain/mod.ts";
 import { ledgerStatus, refreshLedgers, safeApiPausedUntil } from "../services/ledger.ts";
 import { sharedChainState } from "../services/chain-state.ts";
+import { boardJobRuns, loadBoardData } from "../services/board-snapshot.ts";
 import { createSnapshotCache, type SnapshotCache } from "../lib/snapshot-cache.ts";
 import { ballotClosed, DEFAULT_VOTE, type VoteSettings, voteState } from "../../shared/vote.ts";
 import { buildBriefs } from "../services/vote-briefs.ts";
@@ -126,6 +127,7 @@ export async function buildCard(
   s: CardSummary,
   tokensOk: boolean,
   safeApiPausedUntil = 0,
+  known: { balances?: CachedBalances; sync?: SafeSyncState } = {},
 ): Promise<Card> {
   const sumOf = (status: Pledge["status"]) =>
     s.pledges.filter((p) => p.status === status).reduce((n, p) => n + p.amountUsd, 0);
@@ -133,8 +135,10 @@ export async function buildCard(
     deps.funding.summaryOf(
       r,
       { pledged: sumOf("pledged"), received: sumOf("received"), ledger: s.donatedUsd },
+      false,
+      known.balances,
     ),
-    ledgerStatus(deps, r, safeApiPausedUntil),
+    ledgerStatus(deps, r, safeApiPausedUntil, known.sync),
   ]);
   const withLogo = s.pledges.filter((p) => shownLogoCid(p));
   return {
@@ -165,6 +169,13 @@ export function quietCard<T extends Card>(card: T): T {
   };
 }
 
+/** While the board's job runs, nobody is asked to refresh, nor to poll for one that was
+ * running when the shared board was built. */
+function scheduledCard<T extends Card>(card: T): T {
+  const c = quietCard(card);
+  return { ...c, ledger: c.ledger ? { ...c.ledger, updating: false } : c.ledger };
+}
+
 /** The board as built, before a maintenance pause quiets it. */
 export type BoardCache = SnapshotCache<Awaited<ReturnType<typeof buildBoard>>>;
 
@@ -191,20 +202,30 @@ export const createBoardCache = (deps: Deps): BoardCache => {
   };
 };
 
-async function buildBoard(deps: Deps, refresh: boolean) {
+/** What every card and total is made of: the costly half of the board, shared by every
+ * isolate through KV while the board's job runs (services/board-snapshot.ts). What depends
+ * on the clock or the vote's round is added on each isolate (`buildBoard`). */
+export async function buildBoardData(
+  deps: Deps,
+  refresh: boolean,
+  o: { balances?: { soonSecs: number; ttlSecs: number }; ledgersSoon?: number } = {},
+) {
   const { db, config } = deps;
-  const [initiatives, state, vote, round] = await Promise.all([
+  const [initiatives, state] = await Promise.all([
     db.initiatives.cards("approved"),
     sharedChainState(deps, refresh),
-    voteSettings(deps),
-    currentVote(deps).catch(() => undefined),
   ]);
+  const syncs = new Map<string, SafeSyncState>();
+  let balances = new Map<string, CachedBalances>();
   if (refresh) {
     // Every due Safe's balances in one batched chain read, alongside the ledgers;
-    // the cards then read the snapshots it saved.
-    await Promise.all([
-      refreshLedgers(deps, initiatives),
-      deps.funding.refreshMany(initiatives.map((x) => x.safeAddress).filter(Boolean)),
+    // the cards are made from what these read and saved.
+    [, balances] = await Promise.all([
+      refreshLedgers(deps, initiatives, false, { soonSecs: o.ledgersSoon, states: syncs }),
+      deps.funding.refreshMany(
+        initiatives.map((x) => x.safeAddress).filter(Boolean),
+        o.balances,
+      ),
     ]);
   }
   const tokensOk = tokensUsable(state);
@@ -213,25 +234,15 @@ async function buildBoard(deps: Deps, refresh: boolean) {
     db.cards.summaries(initiatives.map((x) => x.id)),
     safeApiPausedUntil(deps),
   ]);
-  const ballot = onBallotSlugs(round?.manifest);
-  // Past the deadline to qualify, only those on the real round's ballot are still in the
-  // vote. A round that couldn't be read closes nothing: its ballot is unknown.
-  const closed = round?.manifest.kind === "real" && ballotClosed(vote, deps.now());
   const cards = orderCards(
     await Promise.all(
-      initiatives.map((x, i) => buildCard(deps, x, summaries[i], tokensOk, pausedUntil)),
+      initiatives.map((x, i) =>
+        buildCard(deps, x, summaries[i], tokensOk, pausedUntil, {
+          balances: balances.get(x.safeAddress.toLowerCase()),
+          sync: syncs.get(x.id),
+        })
+      ),
     ),
-  ).map((c): Card =>
-    vote.show
-      ? {
-        ...c,
-        vote: ballot.has(c.initiative.slug)
-          ? "ballot"
-          : closed
-          ? "closed"
-          : voteState(c.summary.total, c.initiative.goalUsd, vote).kind,
-      }
-      : c
   );
   return {
     refreshDue: !chainStateFresh(state, deps.now()),
@@ -244,11 +255,50 @@ async function buildBoard(deps: Deps, refresh: boolean) {
       backers: cards.reduce((n, x) => n + x.backers, 0),
       donations: cards.reduce((n, x) => n + x.donations, 0),
     },
+    tokensOk,
+    chainDetail: state.detail,
+  };
+}
+export type BoardData = Awaited<ReturnType<typeof buildBoardData>>;
+
+/** The board as it is served. `refresh`: from data just refreshed, by this request. */
+async function buildBoard(deps: Deps, refresh: boolean) {
+  const { config } = deps;
+  const [loaded, vote, round] = await Promise.all([
+    refresh
+      ? buildBoardData(deps, true).then((data) => ({ data, scheduled: false }))
+      : loadBoardData(deps, () => buildBoardData(deps, false)),
+    voteSettings(deps),
+    currentVote(deps).catch(() => undefined),
+  ]);
+  const { data } = loaded;
+  const ballot = onBallotSlugs(round?.manifest);
+  // Past the deadline to qualify, only those on the real round's ballot are still in the
+  // vote. A round that couldn't be read closes nothing: its ballot is unknown.
+  const closed = round?.manifest.kind === "real" && ballotClosed(vote, deps.now());
+  const cards = data.cards.map((card): Card => {
+    const c = loaded.scheduled ? scheduledCard(card) : card;
+    return vote.show
+      ? {
+        ...c,
+        vote: ballot.has(c.initiative.slug)
+          ? "ballot"
+          : closed
+          ? "closed"
+          : voteState(c.summary.total, c.initiative.goalUsd, vote).kind,
+      }
+      : c;
+  });
+  return {
+    refreshDue: !loaded.scheduled && data.refreshDue,
+    cards,
+    sponsors: data.sponsors,
+    totals: data.totals,
     flags: {
       aiSearch: deps.ai.searchEnabled,
       aiSearchAuto: deps.ai.searchEnabled && config.typesafeEnabled,
-      tokensOk,
-      chainDetail: state.detail,
+      tokensOk: data.tokensOk,
+      chainDetail: data.chainDetail,
       uploads: deps.pinata.enabled,
       support: Boolean(config.supportUrl),
       walletConnectProjectId: config.walletConnectProjectId,
@@ -316,7 +366,8 @@ export function boardRoutes(deps: Deps, cache: BoardCache = createBoardCache(dep
     const asked = c.req.query("refresh") === "1";
     const paused = asked && await deps.maintenance.on();
     // A refresh is always built, and is then the newest board this isolate has.
-    const board = asked && !paused
+    // The job refreshes the board; a visitor's refresh only stands in when it doesn't run.
+    const board = asked && !paused && !await boardJobRuns(deps)
       ? await cache.rebuild(() => buildBoard(deps, true))
       : await cache.get(() => buildBoard(deps, false));
     return c.json(

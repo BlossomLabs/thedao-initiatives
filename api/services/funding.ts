@@ -34,7 +34,7 @@ export interface SafeBalances {
   at: number;
 }
 
-interface CachedBalances {
+export interface CachedBalances {
   value: SafeBalances | null;
   /** Freshness deadline, retry cooldown, or an in-progress refresh's lease. */
   refreshAfter: number;
@@ -119,13 +119,22 @@ export function createFunding(deps: FundingDeps) {
   }
 
   /** Refreshes every given Safe that is due and not leased elsewhere, with one
-   * batched chain read for all of them. Each Safe keeps its own KV snapshot and lease. */
-  async function refreshMany(safes: string[]): Promise<void> {
+   * batched chain read for all of them. Each Safe keeps its own KV snapshot and lease.
+   * `soonSecs` counts those due within that time too; `ttlSecs` is how long what it reads
+   * is fresh. Returns the snapshots it read or wrote, by lowercase Safe. */
+  async function refreshMany(
+    safes: string[],
+    { soonSecs = 0, ttlSecs = BALANCE_TTL_SECS } = {},
+  ): Promise<Map<string, CachedBalances>> {
+    const out = new Map<string, CachedBalances>();
     const leased = (await Promise.all(
       [...new Set(safes.map((s) => s.toLowerCase()))].map(async (safe) => {
         const key = K.safeBalances(safe);
         const previous = await kv.get<CachedBalances>(key);
-        if (previous.value && previous.value.refreshAfter > deps.now()) return null;
+        if (previous.value && previous.value.refreshAfter > deps.now() + soonSecs) {
+          out.set(safe, previous.value);
+          return null;
+        }
         const value = previous.value?.value ?? null;
         const lease = await kv.atomic().check(previous)
           .set(key, { value, refreshAfter: deps.now() + BALANCE_LEASE_SECS })
@@ -133,7 +142,7 @@ export function createFunding(deps: FundingDeps) {
         return lease.ok ? { safe, key, value, versionstamp: lease.versionstamp } : null;
       }),
     )).filter((x) => x !== null);
-    if (!leased.length) return;
+    if (!leased.length) return out;
 
     let read: (SafeBalances | Error)[];
     try {
@@ -147,10 +156,12 @@ export function createFunding(deps: FundingDeps) {
       if (got instanceof Error) deps.log?.(`balances ${safe}: ${got.message}`);
       const next: CachedBalances = got instanceof Error
         ? { value, refreshAfter: deps.now() + BALANCE_RETRY_SECS }
-        : { value: got, refreshAfter: deps.now() + BALANCE_TTL_SECS };
+        : { value: got, refreshAfter: deps.now() + ttlSecs };
       // A late worker must not overwrite a newer refresh or a donation invalidation.
-      await kv.atomic().check({ key, versionstamp }).set(key, next).commit();
+      const done = await kv.atomic().check({ key, versionstamp }).set(key, next).commit();
+      if (done.ok) out.set(safe, next);
     }));
+    return out;
   }
 
   async function refresh(safe: string): Promise<CachedBalances | null> {
@@ -214,11 +225,13 @@ export function createFunding(deps: FundingDeps) {
     initiative: Pick<Initiative, "safeAddress" | "paidOutUsd">,
     rows: { pledged: number; received: number; ledger: number },
     revalidate = false,
+    /** The Safe's snapshot, where the caller just read it. */
+    known?: CachedBalances,
   ): Promise<FundingSummary> {
     const { pledged, received, ledger } = rows;
     const paidOut = initiative.paidOutUsd ?? 0;
     const snapshot = initiative.safeAddress
-      ? await cached(initiative.safeAddress, revalidate)
+      ? known ?? await cached(initiative.safeAddress, revalidate)
       : null;
     const b = snapshot?.value;
     const donated = cents(b ? b.usd + paidOut : ledger);

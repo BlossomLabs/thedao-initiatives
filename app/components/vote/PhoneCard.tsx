@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Lock } from "lucide-react";
 import { LinkButton } from "~/components/ui/Button";
+import InitiativeVideo from "~/components/ui/InitiativeVideo";
+import { videoUrl } from "@shared/videos";
 import CategoryDot from "~/components/ui/CategoryDot";
 import { categoryOf } from "~/lib/categories";
 import { usd } from "~/lib/format";
@@ -128,7 +130,7 @@ export default function PhoneCard<W extends string>(
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onCloseRef.current();
-      const field = (e.target as HTMLElement | null)?.closest?.("input, textarea, select");
+      const field = (e.target as HTMLElement | null)?.closest?.("input, textarea, select, video");
       if (field || e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === "ArrowLeft") stepRef.current(-1);
       if (e.key === "ArrowRight") stepRef.current(1);
@@ -150,6 +152,8 @@ export default function PhoneCard<W extends string>(
     onPointerDown: (e: React.PointerEvent) => {
       swallowClick.current = false;
       if (leavingRef.current) return;
+      // A drag on a video moves its own controls.
+      if ((e.target as HTMLElement).closest?.("video")) return;
       track.current = { id: e.pointerId, x0: e.clientX, y0: e.clientY };
     },
     onPointerMove: (e: React.PointerEvent) => {
@@ -466,7 +470,21 @@ function Face(
         className="mt-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {tab === "about"
-          ? <BriefList item={item} className="select-text text-[14px]" />
+          ? (
+            <>
+              {r?.videos && (onTab ? <InitiativeVideo r={r} className="mb-4 rounded-xl" /> : (
+                // Only the top card plays: one swiped away stops, and looks the same.
+                <span
+                  aria-hidden="true"
+                  className="mb-4 block aspect-video w-full rounded-xl border border-white/[.09] bg-black/40 bg-cover bg-center"
+                  style={r.videoThumbnail
+                    ? { backgroundImage: `url("${videoUrl(r.videoThumbnail)}")` }
+                    : undefined}
+                />
+              ))}
+              <BriefList item={item} className="select-text text-[14px]" />
+            </>
+          )
           : <OthersList item={item} tab={tab} data={others} rating={rating} />}
       </div>
       <div className="mt-3 flex flex-none items-center justify-between gap-2">

@@ -33,13 +33,12 @@ import { ApiError, errorMessage } from "~/lib/api";
 import { diffCategories, diffRevisions } from "~/lib/revision-diff";
 import type { RevisionState, RevisionText } from "~/lib/api-types";
 import Status from "~/components/ui/Status";
-import VideoPlayer from "~/components/ui/VideoPlayer";
+import InitiativeVideo from "~/components/ui/InitiativeVideo";
 import { SITE_NAME } from "~/data/site";
 import { dt, usd } from "~/lib/format";
 import { discussionKind } from "~/lib/discussion";
 import { generateMeta } from "~/utils/meta";
 import { isStructured } from "@shared/draft/mod";
-import { videoUrl } from "@shared/videos";
 
 /** What the chip says when the version on screen is an edit that is not public. */
 const UNPUBLISHED: Partial<Record<RevisionState, string>> = {
@@ -246,11 +245,7 @@ export default function Initiative() {
           {!isPlaceholderData && <Backers pledges={page.pledges} />}
           {r.videos?.length > 0 && (
             <div className="mt-6">
-              <VideoPlayer
-                videos={r.videos}
-                poster={r.videoThumbnail ? videoUrl(r.videoThumbnail) : undefined}
-                label={`Video: ${r.title}`}
-              />
+              <InitiativeVideo r={r} />
             </div>
           )}
           <SectionHeading>Summary</SectionHeading>

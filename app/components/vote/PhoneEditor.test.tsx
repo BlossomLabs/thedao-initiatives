@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router";
 import { useState } from "react";
 import type { Tier } from "../../../shared/vote/ballot";
-import TierBallot, { type PhoneParts } from "./TierBallot";
+import type { Card } from "~/lib/api-types";
+import TierBallot, { type BallotItem, type PhoneParts } from "./TierBallot";
 
 // The card's bullets (#96) have their own test (BriefList.test.tsx): here none load, and
 // the card shows the summary.
@@ -38,7 +39,8 @@ afterEach(() => {
 const items = ["alpha", "beta", "gamma"].map((slug) => ({ slug, title: slug.toUpperCase() }));
 
 function Ballot(
-  { start = {}, parts = {}, flags }: {
+  { start = {}, parts = {}, flags, list = items }: {
+    list?: BallotItem[];
     start?: Partial<Record<string, Tier>>;
     parts?: Partial<PhoneParts>;
     flags?: ReadonlyMap<string, { tag: string; reason: string }>;
@@ -48,7 +50,7 @@ function Ballot(
   return (
     <MemoryRouter>
       <TierBallot
-        items={items}
+        items={list}
         tiers={tiers}
         disabled={false}
         onChange={(slug, t) =>
@@ -247,4 +249,39 @@ it("a row an affiliation rule blames says why under its ask, in red (#144)", () 
   expect(beta).toHaveTextContent(reason);
   expect(beta.className).toContain("border-dao-red-pale/70");
   expect(s.getByRole("button", { name: /ALPHA/ })).not.toHaveTextContent(reason);
+});
+
+it("a video plays on the top card only, and a drag on it doesn't swipe the card", () => {
+  const list = items.map((i) => ({
+    ...i,
+    card: {
+      initiative: {
+        title: i.title,
+        summary: "",
+        categories: [],
+        goalUsd: 1,
+        videos: [{
+          label: "720p MP4",
+          cid: "bafybeia4e22smdnjxaspzd2i6ef6p4dv5yx7eq6i6yz6b2fkibyloj3pee",
+        }],
+      },
+      logos: [],
+    } as unknown as Card,
+  }));
+  render(<Ballot list={list} />);
+  fireEvent.click(screen.getByRole("button", { name: /ALPHA/ }));
+  const drag = (el: HTMLElement) => {
+    fireEvent.pointerDown(el, { pointerId: 1, clientX: 300, clientY: 400 });
+    fireEvent.pointerMove(el, { pointerId: 1, clientX: 280, clientY: 402 });
+    fireEvent.pointerMove(el, { pointerId: 1, clientX: 180, clientY: 404 });
+    fireEvent.pointerUp(el, { pointerId: 1, clientX: 180, clientY: 404 });
+  };
+  const videos = () =>
+    [...document.querySelectorAll("video")].map((v) => v.getAttribute("aria-label"));
+  expect(videos()).toEqual(["Video: ALPHA"]);
+  drag(screen.getByLabelText("Video: ALPHA"));
+  expect(screen.getByRole("dialog", { name: "ALPHA" })).toBeInTheDocument();
+  drag(screen.getByRole("heading", { name: "ALPHA" }));
+  expect(screen.getByRole("dialog", { name: "BETA" })).toBeInTheDocument();
+  expect(videos()).toEqual(["Video: BETA"]);
 });

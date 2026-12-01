@@ -4,6 +4,7 @@ import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Lock, Pencil, X } from "lucide-react";
 import { LinkButton } from "~/components/ui/Button";
+import InitiativeVideo from "~/components/ui/InitiativeVideo";
 import { Select, SelectContent, SelectItem } from "~/components/ui/Select";
 import CategoryDot from "~/components/ui/CategoryDot";
 import { categoryOf } from "~/lib/categories";
@@ -155,8 +156,8 @@ export default function InitiativePeek<W extends string>(
       // An open selector takes its own keys (Escape shuts the list, not the card).
       if (document.querySelector("[data-initiative-peek] [data-popup-open]")) return;
       if (e.key === "Escape") onCloseRef.current();
-      // ← → step through the ballot, unless a field has the keys.
-      const field = (e.target as HTMLElement | null)?.closest?.("input, textarea, select");
+      // ← → step through the ballot, unless a field (or a video, seeking) has the keys.
+      const field = (e.target as HTMLElement | null)?.closest?.("input, textarea, select, video");
       if (field || e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === "ArrowLeft") navRef.current?.onStep(-1);
       if (e.key === "ArrowRight") navRef.current?.onStep(1);
@@ -351,6 +352,10 @@ export default function InitiativePeek<W extends string>(
               >
                 {/* Observed: the bullets arrive after the card opens, and its edges move. */}
                 <div data-peek-text="">
+                  {r && (
+                    // Small enough that the first bullets show under it.
+                    <InitiativeVideo r={r} className="mx-auto mb-4 max-w-[360px] rounded-xl" />
+                  )}
                   <BriefList item={item} className="text-[13.5px]" />
                 </div>
               </div>

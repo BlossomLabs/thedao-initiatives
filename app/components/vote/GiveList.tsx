@@ -15,6 +15,7 @@ import {
 } from "~/lib/board-view";
 import CategoryDot from "~/components/ui/CategoryDot";
 import Reveal from "~/components/ui/Reveal";
+import InitiativeVideo from "~/components/ui/InitiativeVideo";
 import type { NextTierEntry } from "~/hooks/use-vote";
 import type { Card } from "~/lib/api-types";
 import { usd, usdGap, usdK, usdShortUp } from "~/lib/format";
@@ -564,6 +565,7 @@ export default function GiveList(
                   </button>
                   <Reveal show={isOpen} id={`give-${i.slug}`}>
                     <div className="flex flex-col gap-3 px-3.5 pb-4">
+                      <InitiativeVideo r={i} className="rounded-xl" />
                       <p className="m-0 text-[13.5px] leading-snug text-white/75">
                         {!r.entry
                           ? (

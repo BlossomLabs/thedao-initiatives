@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router";
 import { useState } from "react";
 import type { Tier } from "../../../shared/vote/ballot";
+import type { Card } from "~/lib/api-types";
 import TierBallot from "./TierBallot";
 
 // The card's bullets (#96) have their own test (BriefList.test.tsx): here none load, and
@@ -637,4 +638,43 @@ it("the search puts the titles that start with the words first (#145)", async ()
   );
   expect(screen.getAllByRole("button", { name: /^Details for / }).map((b) => b.ariaLabel))
     .toEqual(["Details for Fuzzing tools", "Details for Echidna fuzzing"]);
+});
+
+it("an initiative's video plays in its card, over the bullets; its arrow keys are its own", async () => {
+  const withVideo = {
+    initiative: {
+      title: "ALPHA",
+      summary: "What it does",
+      categories: [],
+      goalUsd: 1,
+      videos: [{
+        label: "720p MP4",
+        cid: "bafybeia4e22smdnjxaspzd2i6ef6p4dv5yx7eq6i6yz6b2fkibyloj3pee",
+      }],
+    },
+    logos: [],
+  } as unknown as Card;
+  inRouter(
+    <TierBallot
+      items={[{ ...items[0], card: withVideo }, items[1]]}
+      tiers={{}}
+      disabled={false}
+      locked={new Set<Tier>()}
+      onChange={vi.fn()}
+      onReplace={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Details for ALPHA" }));
+  const card = await screen.findByRole("dialog", { name: "ALPHA" });
+  const video = within(card).getByLabelText("Video: ALPHA");
+  expect(
+    video.compareDocumentPosition(within(card).getByText("What it does")) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  // On the video they seek; anywhere else they step to the next initiative.
+  fireEvent.keyDown(video, { key: "ArrowRight" });
+  expect(screen.getByRole("dialog", { name: "ALPHA" })).toBeInTheDocument();
+  fireEvent.keyDown(document.body, { key: "ArrowRight" });
+  expect(await screen.findByRole("dialog", { name: "BETA" })).toBeInTheDocument();
+  expect(screen.queryByLabelText(/^Video:/)).toBeNull();
 });

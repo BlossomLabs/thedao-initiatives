@@ -25,8 +25,7 @@ import Money from "~/components/ui/Money";
 import { Button, LinkButton } from "~/components/ui/Button";
 import { DonateStandIn, DonateWidget, preloadDonate } from "~/components/donate/LazyDonate";
 import Reveal from "~/components/ui/Reveal";
-import VideoPlayer from "~/components/ui/VideoPlayer";
-import { videoUrl } from "@shared/videos";
+import InitiativeVideo from "~/components/ui/InitiativeVideo";
 import type { Card } from "~/lib/api-types";
 import { pctText, plural, usd, usdShort } from "~/lib/format";
 import { usePrefetchInitiative } from "~/hooks/use-initiative";
@@ -141,10 +140,8 @@ export default function InitiativeCard({
       {r.videos && (
         // Over the title, edge to edge.
         <div className="-mx-6 -mt-6 mb-5">
-          <VideoPlayer
-            videos={r.videos}
-            poster={r.videoThumbnail ? videoUrl(r.videoThumbnail) : undefined}
-            label={`Video: ${r.title}`}
+          <InitiativeVideo
+            r={r}
             className="rounded-b-none rounded-t-[15px] border-x-0 border-t-0"
           />
         </div>

@@ -239,13 +239,15 @@ const execTx = (calls: { to: string; value: bigint }[], safe = SAFE) => {
 const daiIn = () => receipt("0x1", [transferLog(DAI, ROUTER, SAFE, 100n * E18), executed(SAFE)]);
 
 Deno.test("verifyDonationTx: ETH the Safe's own call sends makes it a swap, wrapped or not", async () => {
-  const single = await verify(daiIn(), execTx([{ to: ROUTER, value: E18 }]));
+  const single = await verifyEth(daiIn(), execTx([{ to: ROUTER, value: E18 }]), null, 0n);
   assertFalse(single.ok);
   assertEquals(single.swap, { soldToken: "native", soldRaw: E18.toString(), block: 100 });
   assertStringIncludes(single.detail, "swap");
-  const batch = await verify(
+  const batch = await verifyEth(
     daiIn(),
     execTx([{ to: USDC, value: 0n }, { to: ROUTER, value: E18 }]),
+    null,
+    0n,
   );
   assertFalse(batch.ok);
   assertStringIncludes(batch.detail, "swap");
@@ -261,7 +263,7 @@ Deno.test("verifyDonationTx: a claim is not hidden by calls that send no ETH", a
       { to: SAFE, from: DONOR, value: "0x0", input: "0x6a761202" },
     ]
   ) {
-    const r = await verify(daiIn(), tx);
+    const r = await verifyEth(daiIn(), tx, 5n * E18, 5n * E18);
     assert(r.ok, r.detail);
   }
 });
@@ -289,6 +291,122 @@ Deno.test("verifyDonationTx: an outgoing Transfer after the Safe's execution doe
     execTx([{ to: ROUTER, value: 0n }]),
   );
   assert(r.ok, r.detail);
+});
+
+Deno.test("verifyDonationTx: an oversized log can't grow what a swap stores", async () => {
+  const r = await verify(
+    receipt("0x1", [
+      { ...transferLog("0x" + "99".repeat(20), SAFE, ROUTER, 1n), data: "0x" + "f".repeat(80_000) },
+      transferLog(DAI, ROUTER, SAFE, 100n * E18),
+      executed(SAFE),
+    ]),
+    execTx([{ to: ROUTER, value: 0n }]),
+  );
+  assert(JSON.stringify(r).length < 2_000);
+  assert(r.ok, "a malformed transfer is no money out");
+});
+
+/** A transaction that reaches the Safe through a relayer or a module. */
+const relayed = { to: ROUTER, from: DONOR, value: "0x0", input: "0x1234" };
+/** Verifies with the Safe's ETH balance before and in the block; $2,000 an ETH. */
+function verifyEth(
+  rec: unknown,
+  tx: unknown,
+  before: bigint | null,
+  after: bigint,
+  rate: (sym: string) => Promise<number> = (sym) => Promise.resolve(sym === "ETH" ? 2000 : 1),
+) {
+  const rpc = fakeRpc({
+    eth_getTransactionReceipt: () => rec,
+    eth_getTransactionByHash: () => tx,
+    eth_blockNumber: () => "0xc8",
+    eth_getBalance: ([address, block]) => {
+      assertEquals(String(address).toLowerCase(), SAFE.toLowerCase());
+      if (before === null) throw new RpcError("missing trie node");
+      return "0x" + (Number(block) === 0x63 ? before : after).toString(16);
+    },
+  });
+  return verifyDonationTx(rpc, rate, TX, SAFE, config.TOKENS);
+}
+const byModule = () =>
+  receipt("0x1", [
+    transferLog(DAI, ROUTER, SAFE, 2000n * E18),
+    eventLog(SAFE, "ExecutionFromModuleSuccess(address)", [ROUTER]),
+  ]);
+
+Deno.test("verifyDonationTx: ETH that left through a module or a relayer makes it a swap", async () => {
+  const r = await verifyEth(byModule(), relayed, 5n * E18, 4n * E18);
+  assertFalse(r.ok);
+  assertEquals(r.swap, { soldToken: "native", soldRaw: E18.toString(), block: 100 });
+  // An execTransaction of something unknown is read the same way.
+  const unknown = await verifyEth(
+    daiIn(),
+    { ...relayed, to: SAFE, input: "0x6a761202" },
+    5n * E18,
+    4n * E18,
+  );
+  assertFalse(unknown.ok);
+});
+
+Deno.test("verifyDonationTx: ETH received in the same transaction doesn't hide ETH sent", async () => {
+  const rec = byModule();
+  rec.logs.unshift(eventLog(SAFE, "SafeReceived(address,uint256)", [ROUTER], E18));
+  const r = await verifyEth(rec, relayed, 5n * E18, 5n * E18);
+  assertFalse(r.ok);
+  assertEquals(r.swap?.soldRaw, E18.toString());
+});
+
+Deno.test("verifyDonationTx: a relayed claim that sends no ETH, or only fees, still counts", async () => {
+  assert((await verifyEth(byModule(), relayed, 5n * E18, 5n * E18)).ok);
+  // A relayer's refund: $20 against the $2,000 that came in.
+  assert((await verifyEth(byModule(), relayed, 5n * E18, 5n * E18 - E18 / 100n)).ok);
+  const fee = await verifyEth(
+    byModule(),
+    execTx([{ to: ROUTER, value: E18 / 100n }]),
+    null,
+    0n,
+  );
+  assert(fee.ok, "a bridge fee in the Safe's own call, read without a balance");
+});
+
+Deno.test("verifyDonationTx: balances or prices that can't be read leave it pending", async () => {
+  const noBalance = await verifyEth(byModule(), relayed, null, 0n);
+  assertEquals([noBalance.ok, noBalance.pending], [false, true]);
+  assertFalse(Boolean(noBalance.allowIndexerEth));
+  const noPrice = await verifyEth(
+    byModule(),
+    relayed,
+    5n * E18,
+    4n * E18,
+    (sym) => sym === "ETH" ? Promise.reject(new Error("feed")) : Promise.resolve(1),
+  );
+  assertEquals([noPrice.ok, noPrice.pending], [false, true]);
+});
+
+Deno.test("verifyDonationTx: a wrapped Safe transaction: a made-up token can't hide a donation", async () => {
+  const fake = transferLog("0x" + "99".repeat(20), SAFE, ROUTER, 5n);
+  const gift = transferLog(DAI, DONOR, SAFE, 2000n * E18);
+  const wrapped = await verifyEth(
+    receipt("0x1", [fake, gift, executed(SAFE)]),
+    relayed,
+    5n * E18,
+    5n * E18,
+  );
+  assert(wrapped.ok, wrapped.detail);
+  // Called directly, only the Safe's own call can log: an unlisted token it sold counts.
+  const direct = await verify(
+    receipt("0x1", [fake, gift, executed(SAFE)]),
+    execTx([{ to: ROUTER, value: 0n }]),
+  );
+  assertFalse(direct.ok);
+  // A listed token's contract logs only real transfers, wrapped or not.
+  const real = await verifyEth(
+    receipt("0x1", [transferLog(USDC, SAFE, ROUTER, 2n * 10n ** 9n), gift, executed(SAFE)]),
+    relayed,
+    5n * E18,
+    5n * E18,
+  );
+  assertFalse(real.ok);
 });
 
 Deno.test("verifyDonationTx: a Safe's transaction the node can't return yet stays pending", async () => {

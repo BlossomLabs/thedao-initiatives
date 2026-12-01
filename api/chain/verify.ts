@@ -27,6 +27,8 @@ const EXECUTED_TOPICS = new Set([
   eventTopic("ExecutionFromModuleSuccess(address)"),
 ]);
 const WETH_WITHDRAWAL_TOPIC = eventTopic("Withdrawal(address,uint256)");
+/** `execTransaction`, the only call that runs a Safe from outside. */
+const EXEC_SELECTOR = "0x6a761202";
 const COW_TRADE_ABI = parseAbi([
   "event Trade(address indexed owner, address sellToken, address buyToken, uint256 sellAmount, uint256 buyAmount, uint256 feeAmount, bytes orderUid)",
 ]);
@@ -72,30 +74,31 @@ interface Log {
 }
 
 /** The ETH a Safe's `execTransaction` sends to other addresses: its call's value, or the
- * values in its MultiSend. Zero for any other input, or one that does not decode. */
-function ethSentBy(input: string, safe: string): bigint {
+ * values in its MultiSend. Null when the input is anything else. */
+function ethSentBy(input: string, safe: string): bigint | null {
   const away = (to: string, value: bigint) => to.toLowerCase() === safe.toLowerCase() ? 0n : value;
   try {
     const call = decodeFunctionData({ abi: EXEC_ABI, data: input as Hex });
-    if (call.functionName !== "execTransaction") return 0n;
+    if (call.functionName !== "execTransaction") return null;
     const [to, value, data, operation] = call.args;
     if (operation === 0) return away(to, value);
     const inner = decodeFunctionData({ abi: EXEC_ABI, data });
-    if (inner.functionName !== "multiSend") return 0n;
+    if (inner.functionName !== "multiSend") return null;
     // Packed: operation (1 byte), to (20), value (32), data length (32), data.
     const packed = inner.args[0].slice(2);
     let sent = 0n;
-    for (let at = 0; at + 170 <= packed.length;) {
+    let at = 0;
+    for (; at + 170 <= packed.length;) {
       const value = BigInt("0x" + packed.slice(at + 42, at + 106));
       const size = Number(BigInt("0x" + packed.slice(at + 106, at + 170)));
-      if (packed.slice(at, at + 2) === "00") {
-        sent += away("0x" + packed.slice(at + 2, at + 42), value);
-      }
+      // A delegatecall can send anything.
+      if (packed.slice(at, at + 2) !== "00") return null;
+      sent += away("0x" + packed.slice(at + 2, at + 42), value);
       at += 170 + 2 * size;
     }
-    return sent;
+    return at === packed.length ? sent : null;
   } catch {
-    return 0n;
+    return null;
   }
 }
 
@@ -133,20 +136,24 @@ function cowSale(trades: Log[]): Sold {
 /**
  * What `safe` sold when it swapped its own money in this transaction (a CoW order or TWAP
  * part, a swap through a router, unwrapping WETH), or false: what arrives in a swap is
- * not a donation. Money out counts only in a transaction the Safe itself ran, logged
- * before its execution ended: anyone can make a token log a transfer "from" it. ETH out
- * leaves no log, so it is read from the Safe's own call. A claim it ran that sends
- * nothing out is not a swap. Null: the node does not return the transaction yet.
+ * not a donation. Money out counts only in a transaction the Safe ran, logged before its
+ * execution ended. Whoever wraps a signed Safe transaction can add logs of their own, so
+ * then only known tokens' transfers count; called directly, any token's do. ETH out leaves
+ * no log: it is read from the Safe's own call, or, when that can't be read (a relayer, a
+ * module), from its balance around the block. A claim it ran that sends nothing out is
+ * not a swap. Null: the node can't answer yet.
  */
 async function ownSwap(
   rpc: Rpc,
   txHash: string,
-  logs: Log[],
+  receipt: { blockNumber?: string; logs?: Log[] },
   safe: string,
 ): Promise<Sold | false | null> {
+  const logs = receipt.logs ?? [];
   const self = addressTopic(safe);
   const settlement = COW_SETTLEMENT.toLowerCase();
   const weth = TOKENS.WETH[0].toLowerCase();
+  const known = new Set(Object.values(TOKENS).map(([a]) => a.toLowerCase()));
   const address = (log: Log) => (log.address ?? "").toLowerCase();
   const topic = (log: Log, i: number) => (log.topics?.[i] ?? "").toLowerCase();
   const trades = logs.filter((l) =>
@@ -158,20 +165,38 @@ async function ownSwap(
   );
   if (ended < 0) return false;
   const sent = logs.slice(0, ended).filter((l) =>
-    topic(l, 1) === self && decodeHexInt(l.data) > 0n &&
+    // At most one word, as a real token logs it: any contract can log a "Transfer" of any size.
+    topic(l, 1) === self && (l.data ?? "").length <= 66 && decodeHexInt(l.data) > 0n &&
     ((topic(l, 0) === TRANSFER_TOPIC && topic(l, 2) !== self) ||
       (address(l) === weth && topic(l, 0) === WETH_WITHDRAWAL_TOPIC))
   );
-  if (sent.length) {
-    return soldOf(sent.map((l) => ({ token: address(l), raw: decodeHexInt(l.data) })));
-  }
+  const sale = (from: Log[]) =>
+    soldOf(from.map((l) => ({ token: address(l), raw: decodeHexInt(l.data) })));
+  const listed = sent.filter((l) => known.has(address(l)));
+  if (listed.length) return sale(listed);
   const tx = await rpc("eth_getTransactionByHash", [txHash]) as
     | { to?: string; input?: string }
     | null;
   if (!tx) return null;
-  const eth = (tx.to ?? "").toLowerCase() === safe.toLowerCase()
-    ? ethSentBy(tx.input ?? "0x", safe)
-    : 0n;
+  const direct = (tx.to ?? "").toLowerCase() === safe.toLowerCase() &&
+    (tx.input ?? "").toLowerCase().startsWith(EXEC_SELECTOR);
+  if (direct && sent.length) return sale(sent);
+  let eth = direct ? ethSentBy(tx.input!, safe) : null;
+  if (eth === null) {
+    const block = Number(decodeHexInt(receipt.blockNumber));
+    const balance = async (n: number) =>
+      decodeHexInt(await rpc("eth_getBalance", [safe, "0x" + n.toString(16)]) as string);
+    try {
+      const [before, after] = await Promise.all([balance(block - 1), balance(block)]);
+      const received = logs.filter((l) =>
+        address(l) === safe.toLowerCase() && topic(l, 0) === SAFE_RECEIVED_TOPIC &&
+        topic(l, 1) !== self
+      ).reduce((n, l) => n + decodeHexInt(l.data), 0n);
+      eth = before + received - after;
+    } catch {
+      return null; // Past balances need an archive node.
+    }
+  }
   return eth > 0n && { soldToken: "native", soldRaw: eth.toString() };
 }
 
@@ -191,6 +216,16 @@ export async function verifyDonationTx(
   const found: { sold?: Sold } = {};
   const r = await verifyIncoming(rpc, usdRate, txHash, recipient, allowedTokens, opts, found);
   if (!found.sold || r.pending) return r;
+  if (r.ok && found.sold.soldToken === "native") {
+    // A relayer's refund or a bridge's fee is ETH out too: a swap sends about what it gets.
+    let eth: number;
+    try {
+      eth = Number(found.sold.soldRaw) / 1e18 * await usdRate("ETH");
+    } catch {
+      return { ...r, ok: false, pending: true, donor: "", detail: PRICE_UNAVAILABLE_DETAIL };
+    }
+    if (eth * 2 < r.amountUsd) return r;
+  }
   const { allowIndexerEth: _, ok, ...rest } = r;
   return {
     ...rest,
@@ -265,7 +300,7 @@ async function verifyIncoming(
     return r;
   }
 
-  const swap = await ownSwap(rpc, txHash, receipt.logs ?? [], recipient);
+  const swap = await ownSwap(rpc, txHash, receipt, recipient);
   if (swap === null) {
     r.pending = true;
     r.detail = "transaction details not available yet, will retry";

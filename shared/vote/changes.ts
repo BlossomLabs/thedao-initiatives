@@ -2,7 +2,7 @@
  * fold (the spec's "The changes"): where ./last-change.ts replays backwards for the last
  * one. Each is compared with the ballot after the change before it, so the entries chain:
  * no move is recorded twice or lost. Pure: no chain, no KV. Browser and Deno. */
-import type { Picture } from "./checkpoint.ts";
+import { type Picture, ResumeError } from "./checkpoint.ts";
 import { ballotOf, causesAt, type ChangeCause, diff, type LastChange } from "./last-change.ts";
 import { advance, type Fold, type ReplayInput, view, windowEnds } from "./quiet-ending.ts";
 
@@ -46,7 +46,7 @@ export function changesSince(
   const past = [...inputs, ...fold.settled.map((x) => x.at).filter(wanted)]
     .find((t) => t < fold.time);
   if (past !== undefined) {
-    throw new Error(`the replay is past ${past}, a moment wanted, at ${fold.time}`);
+    throw new ResumeError(`the replay is past ${past}, a moment wanted, at ${fold.time}`);
   }
   // Which cutoff a tier settles at is known only once there.
   const cutoffs = [0, 1, 2].flatMap((t) => windowEnds(input.schedule, t)).filter(wanted);

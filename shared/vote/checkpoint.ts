@@ -40,6 +40,10 @@ export type Checkpoint = {
   burnedFrom: Map<string, string>;
 };
 
+/** A checkpoint that can't be gone on from, whatever is read again: replay from the
+ * beginning. */
+export class ResumeError extends Error {}
+
 /** What makes a checkpoint usable for a round: any difference starts the replay again. */
 export function checkpointKey(m: VoteManifest): string {
   const s = m.schedule;

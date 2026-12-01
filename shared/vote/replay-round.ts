@@ -15,7 +15,7 @@ import {
   type StateSource,
 } from "./chain-states.ts";
 import { changesSince } from "./changes.ts";
-import type { Checkpoint } from "./checkpoint.ts";
+import { type Checkpoint, ResumeError } from "./checkpoint.ts";
 import { ballotOf, type LastChange, lastChange, type LastChangeMemo } from "./last-change.ts";
 import { liveInputsJson } from "./live-inputs.ts";
 import type { VoteManifest } from "./manifest.ts";
@@ -184,7 +184,7 @@ function withMoves(receipts: Receipt[], moves: BadgeMove[], from?: Checkpoint) {
  * that block is read (and `states` must give only that), and the result is the one a replay
  * from the beginning gives, except that a tier settled since isn't `confirmed` and that
  * `lastChange` has no limit on how far back it looks. A checkpoint that can't be gone on
- * from is a plain Error: replay from the beginning. */
+ * from is a ResumeError: replay from the beginning. */
 export async function replayRound(
   m: VoteManifest,
   src: RoundSource,
@@ -209,7 +209,7 @@ export async function replayRound(
     const m0 = ballots.find((b) => b.length !== m.slugs.length)?.length ??
       settleInputs.find((x) => x && x.m !== m.slugs.length)?.m;
     if (m0 !== undefined) {
-      throw new Error(`the checkpoint has ${m0} projects, the manifest ${m.slugs.length}`);
+      throw new ResumeError(`the checkpoint has ${m0} projects, the manifest ${m.slugs.length}`);
     }
   }
   // Cut at a block, or at each change, every ballot must carry its own block's time.
@@ -261,7 +261,7 @@ export async function replayRound(
     badgeMoves,
     from,
   );
-  if (exactFrom !== undefined) checkTimes(receipts, from?.fold.time ?? 0);
+  if (exactFrom !== undefined) checkTimes(receipts, from?.fold.time);
   // The transcript says nothing of burns and mints: a voter's badge that no longer exists
   // must have a burn after its last ballot and return, and one that exists no burn as its
   // last move, or one was missed. `gone` (the last receipt is a burn) and `burnedFrom` (the
@@ -332,7 +332,7 @@ export async function replayRound(
     early,
   );
   const input = { schedule: m.schedule, m: m.slugs.length, states, receipts };
-  const st = view(from?.fold ?? genesis(), input, at);
+  const st = from ? resumedView(from, input, at) : view(genesis(), input, at);
   const settledBefore = new Set(from?.fold.settled.map((t) => t.tier));
   return Object.assign(st, {
     ...(st.closed ? {} : {
@@ -370,14 +370,27 @@ export async function replayRound(
   });
 }
 
+/** The round at `time`, going on from a checkpoint: where its fold can't be, no read can help. */
+function resumedView(from: Checkpoint, input: ReplayInput, time: number): RoundState {
+  try {
+    return view(from.fold, input, time);
+  } catch (e) {
+    throw new ResumeError((e as Error).message);
+  }
+}
+
 /** Throws unless the receipts can carry their blocks' times: from `least` on, one time a
  * block, and a later block's later. */
-function checkTimes(receipts: Receipt[], least: number) {
+function checkTimes(receipts: Receipt[], least = 0) {
   for (const [i, r] of receipts.entries()) {
     const p = receipts[i - 1];
     const ok = r.timestamp >= least &&
       (!p || (p.block === r.block ? p.timestamp === r.timestamp : p.timestamp < r.timestamp));
-    if (!ok) throw new Error(`the ballots' times aren't their blocks' at block ${r.block}`);
+    if (!ok) {
+      throw new (r.timestamp < least ? ResumeError : Error)(
+        `the ballots' times aren't their blocks' at block ${r.block}`,
+      );
+    }
   }
 }
 
@@ -406,7 +419,7 @@ async function statesFrom(
     );
   if (!judged) return [last, ...tail];
   const x = await (src.stateAtHash ? src.stateAtHash(block, hash) : src.stateAt(block));
-  if (x.timestamp !== timestamp) throw new Error("the checkpoint's block changed");
+  if (x.timestamp !== timestamp) throw new ResumeError("the checkpoint's block changed");
   return [last, { block, ...x, event: false }, ...tail];
 }
 
@@ -431,7 +444,7 @@ export function checkpointAt(round: Round, block: Checkpoint["block"]): Checkpoi
     throw new Error(`the replay doesn't reach block ${block.block}`);
   }
   if (from && block.block < from.block.block) {
-    throw new Error(`the replay starts after block ${block.block}, at ${from.block.block}`);
+    throw new ResumeError(`the replay starts after block ${block.block}, at ${from.block.block}`);
   }
   if (!exact) throw new Error("the ballots were read without exact times");
   const time = block.timestamp + 1;
@@ -441,7 +454,11 @@ export function checkpointAt(round: Round, block: Checkpoint["block"]): Checkpoi
     input.receipts.some((r) =>
       r.timestamp < start || (r.block <= block.block) !== (r.timestamp < time)
     )
-  ) throw new Error(`the ballots' blocks and times are cut apart at block ${block.block}`);
+  ) {
+    throw new (from ? ResumeError : Error)(
+      `the ballots' blocks and times are cut apart at block ${block.block}`,
+    );
+  }
   const s = input.schedule;
   const receipts = input.receipts.filter((r) => r.block <= block.block);
   // The block's own state may be sampled for what comes after it (it is the head, or the
@@ -460,7 +477,9 @@ export function checkpointAt(round: Round, block: Checkpoint["block"]): Checkpoi
   );
   // Resumed, the first one is the checkpoint's with its event left out.
   const lastState = states.length === 1 && from ? from.lastState : states.at(-1);
-  if (!lastState?.poolInitialized) throw new Error(`no pool at block ${block.block} yet`);
+  if (!lastState?.poolInitialized) {
+    throw new (from ? ResumeError : Error)(`no pool at block ${block.block} yet`);
+  }
   const upTo: ReplayInput = { ...input, states, receipts };
   const fold = advance(from?.fold ?? genesis(), upTo, time);
   const st = view(fold, upTo, time);

@@ -1,4 +1,5 @@
-import { roundKey } from "../../shared/vote/keys.ts";
+import { datasetGeneration } from "../db/dataset.ts";
+import { roundId, roundKey } from "../../shared/vote/keys.ts";
 import {
   BALLOT_RELAY_GAS,
   ballotRelayBudget,
@@ -1115,6 +1116,39 @@ export function kvStateCache(kv: Deno.Kv, m: VoteManifest): StateCache {
     get: async (key) => (await kv.get([...prefix, key])).value ?? undefined,
     set: async (key, value) => {
       await kv.set([...prefix, key], value);
+    },
+  };
+}
+
+/** Block states this isolate has read, by dataset, round and block hash. */
+export type StateMemo = Map<string, unknown>;
+const STATE_MEMO_MAX = 4_000;
+
+/** `kvStateCache` with the block states kept in the isolate too: from S-Tier's first tally
+ * every replay reads one per ballot and event block, and a results poll replays at each new
+ * head. Only `state:` keys: they name a final block by its hash and never change (a balance
+ * scan's record grows). Copies go in and out, so a replay can't change what the next reads. */
+export function memoStateCache(kv: Deno.Kv, m: VoteManifest, memo: StateMemo): StateCache {
+  const stored = kvStateCache(kv, m);
+  const idOf = async (key: string) => `${await datasetGeneration(kv)}:${roundId(m)}:${key}`;
+  const keep = (id: string, value: unknown) => {
+    memo.delete(id);
+    memo.set(id, structuredClone(value));
+    if (memo.size > STATE_MEMO_MAX) memo.delete(memo.keys().next().value!);
+  };
+  return {
+    get: async (key) => {
+      if (!key.startsWith("state:")) return await stored.get(key);
+      const id = await idOf(key);
+      const known = memo.get(id);
+      if (known !== undefined) return structuredClone(known);
+      const value = await stored.get(key);
+      if (value !== undefined) keep(id, value);
+      return value;
+    },
+    set: async (key, value) => {
+      if (key.startsWith("state:")) keep(await idOf(key), value);
+      await stored.set(key, value);
     },
   };
 }

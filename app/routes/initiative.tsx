@@ -242,12 +242,12 @@ export default function Initiative() {
             vote={r.status === "approved" ? site?.vote : undefined}
             onBallot={onBallot}
           />
-          {!isPlaceholderData && <Backers pledges={page.pledges} />}
           {r.videos?.length > 0 && (
             <div className="mt-6">
               <InitiativeVideo r={r} />
             </div>
           )}
+          {!isPlaceholderData && <Backers pledges={page.pledges} />}
           <SectionHeading>Summary</SectionHeading>
           {diff
             ? <DiffBlock chunks={diff.summary} className="diff-body" />

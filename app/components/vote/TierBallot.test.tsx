@@ -671,6 +671,7 @@ it("an initiative's video plays in its card, over the bullets; its arrow keys ar
     video.compareDocumentPosition(within(card).getByText("What it does")) &
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
+  fireEvent.pointerDown(video);
   // On the video they seek; anywhere else they step to the next initiative.
   fireEvent.keyDown(video, { key: "ArrowRight" });
   expect(screen.getByRole("dialog", { name: "ALPHA" })).toBeInTheDocument();

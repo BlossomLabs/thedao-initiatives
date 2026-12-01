@@ -137,7 +137,7 @@ const sameSet = (a: number[], b: number[]) => {
   const y = new Set(b);
   return a.every((x) => y.has(x));
 };
-type Look = { funded: number[]; covered: number[]; withdrawn: number[] };
+export type Look = { funded: number[]; covered: number[]; withdrawn: number[] };
 /** Two tallies fund the same projects once every project covered or withdrawn at either
  * is left out of both: crossing $0, withdrawing or undoing alone is no change. */
 const sameFunded = (a: Look, b: Look) => {
@@ -155,18 +155,114 @@ function lastWhere<T>(xs: T[], ok: (x: T) => boolean): T | undefined {
   return lo ? xs[lo - 1] : undefined;
 }
 
-export function replay(
-  input: {
-    schedule: Schedule;
-    m: number;
-    /** Strictly ascending by block (one state per block); at least one before the first
-     * S-Tier tally. */
-    states: ChainState[];
-    receipts: Receipt[];
-  },
-  now: number,
-): RoundState {
+export type ReplayInput = {
+  schedule: Schedule;
+  m: number;
+  /** Strictly ascending by block (one state per block); at least one before the first
+   * S-Tier tally, or, to resume a fold, before the fold's time (the last one before it). */
+  states: ChainState[];
+  receipts: Receipt[];
+};
+/** The replay so far, as everything stamped before `time` decides it: given the input
+ * from there on, the replay goes on as if it had read it all. Never changed in place. */
+export type Fold = {
+  time: number;
+  accepted: Map<string, number[]>;
+  acceptedNonces: Map<string, number>;
+  acceptedLengths: Map<string, number>;
+  /** The badges that may vote once registration closed. */
+  roll: Set<string>;
+  rejected: Rejection[];
+  settled: Settled[];
+  settleInputs: (ChainInputs | null)[];
+  /** The tier to settle next; null once all have. `baseline` is what its window (1-based)
+   * opened with, null until its first tally passes; `quiet`: every tally since funds it. */
+  open: { tier: 0 | 1 | 2; window: number; baseline: Look | null; quiet: boolean } | null;
+};
+
+/** The replay before anything happened. */
+export function genesis(): Fold {
+  return {
+    time: 0,
+    accepted: new Map(),
+    acceptedNonces: new Map(),
+    acceptedLengths: new Map(),
+    roll: new Set(),
+    rejected: [],
+    settled: [],
+    settleInputs: TIERS.map(() => null),
+    open: { tier: 0, window: 1, baseline: null, quiet: true },
+  };
+}
+
+/** What can be read off `f` as it stands when asked. */
+function reader(f: Fold, m: number) {
+  /** Settled for good: funded in a settled tier, or covered at its settlement. Withdrawn
+   * at a settlement is not final. */
+  const finished = () => new Set(f.settled.flatMap((x) => [...x.funded, ...x.covered]));
+  /** The projects withdrawn in `state` that nothing settled yet: a finished project's
+   * flag is ignored, its award stands. */
+  const withdrawnIn = (state: ChainState) => {
+    const done = finished();
+    return [...Array(m).keys()].filter((c) => state.withdrawn[c] === true && !done.has(c));
+  };
+  /** The projects asking $0 in `state` that nothing settled yet and that are not
+   * withdrawn (withdrawn wins over covered). */
+  const coveredIn = (state: ChainState) => {
+    const done = finished();
+    const out = new Set(withdrawnIn(state));
+    return [...Array(m).keys()].filter((c) => state.asks[c] === 0n && !done.has(c) && !out.has(c));
+  };
+  /** What the chained tally starts from in `state`: the voters, after the settled
+   * tiers' payments, its pool and asks (a project not in it yet asks $0: no candidate),
+   * and its withdrawn projects (their costs stay their real asks). */
+  const inputs = (state: ChainState): ChainInputs => {
+    const { poolUsd } = state;
+    const costs = Array.from({ length: m }, (_, c) => state.asks[c] ?? 0n);
+    const voters = [...f.roll].filter((t) => f.accepted.has(t)).sort();
+    const n = BigInt(voters.length);
+    const each = n ? poolUsd / n : 0n;
+    const weights = voters.map((t) => {
+      let w = each;
+      for (const x of f.settled) for (const paid of x.shares.values()) w -= paid.get(t) ?? 0n;
+      return w;
+    });
+    const ballots = voters.map((t) => f.accepted.get(t)!);
+    const ranks = ballots.map((b) => effectiveRanks(b, m));
+    const done = finished();
+    const spent = f.settled.reduce(
+      (a, x) => a + [...x.awards.values()].reduce((p, q) => p + q, 0n),
+      0n,
+    );
+    const withdrawn = new Set(withdrawnIn(state));
+    return { m, costs, voters, weights, ranks, ballots, poolUsd, spent, done, withdrawn };
+  };
+  /** Stages `first` up to (not including) `upTo`; the comparisons need only the first. */
+  const tally = (first: number, state: ChainState, upTo = TIERS.length) =>
+    chainTally(inputs(state), first, upTo);
+  /** Tier `t`'s funded set and the covered and withdrawn projects at `state`. */
+  const look = (t: number, state: ChainState): Look => ({
+    funded: tally(t, state, t + 1)[0].order,
+    covered: coveredIn(state),
+    withdrawn: withdrawnIn(state),
+  });
+  return { withdrawnIn, coveredIn, inputs, tally, look };
+}
+
+/** The last state strictly before `time`. */
+const stateBefore = (states: ChainState[], time: number) =>
+  lastWhere(states, (x) => x.timestamp < time);
+function headBefore(states: ChainState[], time: number): ChainState {
+  const head = stateBefore(states, time);
+  if (!head || typeof head.poolInitialized !== "boolean") throw new Error("missing funding state");
+  return head;
+}
+
+/** `fold` after the input stamped in [fold.time, time) and the tallies up to and
+ * including `time`. `fold` is left as it is; earlier input is not read again. */
+export function advance(fold: Fold, input: ReplayInput, time: number): Fold {
   const { schedule: s, m, states } = input;
+  if (time < fold.time) throw new Error(`the replay is past ${time}, at ${fold.time}`);
   // The lookups below search by block and by time (lastWhere): one state per block, and
   // time never goes down.
   for (let i = 1; i < states.length; i++) {
@@ -174,21 +270,26 @@ export function replay(
       throw new Error("chain states must be strictly ascending by block");
     }
   }
+  const { poolInitialized } = headBefore(states, time);
+  const f: Fold = {
+    time,
+    accepted: new Map(fold.accepted),
+    acceptedNonces: new Map(fold.acceptedNonces),
+    acceptedLengths: new Map(fold.acceptedLengths),
+    roll: new Set(fold.roll),
+    rejected: [...fold.rejected],
+    settled: [...fold.settled],
+    settleInputs: [...fold.settleInputs],
+    open: fold.open,
+  };
+  const { coveredIn, withdrawnIn, inputs, tally, look } = reader(f, m);
   // First ballots: until S-Tier settles (the contract takes them until its latest
   // possible settlement). Every tally until then splits the pool among the ballots in,
   // so a newcomer shrinks the others' shares; S-Tier's charges fix them.
-  const head = lastWhere(states, (x) => x.timestamp < now);
-  if (!head || typeof head.poolInitialized !== "boolean") throw new Error("missing funding state");
-  const chainDeadline = head.poolInitialized ? windowEnds(s, 0).at(-1)! : Infinity;
-  const rollClosesAt = () => settled.find((x) => x.tier === "S")?.at ?? chainDeadline;
-  const receipts = input.receipts.filter((r) => r.timestamp < now);
-  const events = states.filter((x) => x.event && x.timestamp < now);
-  const accepted = new Map<string, number[]>();
-  const acceptedNonces = new Map<string, number>();
-  const acceptedLengths = new Map<string, number>();
-  const roll = new Set<string>();
-  const rejected: Rejection[] = [];
-  const settled: Settled[] = [];
+  const rollClosesAt = () => registrationCloses(f, s, poolInitialized) ?? Infinity;
+  const isNew = (x: { timestamp: number }) => x.timestamp >= fold.time && x.timestamp < time;
+  const receipts = input.receipts.filter(isNew);
+  const events = states.filter((x) => x.event && isNew(x));
   let next = 0; // the next receipt to apply
   let nextEvent = 0; // the next ask event
 
@@ -198,10 +299,10 @@ export function replay(
     if (!x) throw new Error("no chain state");
     return x;
   };
-  /** The state a tally at time `t` uses (a window's opening or cutoff, or now): the
-   * last one strictly before it. */
+  /** The state a tally at time `t` uses (a window's opening or cutoff): the last one
+   * strictly before it. */
   const before = (t: number) => {
-    const x = lastWhere(states, (y) => y.timestamp < t);
+    const x = stateBefore(states, t);
     if (!x) throw new Error("no chain state");
     return x;
   };
@@ -212,38 +313,38 @@ export function replay(
 
   const apply = (r: Receipt) => {
     if (r.ballot === null) {
-      accepted.delete(r.tokenId);
-      acceptedNonces.delete(r.tokenId);
-      acceptedLengths.delete(r.tokenId);
-      if (r.timestamp < rollClosesAt()) roll.delete(r.tokenId);
+      f.accepted.delete(r.tokenId);
+      f.acceptedNonces.delete(r.tokenId);
+      f.acceptedLengths.delete(r.tokenId);
+      if (r.timestamp < rollClosesAt()) f.roll.delete(r.tokenId);
       return;
     }
-    if (!roll.has(r.tokenId) && r.timestamp >= rollClosesAt()) {
-      rejected.push({ tokenId: r.tokenId, nonce: r.nonce, reason: "registration_closed" });
+    if (!f.roll.has(r.tokenId) && r.timestamp >= rollClosesAt()) {
+      f.rejected.push({ tokenId: r.tokenId, nonce: r.nonce, reason: "registration_closed" });
       return;
     }
     if (!readable(r.ballot)) {
-      rejected.push({ tokenId: r.tokenId, nonce: r.nonce, reason: "invalid_ballot" });
+      f.rejected.push({ tokenId: r.tokenId, nonce: r.nonce, reason: "invalid_ballot" });
       return;
     }
     // A ballot recorded before later projects joined leaves them unplaced.
     const ballot = [...r.ballot, ...Array(Math.max(0, m - r.ballot.length)).fill(255)];
-    const old = accepted.get(r.tokenId);
+    const old = f.accepted.get(r.tokenId);
     if (old) {
       // Tiers settle in order, so the settled ones are tiers 0..k-1 of the ballot.
-      for (const [t] of settled.filter((x) => x.at <= r.timestamp).entries()) {
+      for (const [t] of f.settled.filter((x) => x.at <= r.timestamp).entries()) {
         const before = [...Array(m).keys()].filter((c) => tierOf(old, c) === t);
         const after = [...Array(m).keys()].filter((c) => tierOf(ballot, c) === t);
         if (!sameSet(before, after)) {
-          rejected.push({ tokenId: r.tokenId, nonce: r.nonce, reason: "tier_settled" });
+          f.rejected.push({ tokenId: r.tokenId, nonce: r.nonce, reason: "tier_settled" });
           return;
         }
       }
     }
-    accepted.set(r.tokenId, ballot);
-    acceptedNonces.set(r.tokenId, r.nonce);
-    acceptedLengths.set(r.tokenId, r.ballot.length);
-    roll.add(r.tokenId);
+    f.accepted.set(r.tokenId, ballot);
+    f.acceptedNonces.set(r.tokenId, r.nonce);
+    f.acceptedLengths.set(r.tokenId, r.ballot.length);
+    f.roll.add(r.tokenId);
   };
   /** Applies every receipt and passes every ask event before `time`, block by block;
    * `perBlock` runs once per block, after everything in it. */
@@ -266,67 +367,17 @@ export function replay(
     }
   };
 
-  /** Settled for good: funded in a settled tier, or covered at its settlement. Withdrawn
-   * at a settlement is not final. */
-  const finished = () => new Set(settled.flatMap((x) => [...x.funded, ...x.covered]));
-  /** The projects withdrawn in `state` that nothing settled yet: a finished project's
-   * flag is ignored, its award stands. */
-  const withdrawnIn = (state: ChainState) => {
-    const done = finished();
-    return [...Array(m).keys()].filter((c) => state.withdrawn[c] === true && !done.has(c));
-  };
-  /** The projects asking $0 in `state` that nothing settled yet and that are not
-   * withdrawn (withdrawn wins over covered). */
-  const coveredIn = (state: ChainState) => {
-    const done = finished();
-    const out = new Set(withdrawnIn(state));
-    return [...Array(m).keys()].filter((c) => state.asks[c] === 0n && !done.has(c) && !out.has(c));
-  };
-  /** What the chained tally starts from in `state`: the voters, after the settled
-   * tiers' payments, its pool and asks (a project not in it yet asks $0: no candidate),
-   * and its withdrawn projects (their costs stay their real asks). */
-  const inputs = (state: ChainState): ChainInputs => {
-    const { poolUsd } = state;
-    const costs = Array.from({ length: m }, (_, c) => state.asks[c] ?? 0n);
-    const voters = [...roll].filter((t) => accepted.has(t)).sort();
-    const n = BigInt(voters.length);
-    const each = n ? poolUsd / n : 0n;
-    const weights = voters.map((t) => {
-      let w = each;
-      for (const x of settled) for (const paid of x.shares.values()) w -= paid.get(t) ?? 0n;
-      return w;
-    });
-    const ballots = voters.map((t) => accepted.get(t)!);
-    const ranks = ballots.map((b) => effectiveRanks(b, m));
-    const done = finished();
-    const spent = settled.reduce(
-      (a, x) => a + [...x.awards.values()].reduce((p, q) => p + q, 0n),
-      0n,
-    );
-    const withdrawn = new Set(withdrawnIn(state));
-    return { m, costs, voters, weights, ranks, ballots, poolUsd, spent, done, withdrawn };
-  };
-  /** Stages `first` up to (not including) `upTo`; the comparisons need only the first. */
-  const tally = (first: number, state: ChainState, upTo = TIERS.length) =>
-    chainTally(inputs(state), first, upTo);
-  /** Tier `t`'s funded set and the covered and withdrawn projects at `state`. */
-  const look = (t: number, state: ChainState): Look => ({
-    funded: tally(t, state, t + 1)[0].order,
-    covered: coveredIn(state),
-    withdrawn: withdrawnIn(state),
-  });
-  const settleInputs: (ChainInputs | null)[] = TIERS.map(() => null);
-  /** Settles tier `t` with the state at its cutoff `at`. */
-  const settle = (t: number, at: number, forced: boolean) => {
+  /** Settles the open tier with the state at its cutoff `at`. */
+  const settle = (t: 0 | 1 | 2, at: number, forced: boolean) => {
     const state = before(at);
-    settleInputs[t] = inputs(state);
+    f.settleInputs[t] = inputs(state);
     const covered = coveredIn(state);
     const withdrawn = withdrawnIn(state);
     const { order, shares } = tally(t, state, t + 1)[0];
     const awards = new Map(
       order.map((c) => [c, [...shares.get(c)!.values()].reduce((a, b) => a + b, 0n)] as const),
     );
-    settled.push({
+    f.settled.push({
       tier: TIERS[t],
       at,
       forced,
@@ -336,65 +387,81 @@ export function replay(
       covered,
       withdrawn,
     });
+    f.open = t === 2 ? null : { tier: t === 0 ? 1 : 2, window: 1, baseline: null, quiet: true };
   };
 
-  const tiers: TierState[] = [];
-  for (let t = 0; t < TIERS.length; t++) {
-    const start = s.firstTallyAt[t];
+  while (poolInitialized && f.open) {
+    const { tier: t, window } = f.open;
     const ends = windowEnds(s, t);
-    if (!head.poolInitialized || now < start) {
-      tiers.push({ tier: TIERS[t], status: "waiting", startsAt: start });
-      continue;
+    let { baseline, quiet } = f.open;
+    if (!baseline) {
+      const start = s.firstTallyAt[t];
+      if (time < start) break;
+      // The contract refuses it; the ballots at S-Tier's first tally are gone by now.
+      if (t === 0 && start < fold.time) {
+        throw new Error("the pool was initialized after the first tally");
+      }
+      applyBefore(start);
+      baseline = look(t, before(start));
     }
-    applyBefore(start);
-    let baseline = look(t, before(start));
-    let state: TierState | null = null;
-    for (let k = 0; k < ends.length; k++) {
-      const end = ends[k];
-      let quiet = true;
-      const same = (x: Look) => sameFunded(x, baseline);
-      const check = (blockNo: number) => {
-        if (!same(look(t, atBlock(blockNo)))) quiet = false;
-      };
-      if (now < end) {
-        applyBefore(now, check);
-        const latest = look(t, before(now));
-        state = {
-          tier: TIERS[t],
-          status: "settling",
-          window: k + 1,
-          windowEndsAt: end,
-          latestEndAt: ends[ends.length - 1],
-          quiet,
-          funded: latest.funded,
-          covered: latest.covered,
-          withdrawn: latest.withdrawn,
-        };
-        break;
-      }
-      applyBefore(end, check);
-      const closing = look(t, before(end));
-      if (!same(closing)) quiet = false;
-      if (quiet || k === ends.length - 1) {
-        settle(t, end, !quiet);
-        const x = settled[settled.length - 1];
-        state = { status: "settled", ...x };
-        break;
-      }
-      baseline = closing;
-    }
-    tiers.push(state!);
-    if (state!.status !== "settled") {
-      for (let u = t + 1; u < TIERS.length; u++) {
-        tiers.push({ tier: TIERS[u], status: "waiting", startsAt: s.firstTallyAt[u] });
-      }
+    const opened = baseline;
+    const compare = (x: Look) => {
+      if (!sameFunded(x, opened)) quiet = false;
+    };
+    const check = (blockNo: number) => compare(look(t, atBlock(blockNo)));
+    const end = ends[window - 1];
+    if (time < end) {
+      applyBefore(time, check);
+      f.open = { tier: t, window, baseline, quiet };
       break;
     }
+    applyBefore(end, check);
+    const closing = look(t, before(end));
+    compare(closing);
+    if (quiet || window === ends.length) settle(t, end, !quiet);
+    else f.open = { tier: t, window: window + 1, baseline: closing, quiet: true };
   }
-  applyBefore(now);
+  applyBefore(time);
+  return f;
+}
 
-  const voters = [...roll].filter((t) => accepted.has(t)).length;
-  const firstOpen = settled.length;
+/** When first ballots stop: at S-Tier's settlement, before that at its latest possible
+ * one; null while there is no pool. The contract refuses initializing it after S-Tier's
+ * first tally, so a ballot applied without one is never past that. */
+function registrationCloses(f: Fold, s: Schedule, poolInitialized: boolean): number | null {
+  return f.settled.find((x) => x.tier === "S")?.at ??
+    (poolInitialized ? windowEnds(s, 0).at(-1)! : null);
+}
+
+/** The round at `now`, from `fold` and the input after it. */
+export function view(fold: Fold, input: ReplayInput, now: number): RoundState {
+  const { schedule: s, m } = input;
+  const f = advance(fold, input, now);
+  const head = headBefore(input.states, now);
+  const { coveredIn, withdrawnIn, inputs, tally, look } = reader(f, m);
+
+  const tiers = TIERS.map((tier, t): TierState => {
+    if (t < f.settled.length) return { status: "settled", ...f.settled[t] };
+    if (!f.open?.baseline || f.open.tier !== t) {
+      return { tier, status: "waiting", startsAt: s.firstTallyAt[t] };
+    }
+    const ends = windowEnds(s, t);
+    const latest = look(t, head);
+    return {
+      tier,
+      status: "settling",
+      window: f.open.window,
+      windowEndsAt: ends[f.open.window - 1],
+      latestEndAt: ends[ends.length - 1],
+      quiet: f.open.quiet,
+      funded: latest.funded,
+      covered: latest.covered,
+      withdrawn: latest.withdrawn,
+    };
+  });
+
+  const voters = [...f.roll].filter((t) => f.accepted.has(t)).length;
+  const firstOpen = f.settled.length;
   const live = {
     order: [] as number[],
     awards: new Map<number, bigint>(),
@@ -417,19 +484,24 @@ export function replay(
   }
   return {
     poolInitialized: head.poolInitialized,
-    registrationClosesAt: head.poolInitialized ? rollClosesAt() : null,
+    registrationClosesAt: registrationCloses(f, s, head.poolInitialized),
     tiers: tiers as RoundState["tiers"],
-    accepted: new Map([...accepted].map(([k, v]) => [k, Uint8Array.from(v)])),
-    acceptedNonces,
-    acceptedLengths,
-    rejected,
-    closed: settled.length === TIERS.length,
+    accepted: new Map([...f.accepted].map(([k, v]) => [k, Uint8Array.from(v)])),
+    acceptedNonces: f.acceptedNonces,
+    acceptedLengths: f.acceptedLengths,
+    rejected: f.rejected,
+    closed: f.settled.length === TIERS.length,
     share: voters ? head.poolUsd / BigInt(voters) : 0n,
     live,
     liveInputs: firstOpen < TIERS.length ? inputs(head) : null,
     firstOpen,
-    settleInputs,
+    settleInputs: f.settleInputs,
   };
+}
+
+/** The round at `now`, replayed from the beginning. */
+export function replay(input: ReplayInput, now: number): RoundState {
+  return view(genesis(), input, now);
 }
 
 /** Why the replay would not count `ballot` for `tokenId` if it landed now: the round

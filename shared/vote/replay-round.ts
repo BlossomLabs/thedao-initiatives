@@ -3,8 +3,9 @@
  * (scripts/vote-replay.ts). The ballots are read and checked against what the contract
  * committed to (its transcript, record count and each badge's ballot hash), then the
  * chain states are read at the blocks the replay needs (./chain-states.ts), then the
- * quiet ending is replayed (./quiet-ending.ts). Nothing here knows about viem's
- * transports, KV or env: browser and Deno. */
+ * quiet ending is replayed (./quiet-ending.ts). It can go on from a checkpoint
+ * (./checkpoint.ts) instead of the beginning, and makes the next one. Nothing here knows
+ * about viem's transports, KV or env: browser and Deno. */
 import { type Hex, hexToBytes } from "viem";
 import {
   chainStates,
@@ -13,18 +14,24 @@ import {
   type StateCache,
   type StateSource,
 } from "./chain-states.ts";
-import { type LastChange, lastChange, type LastChangeMemo } from "./last-change.ts";
+import { changesSince } from "./changes.ts";
+import type { Checkpoint } from "./checkpoint.ts";
+import { ballotOf, type LastChange, lastChange, type LastChangeMemo } from "./last-change.ts";
 import { liveInputsJson } from "./live-inputs.ts";
 import type { VoteManifest } from "./manifest.ts";
 import {
+  advance,
   type ChainState,
+  genesis,
   type Receipt,
-  replay,
+  type ReplayInput,
   type RoundState,
   type TierState,
   type ValuationEvidence,
+  view,
+  windowEnds,
 } from "./quiet-ending.ts";
-import { transcriptOf } from "./transcript.ts";
+import { type TranscriptEvent, transcriptOf } from "./transcript.ts";
 
 /** In chain order; `block` and `nonce` let the quiet ending group a block's receipts. */
 export type BallotEvent =
@@ -92,6 +99,19 @@ export type Round = RoundState & {
   /** What caused the last change to TheDAO's ballot while the round is open (#118); null
    * when none was found in the last few inputs, absent once closed. */
   lastChange?: LastChange | null;
+  /** Replayed from a checkpoint, not from the beginning. */
+  resumed: boolean;
+  /** What was replayed: everything, or resumed, the checkpoint's last state and what came
+   * after its block. */
+  input: ReplayInput;
+  /** The rest a checkpoint of this replay needs (`checkpointAt`). */
+  basis: {
+    from?: Checkpoint;
+    /** The records read, in the order of `input.receipts`. */
+    events: TranscriptEvent[];
+    addedAt: RulesHistory["addedAt"];
+    eventsFrom?: number;
+  };
 };
 
 /** An error for a log or a terminal, with URLs cut out: viem's messages name the RPC's
@@ -102,7 +122,13 @@ export const errorText = (e: unknown): string =>
 /** The round at `now`, replayed from `src`. Throws a ReplayError when the ballots read
  * don't match the contract or the chain has a project the manifest lacks, and the read
  * error itself when any read fails: never a partial result. `states` replaces the plain
- * chain-states read (the server waits for it a bounded time and shares one read). */
+ * chain-states read (the server waits for it a bounded time and shares one read).
+ *
+ * With `from`, a checkpoint whose block the caller knows is canonical, only what came after
+ * that block is read (and `states` must give only that) and the result is the one a replay
+ * from the beginning gives, except that a tier settled since isn't `confirmed` and that
+ * `lastChange` has no limit on how far back it looks. A checkpoint that can't be gone on
+ * from is a plain Error: replay from the beginning. */
 export async function replayRound(
   m: VoteManifest,
   src: RoundSource,
@@ -114,27 +140,43 @@ export async function replayRound(
     /** Kept by the caller across replays: the last change is found again only after a
      * new input. */
     lastChangeMemo?: LastChangeMemo;
+    from?: Checkpoint;
+    /** As for `chainStates`; with `states`, what that read used. */
+    eventsFrom?: number;
   },
 ): Promise<Round> {
-  const { now } = opts;
+  const { now, from } = opts;
+  const after = from?.block.block;
+  if (from) {
+    const { accepted, settleInputs } = from.fold;
+    const m0 = [...accepted.values()].find((b) => b.length !== m.slugs.length)?.length ??
+      settleInputs.find((x) => x && x.m !== m.slugs.length)?.m;
+    if (m0 !== undefined) {
+      throw new Error(`the checkpoint has ${m0} projects, the manifest ${m.slugs.length}`);
+    }
+  }
+  const behind = (head: number | bigint) =>
+    new Error(`the head ${head} is before the checkpoint's block ${after}`);
   // The projects' history doesn't depend on the ballots: read alongside them.
-  const history = m.ballotRules ? src.rulesHistory() : undefined;
+  const history = m.ballotRules ? src.rulesHistory(after) : undefined;
   history?.catch(() => {}); // Awaited below; a failed ballot read must not leave it unhandled.
-  const { events, block: readAt } = await src.ballots();
+  const { events, block: readAt } = await src.ballots(after);
+  if (after !== undefined && readAt < BigInt(after)) throw behind(readAt);
   // The replay counts only what the contract committed to: the events read must hash
   // to its transcript, and each token's last ballot to its stored hash, at that block.
-  const read = events.map((b) =>
+  const read: TranscriptEvent[] = events.map((b) =>
     "revoked" in b
       ? { tokenId: b.tokenId, revoked: true as const }
       : { tokenId: b.tokenId, voter: b.voter, nonce: BigInt(b.nonce), ballot: b.ballot }
   );
-  let proof = transcriptOf(read);
-  let legacy = false;
+  let legacy = from?.legacy ?? false;
+  let proof = transcriptOf(read, legacy, from?.transcript);
   const tokenIds = [...proof.lastHash.keys()];
   const onChain = await src.committed(readAt, tokenIds.map(BigInt));
   // A round deployed before Nov 14 hashes a sixth, zero word into each entry.
-  if (onChain.transcript !== proof.transcript) {
-    const old = transcriptOf(read, true);
+  // A checkpoint with records knows which; one without can't.
+  if (onChain.transcript !== proof.transcript && !from?.transcript.count) {
+    const old = transcriptOf(read, true, from?.transcript);
     if (onChain.transcript === old.transcript) [proof, legacy] = [old, true];
   }
   if (
@@ -158,28 +200,34 @@ export async function replayRound(
   // Rounds deployed with the ballot rules: the projects added on-chain since the deploy.
   // One the manifest doesn't have yet: its ballots can't be read, so hold the round
   // rather than refuse them (or settle without them).
-  if (history) {
-    const { addedAt } = await history;
-    if (addedAt.length > m.slugs.length) {
-      throw new ReplayError(
-        "round_out_of_date",
-        `round_out_of_date: the contract has ${addedAt.length} projects, the manifest ${m.slugs.length}`,
-      );
-    }
+  // (A correction past the checkpoint fills the slot of a project it already counts.)
+  const addedAt = history ? (await history).addedAt : [];
+  const projects = Math.max(from?.projects ?? 0, addedAt.length);
+  if (history && projects > m.slugs.length) {
+    throw new ReplayError(
+      "round_out_of_date",
+      `round_out_of_date: the contract has ${projects} projects, the manifest ${m.slugs.length}`,
+    );
   }
   const receiptBlocks = events.flatMap((b) => (b.block === undefined ? [] : [b.block]));
   // Finality read alongside the states (it is checked against the head after them).
   const early = src.finalized && src.blockAt ? src.finalized() : undefined;
   early?.catch(() => {});
-  const states = opts.states ? await opts.states(receiptBlocks) : await chainStates(m, src, {
+  const sampled = opts.states ? await opts.states(receiptBlocks) : await chainStates(m, src, {
     now,
     receiptBlocks,
     cache: opts.cache,
+    after: from?.block,
+    eventsFrom: opts.eventsFrom,
   });
+  if (from && (sampled.at(-1)?.block ?? -1) < from.block.block) {
+    throw behind(sampled.at(-1)?.block ?? -1);
+  }
   // Judged at the newest block's time (never past `now`): a tally time counts as passed
   // only once the chain has every block before it. The states end at the node's head.
-  const tip = states.filter((x) => x.timestamp < now).at(-1);
+  const tip = sampled.filter((x) => x.timestamp < now).at(-1);
   const at = tip ? judgedAt(now, tip.timestamp) : now;
+  const states = from ? await statesFrom(m, src, from, sampled, at) : sampled;
   // The head: what the live tally, the page and the relay judge by.
   const head = states.filter((x) => x.timestamp < at).at(-1);
   if (!head) throw new ReplayError("no_head", "no_head: no chain state before now");
@@ -194,22 +242,132 @@ export async function replayRound(
     early,
   );
   const input = { schedule: m.schedule, m: m.slugs.length, states, receipts };
-  const st = replay(input, at);
+  const st = view(from?.fold ?? genesis(), input, at);
+  const settledBefore = new Set(from?.fold.settled.map((t) => t.tier));
   return Object.assign(st, {
-    ...(st.closed ? {} : { lastChange: lastChange(input, at, st, undefined, opts.lastChangeMemo) }),
+    ...(st.closed ? {} : {
+      lastChange: from
+        ? changeSince(from, input, at)
+        : lastChange(input, at, st, undefined, opts.lastChangeMemo),
+    }),
     finalized,
     ...(head.valuation ? { valuation: head.valuation } : {}),
-    settlementValuations: Object.fromEntries(st.tiers.flatMap((t) => {
-      if (t.status !== "settled") return [];
-      const state = states.filter((x) => x.timestamp < t.at).at(-1);
-      return state?.valuation ? [[t.tier, state.valuation]] : [];
-    })),
+    settlementValuations: {
+      ...from?.settlementValuations,
+      ...Object.fromEntries(st.tiers.flatMap((t) => {
+        if (t.status !== "settled" || settledBefore.has(t.tier)) return [];
+        const state = states.filter((x) => x.timestamp < t.at).at(-1);
+        return state?.valuation ? [[t.tier, state.valuation]] : [];
+      })),
+    },
     poolUsd: head.poolUsd,
     ...(asks ? { asks } : {}),
     withdrawnFlags: [...Array(m.slugs.length).keys()].filter((i) => head.withdrawn?.[i] === true),
     transcript: { block: readAt, records: proof.count, hash: proof.transcript, legacy },
     head: { block: head.block, timestamp: head.timestamp },
+    resumed: from !== undefined,
+    input,
+    basis: { from, events: read, addedAt, eventsFrom: opts.eventsFrom },
   });
+}
+
+/** Every tally time of the round: each tier's first tally and its windows' cutoffs. */
+const tallyTimes = (s: ReplayInput["schedule"]): number[] =>
+  s.firstTallyAt.flatMap((start, t) => [start, ...windowEnds(s, t)]);
+
+/** The states to go on with from a checkpoint: its last one, then those sampled after its
+ * block. The block itself is sampled here only when a tally judged by `at` needs it, as a
+ * replay from the beginning does: no block came between it and the tally. (The tail's
+ * states hold the last block before every later tally, so none of them is missing.) */
+async function statesFrom(
+  m: VoteManifest,
+  src: StateSource,
+  from: Checkpoint,
+  sampled: ChainState[],
+  at: number,
+): Promise<ChainState[]> {
+  const { block, timestamp, hash } = from.block;
+  const last = { ...from.lastState, event: false };
+  // The head is sampled whatever the block: at the checkpoint's own, it may be `last`.
+  const tail = sampled.filter((x) => x.block > last.block);
+  const judged = last.block < block &&
+    tallyTimes(m.schedule).some((p) =>
+      p > timestamp + 1 && p <= at && !tail.some((x) => x.timestamp < p)
+    );
+  if (!judged) return [last, ...tail];
+  const x = await (src.stateAtHash ? src.stateAtHash(block, hash) : src.stateAt(block));
+  if (x.timestamp !== timestamp) throw new Error("the checkpoint's block changed");
+  return [last, { block, ...x, event: false }, ...tail];
+}
+
+/** The last change to TheDAO's ballot at `time`, going on from a checkpoint. */
+function changeSince(from: Checkpoint, input: ReplayInput, time: number): LastChange | null {
+  const after = from.block.timestamp + 1;
+  const { changes } = changesSince(from.fold, input, after, from.picture, time);
+  const c = changes.filter((x) => x.moved.length || x.amounts.length).at(-1);
+  return c ? { at: c.at, causes: c.causes, moved: c.moved, amounts: c.amounts } : from.lastChange;
+}
+
+/** The checkpoint at `block`, a finalized block `round` covers: at or before its head, and
+ * at or after the checkpoint it resumed from. Only what blocks up to it decide goes in, so
+ * every replay that covers it gives the same one (`sameCheckpoint`), wherever its head or
+ * its own checkpoint was. Throws when no pool is known at the block. */
+export function checkpointAt(round: Round, block: Checkpoint["block"]): Checkpoint {
+  const { input, basis: { from, events, addedAt, eventsFrom } } = round;
+  if (block.block > round.head.block || BigInt(block.block) > round.transcript.block) {
+    throw new Error(`the replay doesn't reach block ${block.block}`);
+  }
+  if (from && block.block < from.block.block) {
+    throw new Error(`the replay starts after block ${block.block}, at ${from.block.block}`);
+  }
+  const time = block.timestamp + 1;
+  const s = input.schedule;
+  const receipts = input.receipts.filter((r) => r.block <= block.block);
+  // The block's own state may be sampled for what comes after it (it is the head, or the
+  // last block before a later tally): only one that its own events, its ballots in a tier's
+  // span or a tally right after it ask for is in every replay.
+  const end = windowEnds(s, s.firstTallyAt.length - 1).at(-1)!;
+  const spans = [
+    ...s.firstTallyAt.map((start, t) => [start, windowEnds(s, t).at(-1)!]),
+    ...(eventsFrom === undefined ? [] : [[eventsFrom, end]]),
+  ];
+  const tallied = tallyTimes(s).includes(time) ||
+    receipts.at(-1)?.block === block.block &&
+      spans.some(([a, b]) => block.timestamp >= a && block.timestamp < b);
+  const states = input.states.filter((x, i) =>
+    x.block < block.block || x.block === block.block && (x.event || tallied || from && i === 0)
+  );
+  // Resumed, the first one is the checkpoint's with its event left out.
+  const lastState = states.length === 1 && from ? from.lastState : states.at(-1);
+  if (!lastState?.poolInitialized) throw new Error(`no pool at block ${block.block} yet`);
+  const upTo: ReplayInput = { ...input, states, receipts };
+  const fold = advance(from?.fold ?? genesis(), upTo, time);
+  const st = view(fold, upTo, time);
+  const proof = transcriptOf(
+    events.slice(0, receipts.length),
+    round.transcript.legacy,
+    from?.transcript,
+  );
+  return {
+    block,
+    fold,
+    transcript: proof,
+    // Without a record, the two forms are the same.
+    legacy: proof.count > 0 && round.transcript.legacy,
+    projects: addedAt.reduce(
+      (n, x, id) => x && x.block <= block.block ? Math.max(n, id + 1) : n,
+      from?.projects ?? 0,
+    ),
+    lastState,
+    settlementValuations: Object.fromEntries(
+      fold.settled.flatMap(({ tier }) => {
+        const v = round.settlementValuations[tier];
+        return v ? [[tier, v]] : [];
+      }),
+    ),
+    picture: ballotOf(st),
+    lastChange: from ? changeSince(from, upTo, time) : lastChange(upTo, time, st),
+  };
 }
 
 /** The round as JSON (what /api/vote/round serves, before its what-ifs): slugs for
@@ -233,7 +391,9 @@ export function roundJson(st: Round, slugs: string[]) {
         status: t.status,
         at: t.at,
         forced: t.forced,
-        confirmed: st.finalized !== null && st.finalized.timestamp >= t.at,
+        // Settled since the checkpoint: not yet checked by a replay from the beginning.
+        confirmed: st.finalized !== null && st.finalized.timestamp >= t.at &&
+          (!st.basis.from || st.basis.from.fold.settled.some((x) => x.tier === t.tier)),
         ...(st.settlementValuations[t.tier] ? { valuation: st.settlementValuations[t.tier] } : {}),
         funded: named(t.funded),
         covered: named(t.covered),

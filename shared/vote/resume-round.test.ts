@@ -1,0 +1,557 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { type Hex, keccak256, stringToHex, zeroHash } from "viem";
+import { changesSince } from "./changes";
+import { type Checkpoint, decodeCheckpoint, encodeCheckpoint, sameCheckpoint } from "./checkpoint";
+import type { VoteManifest } from "./manifest";
+import { windowEnds } from "./quiet-ending";
+import {
+  type BallotEvent,
+  checkpointAt,
+  replayRound,
+  type Round,
+  roundJson,
+  type RoundSource,
+} from "./replay-round";
+import { transcriptOf } from "./transcript";
+
+const VOTER: Hex = "0x1563915e194D8CfBA1943570603F7606A3115508";
+/** A block every 12 s: a block's number and its time are never mixed up. */
+const ts = (block: number) => 1000 + 12 * block;
+const hash = (block: number): Hex => `0x${block.toString(16).padStart(64, "0")}`;
+const blockOf = (block: number) => ({ block, timestamp: ts(block), hash: hash(block) });
+const END = 190;
+
+/** S-Tier's first tally is stamped like block 100; A-Tier's is a second after block 133,
+ * B-Tier's between two blocks. */
+const manifest: VoteManifest = {
+  kind: "test",
+  chainId: 11155111,
+  contract: "0x00000000000000000000000000000000000000C0",
+  deployBlock: 1,
+  opensAt: ts(5),
+  closesAt: 4000,
+  schedule: {
+    opensAt: ts(5),
+    firstTallyAt: [ts(100), ts(133) + 1, ts(165) + 5],
+    initialWindow: 120,
+    maxWindows: 3,
+  },
+  poolUsd: "400",
+  slugs: ["a", "b", "c", "d"],
+  projects: [0, 1, 2, 3].map(() => ({ goalUsd: "150", rfp: false, groups: [] })),
+  groups: [],
+  independentTiers: 1,
+  ballotRules: true,
+};
+const tallies = manifest.schedule.firstTallyAt.flatMap((
+  t,
+  i,
+) => [t, ...windowEnds(manifest.schedule, i)]);
+
+let nonce = 0;
+const vote = (block: number, tokenId: string, ballot: Hex): BallotEvent => ({
+  tokenId,
+  ballot,
+  voter: VOTER,
+  nonce: ++nonce,
+  timestamp: ts(block),
+  block,
+  logIndex: 1,
+});
+const revoke = (block: number, tokenId: string): BallotEvent => ({
+  tokenId,
+  revoked: true,
+  timestamp: ts(block),
+  block,
+});
+const BALLOTS: BallotEvent[] = [
+  vote(30, "1", "0x01ff02"),
+  vote(30, "2", "0x01ff02"),
+  vote(45, "3", "0x0201ff"),
+  vote(70, "9", "0xffffffff"),
+  // The last block before S-Tier's first tally.
+  vote(99, "4", "0x0102ffff"),
+  // Two in one block, then one with a donation in its block.
+  vote(103, "3", "0x01ffff02"),
+  vote(103, "2", "0x01ff0203"),
+  vote(107, "5", "0x01ffff02"),
+  vote(112, "5", "0x0102ffff"),
+  revoke(114, "4"),
+  // After S-Tier settled: too late for a first ballot, and one that changes S-Tier's.
+  vote(125, "8", "0x01ffffff"),
+  vote(126, "3", "0xff01ffff"),
+  vote(128, "1", "0x01ff0203"),
+  // In A-Tier's span; block 133 is right before its first tally, 143 before a cutoff.
+  vote(133, "5", "0x01ff02ff"),
+  vote(138, "2", "0x01ffff02"),
+  vote(143, "3", "0x0102ffff"),
+  vote(155, "1", "0x0103ff02"),
+  revoke(168, "9"),
+  vote(170, "2", "0x01ff0302"),
+];
+/** Withdrawals, donations and pool changes. */
+const EVENTS = [10, 20, 50, 66, 105, 112, 140, 145, 171];
+
+type Chain = {
+  /** Every ask moves at every block, enough to change what is funded. */
+  drift?: boolean;
+  legacy?: boolean;
+  ballots?: BallotEvent[];
+};
+/** The chain as a node at `head` sees it; `log` is every read, in order. */
+function chainAt(head: number, o: Chain = {}) {
+  const log: string[] = [];
+  const seen = (o.ballots ?? BALLOTS).filter((e) => e.block! <= head);
+  const src: RoundSource = {
+    blockAt: (b) => (log.push(`blockAt ${b}`), Promise.resolve(blockOf(b))),
+    finalized: () => (log.push("finalized"), Promise.resolve(blockOf(Math.max(1, head - 3)))),
+    head: () => (log.push("head"), Promise.resolve(blockOf(head))),
+    blockBefore: (t) => {
+      log.push(`blockBefore ${t}`);
+      return Promise.resolve(blockOf(Math.min(head, Math.ceil((t - 1000) / 12) - 1)));
+    },
+    stateAt: (b) => {
+      log.push(`stateAt ${b}`);
+      const given = [150n, b >= 112 ? 100n : 140n, 150n, b >= 145 ? 60n : 90n];
+      const drift = (c: number) => o.drift ? BigInt(((b * 7 + c * 3) % 11) * 9) : 0n;
+      return Promise.resolve({
+        timestamp: ts(b),
+        asks: given.slice(0, b >= 66 ? 4 : 3).map((x, c) => x + drift(c)),
+        poolUsd: b >= 171 ? 460n : b >= 50 ? 400n : 300n,
+        poolInitialized: b >= 20,
+        withdrawn: b >= 105 && b < 140 ? [false, false, true] : [],
+        valuation: { available: true, issues: [{ project: 0, currency: 1, flags: b }] },
+      });
+    },
+    accountingEventBlocks: (from, to) => {
+      log.push(`events ${from} ${to}`);
+      return Promise.resolve(EVENTS.filter((b) => b >= from && b <= to));
+    },
+    balanceChangeBlocks: () => Promise.resolve([]),
+    ballots: (after) => {
+      log.push(`ballots ${after}`);
+      return Promise.resolve({
+        events: seen.filter((e) => e.block! > (after ?? 0)),
+        block: BigInt(head),
+      });
+    },
+    committed: (_block, ids) => {
+      log.push(`committed ${ids}`);
+      const t = transcriptOf(
+        seen.map((e) =>
+          "revoked" in e
+            ? { tokenId: e.tokenId, revoked: true as const }
+            : { tokenId: e.tokenId, voter: e.voter, nonce: BigInt(e.nonce), ballot: e.ballot }
+        ),
+        o.legacy,
+      );
+      return Promise.resolve({
+        transcript: t.transcript,
+        recordCount: BigInt(t.count),
+        hashes: ids.map((id) => t.lastHash.get(id.toString()) ?? zeroHash),
+      });
+    },
+    rulesHistory: (after) => {
+      log.push(`rulesHistory ${after}`);
+      // Three from the deploy, the fourth at block 66; "a" is corrected at block 145.
+      const added: [number, number][] = [[0, 2], [1, 2], [2, 2], [3, 66], [0, 145]];
+      const addedAt: { block: number; logIndex: number }[] = [];
+      for (const [id, block] of added) {
+        if (block <= head && block > (after ?? 0)) addedAt[id] ??= { block, logIndex: 0 };
+      }
+      return Promise.resolve({ addedAt, pool: [] });
+    },
+  };
+  return { src, log };
+}
+type Run = Chain & { from?: Checkpoint; eventsFrom?: number };
+const run = (head: number, { from, eventsFrom, ...o }: Run = {}) =>
+  replayRound(manifest, chainAt(head, o).src, { now: ts(head) + 1, from, eventsFrom });
+
+type Json = ReturnType<typeof roundJson>;
+/** A round as JSON text, apart from what a resumed one says otherwise. */
+const body = (st: Round, o: { lastChange: boolean }) => {
+  const { live, tiers, ...rest } = roundJson(st, manifest.slugs) as Json & {
+    live: { lastChange?: unknown };
+  };
+  const { lastChange, ...others } = live;
+  return JSON.stringify([
+    rest,
+    tiers.map((t) => t.status === "settled" ? { ...t, confirmed: null } : t),
+    others,
+    o.lastChange ? lastChange : null,
+    { ...st.transcript, block: String(st.transcript.block) },
+  ]);
+};
+const stored = (c: Checkpoint) => decodeCheckpoint(encodeCheckpoint(c));
+const same = (a: Checkpoint, b: Checkpoint, what: string) => {
+  if (!sameCheckpoint(a, b)) {
+    // Only for the message.
+    expect({ ...a, lastChange: null }, what).toEqual({ ...b, lastChange: null });
+    expect.unreachable(`${what}: the text differs`);
+  }
+};
+
+const KINDS: { name: string; first: number; run: Run }[] = [
+  { name: "asks drifting at every block", first: 100, run: { drift: true } },
+  {
+    name: "asks drifting, with the events since the opening",
+    first: 30,
+    run: { drift: true, eventsFrom: manifest.opensAt },
+  },
+  { name: "asks changing in event blocks only", first: 100, run: {} },
+  {
+    name: "pre-Nov 14 entries, with the events since the opening",
+    first: 20,
+    run: { legacy: true, eventsFrom: manifest.opensAt },
+  },
+];
+
+describe.each(KINDS)("$name", { timeout: 30_000 }, ({ first, run: kind }) => {
+  const full: Round[] = []; // By head.
+  const at: Checkpoint[] = []; // By block, from the last replay.
+  beforeAll(async () => {
+    for (let h = first; h <= END; h++) full[h] = await run(h, kind);
+    for (let f = first; f <= END; f++) at[f] = checkpointAt(full[END], blockOf(f));
+  });
+
+  it("the round has what it is about", () => {
+    const st = full[END];
+    expect(st.resumed).toBe(false);
+    expect(st.tiers[0].status).toBe("settled");
+    expect(st.rejected.map((x) => x.reason)).toContain("registration_closed");
+    expect(st.rejected.map((x) => x.reason)).toContain("tier_settled");
+  });
+
+  it("from a checkpoint at every finalized block: roundJson equals the full replay's", async () => {
+    for (let f = first; f <= END; f++) {
+      const heads = [f, f + 1, f + 2, f + 7, f + 20, f + 35, END].filter((h) => h <= END);
+      for (const h of new Set(heads)) {
+        const st = await run(h, { ...kind, from: stored(at[f]) });
+        expect(st.resumed).toBe(true);
+        expect(st.input.states[0]).toEqual({ ...at[f].lastState, event: false });
+        expect(body(st, { lastChange: false }), `from ${f} at ${h}`)
+          .toBe(body(full[h], { lastChange: false }));
+        expect(st.settlementValuations).toEqual(full[h].settlementValuations);
+      }
+    }
+  });
+
+  it("the same block from any replay gives an equal checkpoint", async () => {
+    for (let f = first; f <= END; f++) {
+      // Whatever the head of the full replay was.
+      for (const h of [f, f + 1, f + 4, f + 15]) {
+        if (full[h]) same(checkpointAt(full[h], blockOf(f)), at[f], `${f} from the head ${h}`);
+      }
+      // From every checkpoint before it, this block's included.
+    }
+    for (let f0 = first; f0 <= END; f0++) {
+      const st = await run(END, { ...kind, from: stored(at[f0]) });
+      for (const f of new Set([f0, f0 + 1, f0 + 2, f0 + 5, f0 + 11, f0 + 24, f0 + 40, END])) {
+        if (f <= END) same(checkpointAt(st, blockOf(f)), at[f], `${f} from ${f0}`);
+      }
+    }
+  });
+
+  it("a chain of checkpoints, each from the one before at its own head", async () => {
+    let c = at[Math.max(first, 100)];
+    for (let f = c.block.block + 1; f <= END; f += 1 + f % 3) {
+      c = stored(checkpointAt(await run(f, { ...kind, from: c }), blockOf(f)));
+      same(c, at[f], `${f} at its own head`);
+    }
+  });
+
+  it("only the tail is read", async () => {
+    for (let f = first; f <= 180; f += 1) {
+      const { src, log } = chainAt(END, kind);
+      await replayRound(manifest, src, {
+        now: ts(END) + 1,
+        from: at[f],
+        eventsFrom: kind.eventsFrom,
+      });
+      const next = tallies.filter((p) => p > ts(f) + 1)[0];
+      for (const x of log) {
+        const [what, n] = x.split(" ");
+        if (what === "ballots" || what === "rulesHistory") expect(n).toBe(String(f));
+        // The block itself only where a tally is judged by it.
+        if (what === "stateAt" && Number(n) <= f) {
+          expect([Number(n), next <= ts(f + 1)]).toEqual([f, true]);
+        }
+        if (what === "events") expect(Number(n)).toBeGreaterThan(f);
+      }
+    }
+  });
+});
+
+describe("the last change", { timeout: 30_000 }, () => {
+  it("resumed, is what the full replay finds", async () => {
+    const eventsFrom = manifest.opensAt;
+    const end = await run(END, { eventsFrom });
+    const causes = new Set<string>();
+    let found = 0;
+    for (let h = 100; h <= END; h += 3) {
+      const whole = await run(h, { eventsFrom });
+      for (const f of [30, 60, 98, 99, 100, 108, 112, 115, 117, 130, 133, 143, 150, 170]) {
+        if (f > h) continue;
+        const st = await run(h, { eventsFrom, from: checkpointAt(end, blockOf(f)) });
+        expect("lastChange" in st, `from ${f} at ${h}`).toBe("lastChange" in whole);
+        if (!whole.lastChange) continue;
+        found++;
+        whole.lastChange.causes.forEach((x) => causes.add(x.kind));
+        expect(st.lastChange, `from ${f} at ${h}`).toEqual(whole.lastChange);
+      }
+    }
+    expect(found).toBeGreaterThan(50);
+    expect(causes.size).toBeGreaterThan(2);
+  });
+
+  it("the checkpoint's stands where the tail has none, also where the full replay gives up", async () => {
+    const eventsFrom = manifest.opensAt;
+    // "2" sends its ballot again, block after block: nothing changes for over 24 inputs.
+    const again = Array.from({ length: 28 }, (_, i) => vote(71 + i, "2", "0x01ff02"));
+    const ballots = [...BALLOTS.filter((e) => e.block! <= 70), ...again];
+    const whole = await run(98, { eventsFrom, ballots });
+    expect(whole.lastChange).toBeNull();
+    const c = checkpointAt(await run(75, { eventsFrom, ballots }), blockOf(75));
+    expect(c.lastChange).not.toBeNull();
+    const st = await run(98, { eventsFrom, ballots, from: c });
+    expect(st.lastChange).toEqual(c.lastChange);
+    const next = checkpointAt(st, blockOf(98));
+    expect(next.lastChange).toEqual(c.lastChange);
+    // In a full replay's own checkpoint it is null, and that is not a difference.
+    expect(checkpointAt(whole, blockOf(98)).lastChange).toBeNull();
+    same(next, checkpointAt(whole, blockOf(98)), "98");
+  });
+
+  it("with drifting asks, is the last change since the checkpoint's picture", async () => {
+    const eventsFrom = manifest.opensAt;
+    const end = await run(END, { drift: true, eventsFrom });
+    const from = checkpointAt(end, blockOf(120));
+    const st = await run(150, { drift: true, eventsFrom, from });
+    const { changes } = changesSince(from.fold, st.input, ts(120) + 1, from.picture, ts(150) + 1);
+    const { at, causes, moved, amounts } = changes.filter((c) => c.moved.length || c.amounts.length)
+      .at(-1)!;
+    expect(st.lastChange).toEqual({ at, causes, moved, amounts });
+  });
+
+  it("a settlement that moves nothing is not one", async () => {
+    const end = await run(END);
+    const { at } = end.tiers[0] as { at: number };
+    const f = Math.ceil((at - 1000) / 12) - 1;
+    const [before, head] = [f - 1, f + 1];
+    const from = checkpointAt(end, blockOf(before));
+    const st = await run(head, { from });
+    expect([from.fold.settled.length, st.firstOpen]).toEqual([0, 1]);
+    const now = ts(head) + 1;
+    const { changes } = changesSince(from.fold, st.input, ts(before) + 1, from.picture, now);
+    expect(changes.at(-1)).toMatchObject({ causes: [{ kind: "settled" }], moved: [], amounts: [] });
+    expect(st.lastChange).toEqual(from.lastChange);
+  });
+});
+
+describe("a tier settled in the tail", () => {
+  it("isn't confirmed though its cutoff is final", async () => {
+    const end = await run(END);
+    const settledAt = (end.tiers[0] as { at: number }).at;
+    const before = Math.ceil((settledAt - 1000) / 12) - 2;
+    expect(ts(before) + 1).toBeLessThan(settledAt);
+    const confirmed = async (from?: Checkpoint) =>
+      (roundJson(await run(END, { from }), manifest.slugs).tiers[0] as { confirmed: boolean })
+        .confirmed;
+    expect(await confirmed()).toBe(true);
+    expect(await confirmed(checkpointAt(end, blockOf(before)))).toBe(false);
+    expect(await confirmed(checkpointAt(end, blockOf(before + 2)))).toBe(true);
+    // And settled in the checkpoint, only once final, as ever.
+    const st = await run(before + 3, { from: checkpointAt(end, blockOf(before + 2)) });
+    expect(roundJson(st, manifest.slugs).tiers[0]).toMatchObject({
+      status: "settled",
+      confirmed: false,
+    });
+  });
+});
+
+describe("a resume refused", () => {
+  const from = async (f = 110) => checkpointAt(await run(END), blockOf(f));
+  const resume = async (change: (src: RoundSource) => Partial<RoundSource>, c?: Checkpoint) => {
+    const { src } = chainAt(END);
+    return await replayRound(manifest, { ...src, ...change(src) }, {
+      now: ts(END) + 1,
+      from: c ?? await from(),
+    });
+  };
+  const mismatch = { code: "transcript_mismatch" };
+
+  it("a tail whose ballots don't match the contract is a transcript_mismatch", async () => {
+    await expect(resume((src) => ({
+      ballots: async (after) => {
+        const { events, block } = await src.ballots(after);
+        return { events: events.slice(1), block };
+      },
+    }))).rejects.toMatchObject(mismatch);
+    await expect(resume((src) => ({
+      committed: async (b, ids) => ({ ...await src.committed(b, ids), recordCount: 3n }),
+    }))).rejects.toMatchObject(mismatch);
+  });
+
+  it("nor is one whose checkpoint holds other ballots", async () => {
+    const c = await from();
+    const wrong = { ...c.transcript, transcript: hash(7) };
+    await expect(resume(() => ({}), { ...c, transcript: wrong })).rejects.toMatchObject(mismatch);
+    // A badge that sent nothing since the checkpoint: its ballot is compared too.
+    const lastHash = new Map(c.transcript.lastHash).set("7", hash(7));
+    await expect(resume(() => ({}), { ...c, transcript: { ...c.transcript, lastHash } }))
+      .rejects.toMatchObject(mismatch);
+  });
+
+  it("a project added after the checkpoint and not in the manifest is round_out_of_date", async () => {
+    const added = (id: number) =>
+      resume(() => ({
+        rulesHistory: () => {
+          const addedAt: { block: number; logIndex: number }[] = [];
+          addedAt[id] = { block: 150, logIndex: 0 };
+          return Promise.resolve({ addedAt, pool: [] });
+        },
+      }));
+    await expect(added(4)).rejects.toMatchObject({
+      code: "round_out_of_date",
+      message: "round_out_of_date: the contract has 5 projects, the manifest 4",
+    });
+    // A correction of one it knows isn't one more.
+    for (const id of [0, 3]) expect((await added(id)).resumed).toBe(true);
+    await expect(resume(() => ({}), { ...await from(), projects: 5 }))
+      .rejects.toMatchObject({ code: "round_out_of_date" });
+  });
+
+  it("a checkpoint of another number of projects is a plain error", async () => {
+    const c = await from(105);
+    const other = { ...manifest, slugs: ["a", "b", "c", "d", "e"] };
+    const go = (from: Checkpoint) =>
+      replayRound(other, chainAt(END).src, { now: ts(END) + 1, from });
+    await expect(go(c)).rejects.toThrow("the checkpoint has 4 projects, the manifest 5");
+    await expect(go(c)).rejects.not.toHaveProperty("code");
+    const settled = await from(150);
+    await expect(go({ ...settled, fold: { ...settled.fold, accepted: new Map() } }))
+      .rejects.toThrow("the checkpoint has 4 projects, the manifest 5");
+  });
+
+  it("a head before the checkpoint is a plain error, whichever read saw it", async () => {
+    const c = await from();
+    for (const h of [106, 109]) {
+      await expect(run(h, { from: c })).rejects
+        .toThrow(`the head ${h} is before the checkpoint's block 110`);
+      await expect(run(h, { from: c })).rejects.not.toHaveProperty("code");
+    }
+    // Only the states' node is behind.
+    const { input } = await run(109);
+    await expect(
+      replayRound(manifest, chainAt(END).src, {
+        now: ts(END) + 1,
+        from: c,
+        states: () => Promise.resolve(input.states),
+      }),
+    ).rejects.toThrow("the head 109 is before the checkpoint's block 110");
+    // A moment before it, on a chain past it.
+    await expect(
+      replayRound(manifest, chainAt(END).src, { now: ts(105), from: c }),
+    ).rejects.toThrow("the head 104 is before the checkpoint's block 110");
+  });
+
+  it("its block is read by its hash, where a tally is judged by it", async () => {
+    // Block 109 is the last before a cutoff, and nothing happened in it.
+    const c = await from(109);
+    expect(c.lastState.block).toBe(107);
+    const read: [number, Hex][] = [];
+    const by = (timestamp: number) => (src: RoundSource) => ({
+      stateAtHash: async (b: number, h: Hex) => {
+        if (b === 109) read.push([b, h]);
+        return { ...await src.stateAt(b), ...(b === 109 ? { timestamp } : {}) };
+      },
+    });
+    expect((await resume(by(ts(109)), c)).resumed).toBe(true);
+    expect(read).toEqual([[109, hash(109)]]);
+    await expect(resume(by(1), c)).rejects.toThrow("the checkpoint's block changed");
+  });
+});
+
+describe("checkpointAt", () => {
+  it("throws where no pool is known, past the head and before its own checkpoint", async () => {
+    const st = await run(END);
+    expect(() => checkpointAt(st, blockOf(60))).toThrow("no pool at block 60");
+    const early = await run(60, { eventsFrom: manifest.opensAt });
+    expect(() => checkpointAt(early, blockOf(19))).toThrow("no pool at block 19");
+    expect(early.input.states[0]).toMatchObject({ block: 10, poolInitialized: false });
+    expect(checkpointAt(early, blockOf(20)).lastState.block).toBe(20);
+    expect(() => checkpointAt(early, blockOf(61))).toThrow("doesn't reach block 61");
+    // Judged at a past moment, or with ballots read only up to an earlier block.
+    const past = await replayRound(manifest, chainAt(END).src, { now: ts(120) + 1 });
+    expect(checkpointAt(past, blockOf(120)).block.block).toBe(120);
+    expect(() => checkpointAt(past, blockOf(121))).toThrow("doesn't reach block 121");
+    const behind = { ...st, transcript: { ...st.transcript, block: 150n } };
+    expect(() => checkpointAt(behind, blockOf(151))).toThrow("doesn't reach block 151");
+    const resumed = await run(END, { from: checkpointAt(st, blockOf(120)) });
+    expect(() => checkpointAt(resumed, blockOf(119))).toThrow("starts after block 119");
+  });
+
+  it("the last state is one sampled for what came before, never the block's own", async () => {
+    const opts = { eventsFrom: manifest.opensAt };
+    for (const h of [104, END]) {
+      const st = await run(h, opts);
+      // 103 holds ballots, 104 nothing; 99 only becomes the last block before the first
+      // tally once 100 exists, and holds a ballot anyway.
+      expect(checkpointAt(st, blockOf(104)).lastState).toMatchObject({ block: 103, event: false });
+    }
+    const st = await run(END, opts);
+    expect(checkpointAt(st, blockOf(105)).lastState).toMatchObject({ block: 105, event: true });
+    // Block 109 is the last before a cutoff, which only block 110 tells.
+    expect(checkpointAt(st, blockOf(109)).lastState.block).toBe(107);
+    expect(checkpointAt(st, blockOf(110)).lastState.block).toBe(109);
+    // A tally in the second after block 133 is judged by it.
+    expect(checkpointAt(await run(133), blockOf(133)).lastState.block).toBe(133);
+  });
+
+  it("the projects are those added by the block", async () => {
+    const st = await run(END, { eventsFrom: manifest.opensAt });
+    const n = (f: number, x: Round = st) => checkpointAt(x, blockOf(f)).projects;
+    expect([n(65), n(66), n(150)]).toEqual([3, 4, 4]);
+    const tail = await run(END, {
+      eventsFrom: manifest.opensAt,
+      from: checkpointAt(st, blockOf(60)),
+    });
+    expect([n(65, tail), n(66, tail), n(150, tail)]).toEqual([3, 4, 4]);
+  });
+
+  it("the picture is in project order, and valuations those of the tiers settled", async () => {
+    const st = await run(END);
+    const settled = checkpointAt(st, blockOf(150));
+    expect([...settled.picture.keys()]).toEqual([...settled.picture.keys()].sort());
+    expect(settled.picture.size).toBeGreaterThan(1);
+    expect(Object.keys(settled.settlementValuations)).toContain("S");
+    expect(checkpointAt(st, blockOf(105)).settlementValuations).toEqual({});
+  });
+});
+
+// Taken with the code before a replay could resume.
+describe("without from nothing changes", () => {
+  it.each([
+    {
+      name: "drift",
+      o: { drift: true } as Chain,
+      pinned: "0x87f70a61446456838fda66bff25286c2df429ec76fd4e9c1f19937e6b28cbe54",
+    },
+    {
+      name: "no drift",
+      o: {} as Chain,
+      pinned: "0x6e539cd143b86f91740e99b8f865b524024eaa1cefed6cf5f006b1e4b3441fbe",
+    },
+  ])("the results and the reads in their order: $name", async ({ o, pinned }) => {
+    const out: unknown[] = [];
+    for (let h = 60; h <= END; h += 5) {
+      const { src, log } = chainAt(h, o);
+      out.push(
+        roundJson(await replayRound(manifest, src, { now: ts(h) + 1 }), manifest.slugs),
+        log,
+      );
+    }
+    expect(keccak256(stringToHex(JSON.stringify(out)))).toBe(pinned);
+  });
+});

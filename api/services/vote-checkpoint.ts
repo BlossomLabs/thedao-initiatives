@@ -114,11 +114,16 @@ export async function saveCheckpoint(kv: Deno.Kv, m: VoteManifest, c: Checkpoint
   await deleteGenerations(kv, prefix, stale);
 }
 
-/** Lists first, deletes the pointer, then deletes what it listed: the chunks of a save
- * that began after the drop are never touched. */
+/** Deletes the pointer only if it is still the entry read, and then only the chunks of the
+ * generation it named: any other generation may belong to a save in flight (which fails
+ * its own pointer check and cleans up). Leftovers of failed saves wait for the next
+ * successful save's sweep. */
 export async function dropCheckpoint(kv: Deno.Kv, m: VoteManifest) {
   const prefix = prefixOf(m);
-  const stale = await generations(kv, prefix);
-  await kv.delete(prefix);
-  await deleteGenerations(kv, prefix, stale);
+  const entry = await kv.get<Pointer>(prefix);
+  if (entry.versionstamp === null) return;
+  const done = await kv.atomic().check(entry).delete(prefix).commit();
+  if (!done.ok) return;
+  const named = (entry.value as Pointer | null)?.generation;
+  if (typeof named === "string") await deleteGenerations(kv, prefix, new Set([named]));
 }

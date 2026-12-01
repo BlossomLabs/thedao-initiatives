@@ -321,7 +321,6 @@ Deno.test("a reader that loses its generation twice reads none", async () => {
 Deno.test("a pointer naming an absurd number of chunks reads as none", async () => {
   const m = manifest();
   const kv = await open();
-  await kv.set(pointerKeyOf(m), { key: "x", generation: "g", chunks: 1e9 });
   const { checkpointKey } = await import("../../shared/vote/checkpoint.ts");
   await kv.set(pointerKeyOf(m), { key: checkpointKey(m), generation: "g", chunks: 1e9 });
   assertEquals(await loadCheckpoint(kv, m), null);
@@ -432,5 +431,69 @@ Deno.test("a drop does not remove the chunks of a save that wrote its pointer af
   await d;
   await saveCheckpoint(kv, m, checkpoint(4, 3000));
   assertEquals((await loadCheckpoint(kv, m))!.block.block, 4);
+  kv.close();
+});
+
+Deno.test("a drop with no pointer does not delete the chunks of a save that then writes one", async () => {
+  const m = manifest();
+  const kv = await open();
+  const aCommit = hold();
+  const a = saveCheckpoint(
+    gated(kv, (op) => op === "commit" ? aCommit.wait() : undefined),
+    m,
+    checkpoint(2, 3000),
+  );
+  await aCommit.reached; // A's chunks are written, no pointer exists
+  await dropCheckpoint(kv, m);
+  aCommit.release();
+  await a;
+  assertEquals((await loadCheckpoint(kv, m))!.block.block, 2);
+  await assertTidyAfterNextSave(kv, m, "drop with no pointer, then A's pointer");
+  kv.close();
+});
+
+Deno.test("a drop whose pointer changed since it read it leaves the newer checkpoint", async () => {
+  const m = manifest();
+  const kv = await open();
+  await saveCheckpoint(kv, m, checkpoint(1, 3000));
+  const dropping = hold();
+  let first = true;
+  const d = dropCheckpoint(
+    gated(kv, (op) => {
+      if ((op === "delete" || op === "commit") && first) {
+        first = false;
+        return dropping.wait();
+      }
+    }),
+    m,
+  );
+  await dropping.reached; // the drop has read the pointer and is about to delete it
+  await saveCheckpoint(kv, m, checkpoint(2, 3000));
+  dropping.release();
+  await d;
+  assertEquals((await loadCheckpoint(kv, m))!.block.block, 2);
+  await assertTidyAfterNextSave(kv, m, "drop after a newer save");
+  kv.close();
+});
+
+Deno.test("a drop leaves an in-flight save's chunks alone, and that save fails and cleans up", async () => {
+  const m = manifest();
+  const kv = await open();
+  await saveCheckpoint(kv, m, checkpoint(1, 3000));
+  const aCommit = hold();
+  const a = saveCheckpoint(
+    gated(kv, (op) => op === "commit" ? aCommit.wait() : undefined),
+    m,
+    checkpoint(2, 3000),
+  );
+  await aCommit.reached;
+  await dropCheckpoint(kv, m);
+  const left = (await all(kv)).filter((e) => e.key.length === 7);
+  assert(left.length > 0, "A's chunks are still there");
+  assertEquals(await loadCheckpoint(kv, m), null);
+  aCommit.release();
+  await assertRejects(() => a, Error, "another save");
+  assertEquals((await all(kv)).length, 0);
+  await assertTidyAfterNextSave(kv, m, "drop during a save");
   kv.close();
 });

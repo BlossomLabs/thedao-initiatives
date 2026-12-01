@@ -13,7 +13,7 @@ export default function VoteVideo() {
       controls
       playsInline
       preload="none"
-      poster="/video/blossom-backers.jpg"
+      poster="/video/blossom-backers.webp"
       aria-label="How a donation changes the vote"
       className="block aspect-video w-full rounded-2xl border border-white/[.09] bg-black/40"
     >

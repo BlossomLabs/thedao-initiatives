@@ -274,6 +274,44 @@ describe("a badge burned", () => {
   });
 });
 
+describe("a badge minted back", () => {
+  const back = (tokenId: string, time: number) => ({
+    ...r(tokenId, time, null, 0),
+    back: true as const,
+  });
+
+  it("is a change, caused by a ballot back, also resumed between the burn and it", () => {
+    const input = round([...split(), r("b", 50, null, 0), back("b", 60)]);
+    const whole = run(input, 3, 70).changes;
+    expect(whole).toMatchObject([
+      { moment: 51, at: 50, causes: [{ kind: "revoked", tokenId: "b" }] },
+      {
+        moment: 61,
+        at: 60,
+        block: blockAt(60),
+        causes: [{ kind: "back", tokenId: "b" }],
+        moved: [{ project: 0, from: "S", to: null }],
+      },
+    ]);
+    for (const time of [3, 51, 60]) {
+      const { changes } = changesSince(
+        cut(input, time),
+        tail(input, time),
+        time,
+        pictureAt(input, time),
+        70,
+      );
+      expect(changes, `cut at ${time}`).toEqual(whole.filter((c) => c.moment > time));
+    }
+  });
+
+  it("that returns nothing is no change", () => {
+    // Burned again with no ballot since, as after a mint to another wallet.
+    const input = round([...split(), r("b", 50, null, 0), r("b", 55, null, 0), back("b", 60)]);
+    expect(run(input, 3, 70).changes.map((c) => c.at)).toEqual([50]);
+  });
+});
+
 describe("the moments looked at", () => {
   it("several changes between two runs, oldest first", () => {
     // The input out of order: a donation between two ballots.
@@ -461,7 +499,7 @@ const histories = fixtures.filter((f) => !("error" in f)).map((f) => ({
     receipts: f.history.receipts.map((x) => ({
       ...x,
       ballot: x.ballot === null ? null : Uint8Array.from(x.ballot),
-    })),
+    } as Receipt)),
   } satisfies ReplayInput,
 }));
 const START = 1;

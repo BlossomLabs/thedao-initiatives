@@ -751,6 +751,66 @@ describe("a badge burned (a null receipt)", () => {
     expect(st.accepted.has("c")).toBe(true);
   });
 
+  const back = (tokenId: string, time: number): Receipt => ({
+    ...r(tokenId, time, null),
+    back: true,
+  });
+
+  it("minted back before S-Tier settles: its ballot counts again", () => {
+    const st = burned(T + 10, S_AT, asks(90n), [back("c", T + 20)]);
+    expect(st).toEqual(run(all, S_AT, { m: 3, states: asks(90n) }));
+    // Not in between.
+    expect(burned(T + 10, T + 20, asks(90n), [back("c", T + 20)]).accepted.has("c")).toBe(false);
+  });
+
+  it("minted back: the last ballot accepted before the burn, not a refused one", () => {
+    const st = run(
+      [...all, r("c", S_AT + 1, [2, 1, 3]), r("c", S_AT + 2, null), back("c", S_AT + 3)],
+      A_AT,
+      {
+        m: 3,
+        states: asks(90n),
+      },
+    );
+    expect([...st.accepted.get("c")!]).toEqual([1, 2, 3]);
+  });
+
+  it("burned and minted back after S-Tier settles: it backs A-Tier with what it had left", () => {
+    const st = burned(S_AT + 5, A_AT, asks(90n), [back("c", S_AT + 10)]);
+    const A = st.tiers[1];
+    expect(A.status === "settled" && Object.fromEntries(A.shares.get(1)!))
+      .toEqual({ a: 30n, b: 30n, c: 30n });
+  });
+
+  it("minted back after A-Tier settled without it: A-Tier stands, it backs B-Tier", () => {
+    const st = burned(S_AT + 5, A_AT + 2, asks(90n, 50n), [back("c", A_AT + 1)]);
+    const A = st.tiers[1];
+    expect(A.status === "settled" && Object.fromEntries(A.shares.get(1)!))
+      .toEqual({ a: 45n, b: 45n });
+    expect(st.accepted.has("c")).toBe(true);
+    expect(st.liveInputs!.weights).toEqual([5n, 5n, 50n]);
+  });
+
+  it("burned before S-Tier settles and minted back after: the pool was split without it", () => {
+    const st = burned(T + 10, S_AT + 20, asks(90n), [back("c", S_AT + 10)]);
+    expect([...st.accepted.keys()]).toEqual(["a", "b"]);
+    expect(st.share).toBe(150n);
+  });
+
+  it("minted back: a ballot of the holder in between is not followed by the older one", () => {
+    const st = burned(T + 10, S_AT, asks(90n), [
+      r("c", T + 20, [3, 1, 2]),
+      r("c", T + 30, null),
+      back("c", T + 40),
+    ]);
+    expect([...st.accepted.get("c")!]).toEqual([3, 1, 2]);
+  });
+
+  it("burned again with no ballot since: nothing returns", () => {
+    const st = burned(T + 10, S_AT, asks(90n), [r("c", T + 30, null), back("c", T + 40)]);
+    expect(st.accepted.has("c")).toBe(false);
+  });
+
   it("minted again: it can vote until S-Tier settles, not after", () => {
     const before = burned(T + 10, S_AT, asks(90n), [r("c", T + 20, [1, 2, 3])]);
     expect(before.accepted.has("c")).toBe(true);

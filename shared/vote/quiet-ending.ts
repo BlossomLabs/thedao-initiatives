@@ -26,6 +26,9 @@ export type Receipt = {
   tokenId: string;
   nonce: number;
   ballot: Uint8Array | null;
+  /** With a null ballot: the badge was minted back to the wallet it was burned from, and
+   * the ballot the burn took counts again. */
+  back?: true;
   block: number;
   /** Its log's index in the block: orders it against pool changes and new projects. */
   logIndex?: number;
@@ -174,9 +177,12 @@ export type Fold = {
   /** When each badge's first ballot was recorded, counted or not (a ballot taken back
    * keeps it): what tells a first ballot from a revision. Nothing is tallied from it. */
   firstBallots: Map<string, number>;
-  /** The badges whose last receipt is a burn (or a revocation). Nothing is tallied from it:
-   * it tells a badge that is gone from one whose burn was missed. */
+  /** The badges whose last receipt is a burn (or a revocation), not a ballot or a mint back.
+   * Nothing is tallied from it: it tells a badge that is gone from one whose burn was
+   * missed. */
   gone: Set<string>;
+  /** The ballot a badge's last burn took, until the badge is minted back or votes anew. */
+  taken: Map<string, { ballot: number[]; nonce: number; length: number }>;
   /** The badges the pool is split among: fixed when registration closed, and one burned
    * since stays. */
   roll: Set<string>;
@@ -197,6 +203,7 @@ export function genesis(): Fold {
     acceptedLengths: new Map(),
     firstBallots: new Map(),
     gone: new Set(),
+    taken: new Map(),
     roll: new Set(),
     rejected: [],
     settled: [],
@@ -290,6 +297,7 @@ export function advance(fold: Fold, input: ReplayInput, time: number): Fold {
     acceptedLengths: new Map(fold.acceptedLengths),
     firstBallots: new Map(fold.firstBallots),
     gone: new Set(fold.gone),
+    taken: new Map(fold.taken),
     roll: new Set(fold.roll),
     rejected: [...fold.rejected],
     settled: [...fold.settled],
@@ -327,10 +335,31 @@ export function advance(fold: Fold, input: ReplayInput, time: number): Fold {
 
   const apply = (r: Receipt) => {
     if (r.ballot === null) {
-      f.gone.add(r.tokenId);
+      if (r.back) f.gone.delete(r.tokenId);
+      else f.gone.add(r.tokenId);
       // Each settled tier keeps its charges; once the last one settled, nothing is left to
       // take the ballot out of.
       if (f.settled.length === TIERS.length) return;
+      if (r.back) {
+        const was = f.taken.get(r.tokenId);
+        // Off the roll once S-Tier settled: the pool was split without it, as with a first
+        // ballot then.
+        if (!was || (!f.roll.has(r.tokenId) && r.timestamp >= rollClosesAt())) return;
+        f.taken.delete(r.tokenId);
+        f.accepted.set(r.tokenId, was.ballot);
+        f.acceptedNonces.set(r.tokenId, was.nonce);
+        f.acceptedLengths.set(r.tokenId, was.length);
+        f.roll.add(r.tokenId);
+        return;
+      }
+      const ballot = f.accepted.get(r.tokenId);
+      if (ballot) {
+        f.taken.set(r.tokenId, {
+          ballot,
+          nonce: f.acceptedNonces.get(r.tokenId)!,
+          length: f.acceptedLengths.get(r.tokenId)!,
+        });
+      } else f.taken.delete(r.tokenId);
       f.accepted.delete(r.tokenId);
       f.acceptedNonces.delete(r.tokenId);
       f.acceptedLengths.delete(r.tokenId);
@@ -367,6 +396,7 @@ export function advance(fold: Fold, input: ReplayInput, time: number): Fold {
     f.acceptedNonces.set(r.tokenId, r.nonce);
     f.acceptedLengths.set(r.tokenId, r.ballot.length);
     f.roll.add(r.tokenId);
+    f.taken.delete(r.tokenId);
   };
   /** Applies every receipt and passes every ask event before `time`, block by block;
    * `perBlock` runs once per block, after everything in it. */

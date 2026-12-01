@@ -276,6 +276,7 @@ function causeJson(x: LoggedCause, slugs: string[]) {
     case "ballot":
       return { kind: x.kind, first: x.first };
     case "revoked":
+    case "back":
       return { kind: x.kind };
     case "donation":
       return {

@@ -209,6 +209,25 @@ Deno.test("a block with no ask cause reads no chain", async () => {
   assertEquals(s.reads, []);
 });
 
+Deno.test("a ballot back comes right after the ballots taken back", async () => {
+  const causes: ChangeCause[] = [
+    { kind: "pool", from: 1n, to: 2n },
+    { kind: "back", tokenId: "4" },
+    { kind: "revoked", tokenId: "3" },
+    ask(0, 20_000, 15_000),
+    { kind: "back", tokenId: "2" },
+    { kind: "ballot", tokenId: "2", first: false },
+  ];
+  assertEquals(await resolve(causes, { transfers: [moved({})] }), [
+    { kind: "ballot", tokenId: "2", first: false },
+    { kind: "revoked", tokenId: "3" },
+    { kind: "back", tokenId: "4" },
+    { kind: "back", tokenId: "2" },
+    { kind: "donation", project: 0, usd: usd(5_000), donor: DONOR, tx: tx(1) },
+    { kind: "pool", from: 1n, to: 2n },
+  ]);
+});
+
 Deno.test("a donation names its sender and transaction", async () => {
   assertEquals(await resolve([ask(0, 20_000, 15_000)], { transfers: [moved({})] }), [
     { kind: "donation", project: 0, usd: usd(5_000), donor: DONOR, tx: tx(1) },

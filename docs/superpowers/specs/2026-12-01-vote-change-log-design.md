@@ -29,6 +29,7 @@ Every cause is one of the rows below, told apart by the logs in the block where 
 | New voter                   | `BallotRecorded`, the badge's first                                       | A new voter sent a ballot                              |
 | Changed ballot              | `BallotRecorded`, not the first                                           | A voter changed their ballot                           |
 | Ballot taken back           | `RegistrationRevoked`, or a burn on the badge contract                    | A ballot was taken back                                |
+| Ballot back                 | a mint back to the wallet the badge was burned from                       | A ballot counts again                                  |
 | Donation                    | Ask went down; a transfer into the initiative's account in that block     | Donation: 0x12ab…9f3c gave $5,000 to Foo               |
 | Pledge                      | `PledgeSet` for the initiative; amount above the pledge's previous amount | Pledge: Acme pledged $20,000 to Foo                    |
 | Pledge lowered or cancelled | `PledgeSet`; amount below the previous one, or zero                       | Acme's pledge to Foo was lowered to $5,000 / cancelled |
@@ -107,8 +108,9 @@ next run can start at F + 1.
 - **What it holds.** F's number and hash; the accepted ballots, nonces, lengths, roll and
   rejections; the settled tiers with their shares, inputs and valuations; the open tier, its window,
   its baseline and whether it is quiet so far; the transcript's running hash, count, legacy flag and
-  each badge's last hash and nonce; the badges whose last receipt is a burn; the ballot's picture,
-  the last sampled state and the last change.
+  each badge's last hash and nonce; the badges whose last receipt is a burn; the ballot each badge's
+  last burn took; the wallet each badge whose last move is a burn was burned from; the ballot's
+  picture, the last sampled state and the last change.
 - **F is a cursor, never a tally.** No state is sampled at F because it is F. Otherwise the result
   would depend on when the job ran.
 - **Reads start at F + 1**: logs, balances and states. The transcript goes on from the saved hash
@@ -156,8 +158,8 @@ Events are found from logs, never by reading balances block by block:
 
 - any log of the round contract;
 - ERC-20 `Transfer` logs of the round's currencies, to or from an initiative's account;
-- a burn on the badge contract (a `Transfer` to the zero address; its other transfers change
-  nothing);
+- a burn or a mint on the badge contract (a `Transfer` to or from the zero address; its other
+  transfers change nothing);
 - any log emitted by an initiative's account: a Safe emits `SafeReceived` when ETH arrives (internal
   transfers too), and `ExecutionSuccess` or `ExecutionFromModuleSuccess` when it sends.
 

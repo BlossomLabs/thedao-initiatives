@@ -41,6 +41,7 @@ const checkpoint = (block: number, notes = 0): Checkpoint => ({
   ),
   picture: new Map([[1, { tier: "S", award: 10n ** 20n }]]),
   lastChange: null,
+  burnedFrom: new Map(),
 });
 
 const sameText = (a: Checkpoint, b: Checkpoint) => encodeCheckpoint(a) === encodeCheckpoint(b);

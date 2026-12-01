@@ -1,11 +1,11 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { type Hex, keccak256, stringToHex, zeroHash } from "viem";
+import { type Hex, keccak256, stringToHex, zeroAddress, zeroHash } from "viem";
 import { changesSince } from "./changes";
 import { type Checkpoint, decodeCheckpoint, encodeCheckpoint, sameCheckpoint } from "./checkpoint";
 import type { VoteManifest } from "./manifest";
 import { genesis, windowEnds } from "./quiet-ending";
 import {
-  type BadgeBurn,
+  type BadgeMove,
   type BallotEvent,
   checkpointAt,
   replayRound,
@@ -703,8 +703,10 @@ describe("without from nothing changes", () => {
 });
 
 /** The badge contract's burns. A round with them has no revocations. */
-const burn = (block: number, tokenId: string, logIndex = 0): BadgeBurn => ({
+const burn = (block: number, tokenId: string, logIndex = 0): BadgeMove => ({
   tokenId,
+  from: VOTER,
+  to: zeroAddress,
   timestamp: ts(block),
   block,
   logIndex,
@@ -719,7 +721,7 @@ const VOTES: BallotEvent[] = [
   vote(108, "4", "0x01ffffff"),
   vote(127, "6", "0x01ffffff"),
 ].sort((a, b) => a.block! - b.block!);
-const BURNS: BadgeBurn[] = [
+const BURNS: BadgeMove[] = [
   burn(32, "6"), // Before its first ballot.
   burn(41, "6"),
   burn(60, "7"), // Never voted.
@@ -755,7 +757,7 @@ function burnedAt(head: number, { hidden = [], exists = true, ...o }: Burned = {
       const inexact = o.headTimed && ts(head) < (exactFrom ?? manifest.schedule.firstTallyAt[0]);
       return {
         ...got,
-        burns: burns.filter((b) => b.block > (after ?? 0) && !hidden.includes(b.block))
+        badgeMoves: burns.filter((b) => b.block > (after ?? 0) && !hidden.includes(b.block))
           .map((b) => inexact ? { ...b, timestamp: ts(head) } : b),
       };
     },
@@ -895,13 +897,16 @@ describe("burns that don't carry their blocks' times", () => {
   const eventsFrom = manifest.opensAt;
   it("are an error, with a checkpoint or the events since the opening", async () => {
     const c = checkpointAt(await runBurned(END, { eventsFrom }), blockOf(110));
-    const timed = (change: (b: BadgeBurn) => number, from?: Checkpoint) => {
+    const timed = (change: (b: BadgeMove) => number, from?: Checkpoint) => {
       const { src } = burnedAt(END);
       return replayRound(manifest, {
         ...src,
         ballots: async (after, exactFrom) => {
           const got = await src.ballots(after, exactFrom);
-          return { ...got, burns: got.burns!.map((b) => ({ ...b, timestamp: change(b) })) };
+          return {
+            ...got,
+            badgeMoves: got.badgeMoves!.map((b) => ({ ...b, timestamp: change(b) })),
+          };
         },
       }, { now: ts(END) + 1, eventsFrom, from });
     };
@@ -933,7 +938,7 @@ describe("in the rounds of replay-round.test.ts", async () => {
         return {
           ...got,
           events: got.events.filter((e) => e.block! > a),
-          ...(got.burns ? { burns: got.burns.filter((b) => b.block > a) } : {}),
+          ...(got.badgeMoves ? { badgeMoves: got.badgeMoves.filter((b) => b.block > a) } : {}),
         };
       },
     });
@@ -989,4 +994,270 @@ describe("in the rounds of replay-round.test.ts", async () => {
     expect(checked.burns).toBeGreaterThan(20);
     expect(checked.refused).toBeGreaterThan(5);
   });
+});
+
+/** The badge contract's burns and mints, in a round with badges minted back. */
+const OTHER: Hex = "0x00000000000000000000000000000000000000AA";
+const burned = (block: number, tokenId: string, logIndex = 0, from = VOTER): BadgeMove => ({
+  tokenId,
+  from,
+  to: zeroAddress,
+  timestamp: ts(block),
+  block,
+  logIndex,
+});
+const minted = (block: number, tokenId: string, logIndex = 0, to = VOTER): BadgeMove => ({
+  ...burned(block, tokenId, logIndex, zeroAddress),
+  to,
+});
+/** The same wallet, as another node may write it. */
+const LOWER = VOTER.toLowerCase() as Hex;
+const MOVES: BadgeMove[] = [
+  minted(6, "1"),
+  minted(6, "6", 1),
+  burned(32, "6"), // Before its first ballot.
+  minted(33, "6"),
+  burned(40, "6"),
+  minted(43, "6", 0, LOWER), // Back.
+  burned(52, "6"),
+  burned(60, "7"), // Never voted.
+  minted(62, "7"),
+  minted(64, "6", 0, OTHER), // To another wallet: nothing.
+  burned(72, "6", 0, OTHER), // With no ballot since.
+  minted(76, "6", 0, OTHER), // Nothing left to return; it votes anew at 80.
+  burned(95, "9"), // Before S-Tier settles: minted back after, at 128.
+  burned(102, "4"),
+  minted(104, "4"), // Back within S-Tier's windows.
+  burned(112, "5", 2), // After its ballot, and back in the same block.
+  minted(112, "5", 3),
+  burned(113, "5"), // To zero and back in blocks next to each other.
+  minted(114, "5"),
+  burned(123, "6", 0, OTHER),
+  burned(127, "5"),
+  minted(128, "9", 0, LOWER), // The pool was split without it.
+  minted(129, "6", 0, OTHER), // Between S-Tier and A-Tier.
+  minted(130, "5", 0, OTHER), // Lost to another wallet.
+  burned(131, "5", 0, OTHER),
+  minted(134, "5"), // Back where it was before: not where it was last burned from.
+  burned(140, "2"),
+  burned(144, "3"),
+  minted(148, "3"), // In A-Tier's windows.
+  burned(149, "8"), // Refused when it voted.
+  minted(151, "8"),
+  minted(162, "2"), // Between A-Tier and B-Tier.
+  burned(156, "1"),
+  minted(168, "1"),
+  burned(167, "9"),
+  burned(171, "2"),
+  minted(172, "2"),
+  burned(173, "4"),
+  // After B-Tier settled.
+  minted(184, "4"),
+  burned(186, "1"),
+].sort((a, b) => a.block - b.block || a.logIndex - b.logIndex);
+/** Every ballot of a badge that exists then. */
+const CAST: BallotEvent[] = [
+  ...BALLOTS.filter((e) => !("revoked" in e) && !(e.tokenId === "5" && e.block === 133)),
+  vote(35, "6", "0x01ff02"),
+  vote(47, "6", "0x0201ff"),
+  vote(80, "6", "0x01ff02ff"),
+  vote(157, "3", "0x0102ffff"),
+].sort((a, b) => a.block! - b.block!);
+type Moved = Run & { hidden?: BadgeMove[]; exists?: boolean };
+/** chainAt, with MOVES; `hidden` ones happen but aren't in the logs. */
+function movedAt(head: number, { hidden = [], exists = true, ...o }: Moved = {}) {
+  const { src, log } = chainAt(head, { ballots: CAST, ...o });
+  const moves = MOVES.filter((x) => x.block <= head);
+  const gone = (id: string) => moves.filter((x) => x.tokenId === id).at(-1)?.to === zeroAddress;
+  const moved: RoundSource = {
+    ...src,
+    ballots: async (after, exactFrom) => {
+      const inexact = o.headTimed && ts(head) < (exactFrom ?? manifest.schedule.firstTallyAt[0]);
+      return {
+        ...await src.ballots(after, exactFrom),
+        badgeMoves: moves.filter((x) => x.block > (after ?? 0) && !hidden.includes(x))
+          .map((x) => inexact ? { ...x, timestamp: ts(head) } : x),
+      };
+    },
+    committed: async (block, ids) => ({
+      ...await src.committed(block, ids),
+      ...(exists ? { exists: ids.map((id) => !gone(String(id))) } : {}),
+    }),
+  };
+  return { src: moved, log };
+}
+const runMoved = (head: number, o: Moved = {}) =>
+  replayRound(manifest, movedAt(head, o).src, {
+    now: ts(head) + 1,
+    from: o.from,
+    eventsFrom: o.eventsFrom,
+  });
+
+describe.each([
+  { name: "badges minted back, asks drifting", run: { drift: true, eventsFrom: manifest.opensAt } },
+  { name: "badges minted back, asks changing in event blocks only", run: {} },
+  {
+    name: "badges minted back, timed as in production",
+    run: { headTimed: true, eventsFrom: manifest.opensAt },
+  },
+] as { name: string; run: Moved }[])("$name", { timeout: 60_000 }, ({ run: kind }) => {
+  const first = kind.eventsFrom === undefined ? 100 : 30;
+  const full: Round[] = [];
+  const at: Checkpoint[] = [];
+  beforeAll(async () => {
+    for (let h = first; h <= END; h++) full[h] = await runMoved(h, kind);
+    for (let f = first; f <= END; f++) at[f] = checkpointAt(full[END], blockOf(f));
+  });
+
+  it("the round has what it is about", () => {
+    const st = full[END];
+    expect(st.closed).toBe(true);
+    // A mint back of the badge's last holder, the badge having voted.
+    expect(st.input.receipts.filter((r) => r.back).map((r) => [r.block, r.tokenId])).toEqual([
+      [43, "6"],
+      [76, "6"],
+      [104, "4"],
+      [112, "5"],
+      [114, "5"],
+      [128, "9"],
+      [129, "6"],
+      [148, "3"],
+      [151, "8"],
+      [162, "2"],
+      [168, "1"],
+      [172, "2"],
+      [184, "4"],
+    ]);
+    const has = (h: number, id: string) => full[h]?.accepted.has(id) ?? null;
+    // Each that returns a ballot does so in its block, and the others return none.
+    for (const [b, id] of [[43, "6"], [104, "4"], [114, "5"], [129, "6"], [148, "3"]] as const) {
+      if (full[b - 1]) expect([has(b - 1, id), has(b, id)], `${b}`).toEqual([false, true]);
+    }
+    for (const [b, id] of [[76, "6"], [128, "9"], [151, "8"], [184, "4"]] as const) {
+      if (full[b - 1]) expect([has(b - 1, id), has(b, id)], `${b}`).toEqual([false, false]);
+    }
+    expect([has(112, "5"), has(134, "5"), has(END, "5")]).toEqual([true, false, false]);
+  });
+
+  it("from a checkpoint at every block: the full replay's round, and its receipts", async () => {
+    for (let f = first; f <= END; f++) {
+      const heads = [f, f + 1, f + 2, f + 7, f + 20, f + 35, END].filter((h) => h <= END);
+      for (const h of new Set(heads)) {
+        const st = await runMoved(h, { ...kind, from: stored(at[f]) });
+        expect(body(st, { lastChange: false }), `from ${f} at ${h}`)
+          .toBe(body(full[h], { lastChange: false }));
+        const tail = full[h].input.receipts.filter((r) => r.block > f);
+        expect(st.input.receipts, `from ${f} at ${h}`).toEqual(tail);
+      }
+    }
+  });
+
+  it("the same block from any replay gives an equal checkpoint", async () => {
+    for (let f = first; f <= END; f++) {
+      for (const h of [f, f + 1, f + 4, f + 15]) {
+        if (full[h]) same(checkpointAt(full[h], blockOf(f)), at[f], `${f} from the head ${h}`);
+      }
+    }
+    for (let f0 = first; f0 <= END; f0++) {
+      const st = await runMoved(END, { ...kind, from: stored(at[f0]) });
+      for (const f of new Set([f0, f0 + 1, f0 + 2, f0 + 5, f0 + 11, f0 + 24, f0 + 40, END])) {
+        if (f <= END) same(checkpointAt(st, blockOf(f)), at[f], `${f} from ${f0}`);
+      }
+    }
+  });
+
+  it("a chain of checkpoints, each from the one before at its own head", async () => {
+    for (const step of [1, 2, 3]) {
+      let c = at[100];
+      for (let f = 101; f <= END; f += step) {
+        c = stored(checkpointAt(await runMoved(f, { ...kind, from: c }), blockOf(f)));
+        same(c, at[f], `${f} at its own head`);
+      }
+    }
+  });
+
+  it("a checkpoint holds the wallet each burned badge was burned from, and who is gone", () => {
+    for (let f = first; f <= END; f++) {
+      const last = new Map(MOVES.filter((x) => x.block <= f).map((x) => [x.tokenId, x]));
+      const from = [...last.values()].filter((x) => x.to === zeroAddress)
+        .map((x) => [x.tokenId, x.from.toLowerCase()]);
+      expect([...at[f].burnedFrom].sort(), `${f}`).toEqual(from.sort());
+      const receipts = full[END].input.receipts.filter((r) => r.block <= f);
+      const lastOf = new Map(receipts.map((r) => [r.tokenId, r]));
+      const gone = [...lastOf.values()].filter((r) => r.ballot === null && !r.back)
+        .map((r) => r.tokenId);
+      expect([...at[f].fold.gone].sort(), `${f}`).toEqual(gone.sort());
+    }
+  });
+
+  it("a burn or a mint missed is no result, resumed wherever a full replay gives none", async () => {
+    const outcome = (p: Promise<Round>) => p.then(() => "result", (e) => e.code ?? e.message);
+    const seen = { burn: new Set<string>(), mint: new Set<string>() };
+    for (const x of MOVES) {
+      const hidden = [x];
+      // The replay that makes the checkpoint isn't asked which badges exist.
+      const whole = await runMoved(END, { ...kind, hidden, exists: false });
+      const heads = new Map<number, string>();
+      for (const h of [x.block, x.block + 1, x.block + 5, END]) {
+        if (h < 100 || h > END) continue;
+        heads.set(h, await outcome(runMoved(h, { ...kind, hidden })));
+      }
+      for (const o of heads.values()) seen[x.to === zeroAddress ? "burn" : "mint"].add(o);
+      for (let f = first; f <= END; f += 1 + f % 3) {
+        const from = stored(checkpointAt(whole, blockOf(f)));
+        for (const [h, expected] of heads) {
+          if (f > h) continue;
+          expect(
+            await outcome(runMoved(h, { ...kind, hidden, from })),
+            `${x.block} of ${x.tokenId} from ${f} at ${h}`,
+          ).toBe(expected);
+        }
+      }
+    }
+    expect([...seen.burn].sort()).toEqual(["burns_mismatch", "result"]);
+    expect([...seen.mint].sort()).toEqual(["burns_mismatch", "result"]);
+  });
+
+  it("the states asked for are those of the tail's receipts, mints back too", async () => {
+    for (const f of [100, 103, 104, 111, 112, 113, 127, 128, 147, 148, 162, 171, 172, 184]) {
+      let asked: number[] = [];
+      const { src } = movedAt(END, kind);
+      await replayRound(manifest, src, {
+        now: ts(END) + 1,
+        from: at[f],
+        eventsFrom: kind.eventsFrom,
+        states: (blocks) => {
+          asked = blocks;
+          return Promise.resolve(full[END].input.states.filter((x) => x.block > f));
+        },
+      });
+      expect(asked).toEqual(
+        full[END].input.receipts.filter((r) => r.block > f).map((r) => r.block),
+      );
+    }
+  });
+
+  it("the last change, resumed, is the full replay's, a ballot back among its causes", async () => {
+    if (kind.eventsFrom === undefined || kind.drift) return;
+    const causes = new Set<string>();
+    for (let h = 100; h <= END; h += 1) {
+      const { lastChange } = full[h];
+      if (!lastChange) continue;
+      lastChange.causes.forEach((x) => causes.add(x.kind));
+      for (const f of [60, 99, 103, 104, 112, 128, 129, 147, 148, 160, 168]) {
+        if (f > h) continue;
+        // The full replay looks 24 inputs back, as the checkpoint's own did.
+        const st = await runMoved(h, { ...kind, from: checkpointAt(full[h], blockOf(f)) });
+        expect(st.lastChange, `from ${f} at ${h}`).toEqual(lastChange);
+      }
+    }
+    expect(causes).toContain("back");
+  });
+});
+
+it("a checkpoint whose taken ballots are for another number of projects is refused", async () => {
+  const c = stored(checkpointAt(await runMoved(END), blockOf(127)));
+  expect([...c.fold.taken.keys()]).toContain("5");
+  c.fold.taken.get("5")!.ballot.pop();
+  await expect(runMoved(END, { from: c })).rejects.toThrow("3 projects, the manifest 4");
 });

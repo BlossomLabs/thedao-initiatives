@@ -84,6 +84,34 @@ def cases(count=40, seed=16112026):
         burns = {"schedule": schedule, "m": m, "states": states, "receipts": receipts,
                  "now": [1140, 1800, 2150, 3500, 3500][k % 5]}
         yield {"name": f"seed {seed}, burns {k}", "history": burns, "expected": replay(burns)}
+    # Badges minted back to the wallet they were burned from: at any time after the burn, the
+    # ballot it took counts again (unless the badge is off the roll S-Tier settled with).
+    for k in range(count):
+        m, n = rng.randint(2, 6), rng.randint(2, 6)
+
+        def placed():
+            groups = [rng.randrange(4) for _ in range(m)]
+            groups[rng.randrange(m)] = 0
+            return [255 if g == 3 else 1 + sum(x < g for x in groups) for g in groups]
+
+        receipts = [{"tokenId": str(i + 1), "nonce": 1, "block": 100 + i, "timestamp": 100 + i,
+                     "ballot": placed()} for i in range(n)]
+        times = sorted(rng.sample([500, 700, 1050, 1080, 1099, 1100, 1120, 1500, 2050, 2099, 2100,
+                                   2500, 3050, 3100, 3300], 4))
+        token = str(rng.randint(1, n))
+        for j, time in enumerate(times):
+            receipts.append({"tokenId": token, "nonce": 0, "block": time, "timestamp": time,
+                             "ballot": None, **({"back": True} if j % 2 else {})})
+            if rng.random() < .3:
+                receipts.append({"tokenId": token, "nonce": 2 + j, "block": time + 5,
+                                 "timestamp": time + 5, "ballot": placed()})
+        receipts.sort(key=lambda x: x["block"])
+        states = [{"block": time, "timestamp": time, "asks": [str(rng.randint(20, 150)) for _ in range(m)],
+                   "poolUsd": str(100 * n), "withdrawn": [], "event": time != 0}
+                  for time in [0, 1040, 1500, 2040, 2500, 3040]]
+        returns = {"schedule": schedule, "m": m, "states": states, "receipts": receipts,
+                   "now": [1140, 1800, 2150, 3500, 3500][k % 5]}
+        yield {"name": f"seed {seed}, burns and returns {k}", "history": returns, "expected": replay(returns)}
     # Missing historical state is an error, never an all-zero tally.
     missing = copy.deepcopy(history)
     missing["states"] = missing["states"][1:]

@@ -815,7 +815,6 @@ Deno.test("activity: a burn on the badge contract, at both ends of the range", a
 Deno.test("activity: no other badge transfer, nor a burn the round doesn't hear of", async () => {
   const quiet = [
     badgeLog(OTHER, ACCOUNTS[0], 150),
-    badgeLog(ZERO, OTHER, 150),
     anyLog(BADGES, 150),
     badgeLog(OTHER, ZERO, 150, OTHER),
   ];
@@ -845,4 +844,22 @@ Deno.test("activity: a failed read of the burns rejects; its filter names the ba
     filters.length,
     (await read(manifest([{ asset: ZERO }, { asset: TOKEN }]))).length + 1,
   );
+});
+
+Deno.test("activity: a mint on the badge contract, at both ends of the range", async () => {
+  for (const block of [100, 150, 200]) {
+    for (const to of [OTHER, ACCOUNTS[0]]) {
+      assertEquals(await activityOf([badgeLog(ZERO, to, block)], realRound()), true, `${block}`);
+    }
+  }
+  const quiet = [
+    badgeLog(ZERO, OTHER, 99),
+    badgeLog(ZERO, OTHER, 201),
+    // A plain transfer, and a mint of another contract's.
+    badgeLog(OTHER, ACCOUNTS[0], 150),
+    badgeLog(ZERO, OTHER, 150, OTHER),
+  ];
+  assertEquals(await activityOf(quiet, realRound()), false);
+  // The test round's badges are its own.
+  assertEquals(await activityOf([badgeLog(ZERO, OTHER, 150)]), false);
 });

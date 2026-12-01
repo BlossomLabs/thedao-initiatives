@@ -158,4 +158,6 @@ function confirms(c: Change, e: Entry): boolean {
   return told(c.causes) === told(e.causes);
 }
 /** The causes a replay tells as they are logged. */
-const TOLD = new Set<LoggedCause["kind"]>(["ballot", "revoked", "withdrawn", "settled", "pool"]);
+const TOLD = new Set<LoggedCause["kind"]>(
+  ["ballot", "revoked", "back", "withdrawn", "settled", "pool"],
+);

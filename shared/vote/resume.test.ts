@@ -123,7 +123,7 @@ const histories = fixtures.filter((f) => !("error" in f)).map((f) => ({
     receipts: f.history.receipts.map((x) => ({
       ...x,
       ballot: x.ballot === null ? null : Uint8Array.from(x.ballot),
-    })),
+    } as Receipt)),
   } satisfies ReplayInput,
 }));
 /** Past the latest cutoff, so every tier settles whatever the fixture's own `now`. */
@@ -298,6 +298,87 @@ describe("a fold", () => {
       const early = { ...input, states: input.states.filter((x) => x.timestamp < start) };
       for (const time of cuts(early, start - 1)) {
         expect(resumed(early, time, start - 1)).toEqual(replay(input, start - 1));
+      }
+    }
+  });
+});
+
+describe("badges minted back", () => {
+  const back = (tokenId: string, timestamp: number): Receipt => ({
+    ...r(tokenId, timestamp, null),
+    back: true,
+  });
+  /** S-Tier settles at T + 3600, A-Tier's first tally is T + 6300. */
+  const S_AT = T + 3600;
+  const END = T + 20_000;
+  const voters = () => ["a", "b", "c"].map((t, i) => r(t, i + 1, [1, 2]));
+  const states = [at(0, [90n, 90n], 300n)];
+  const rounds: Record<string, Receipt[]> = {
+    "in the block of the burn": [r("c", T + 10, null), back("c", T + 10)],
+    "in the next block": [r("c", T + 10, null), back("c", T + 11)],
+    "before S-Tier settles": [r("c", 50, null), back("c", T + 20)],
+    "at S-Tier's cutoff": [r("c", T + 10, null), back("c", S_AT)],
+    "after S-Tier settled, burned before": [r("c", T + 10, null), back("c", S_AT + 10)],
+    "after S-Tier settled, burned after": [r("c", S_AT + 5, null), back("c", S_AT + 10)],
+    "after A-Tier settled": [r("c", S_AT + 5, null), back("c", T + 9901)],
+    "after B-Tier settled": [r("c", T + 12_000, null), back("c", T + 19_000)],
+    "twice": [
+      r("c", T + 10, null),
+      back("c", T + 20),
+      r("c", S_AT + 5, null),
+      back("c", S_AT + 10),
+    ],
+    "after a new ballot": [
+      r("c", T + 10, null),
+      r("c", T + 20, [2, 1]),
+      r("c", T + 30, null),
+      back("c", T + 40),
+    ],
+    "to another wallet in between": [
+      r("c", T + 10, null),
+      r("c", T + 30, null),
+      back("c", T + 40),
+    ],
+    "then voting again": [r("c", T + 10, null), back("c", T + 20), r("c", T + 30, [2, 1])],
+  };
+
+  it.each(Object.entries(rounds))("%s: cut at every block", (_name, moves) => {
+    const input = round([...voters(), ...moves], { states });
+    for (const now of [T + 15, T + 25, S_AT, S_AT + 20, T + 7000, T + 9902, END]) {
+      cutEverywhere(input, now, replay(input, now));
+    }
+    for (const time of cuts(input, END)) {
+      const f = deepFreeze(cut(input, time));
+      advance(f, after(input, time), END);
+      // Two steps equal one.
+      expect(advance(f, after(input, time), END), `cut at ${time}`).toEqual(cut(input, END));
+    }
+  });
+
+  it("the fold keeps the ballot a burn took until it is returned or voted anew", () => {
+    const taken = (
+      name: string,
+      time: number,
+    ) => [...cut(round([...voters(), ...rounds[name]], { states }), time).taken];
+    const c = ["c", { ballot: [1, 2], nonce: 3, length: 2 }];
+    expect(taken("before S-Tier settles", 51)).toEqual([c]);
+    expect(taken("before S-Tier settles", T + 21)).toEqual([]);
+    expect(taken("then voting again", T + 31)).toEqual([]);
+    expect(taken("after a new ballot", T + 21)).toEqual([]);
+    expect(taken("after a new ballot", T + 31))
+      .toEqual([["c", { ballot: [2, 1], nonce: T + 20, length: 2 }]]);
+    expect(taken("to another wallet in between", T + 31)).toEqual([]);
+    // Refused: it stays taken.
+    expect(taken("after S-Tier settled, burned before", END)).toEqual([c]);
+  });
+
+  it("a badge minted back isn't gone, whether or not its ballot returns", () => {
+    for (const [name, moves] of Object.entries(rounds)) {
+      for (const time of cuts(round([...voters(), ...moves], { states }), END)) {
+        const last = moves.filter((x) => x.timestamp < time).at(-1);
+        const gone = last && last.ballot === null && !last.back ? ["c"] : [];
+        expect([...cut(round([...voters(), ...moves], { states }), time).gone], `${name}, ${time}`)
+          .toEqual(gone);
       }
     }
   });

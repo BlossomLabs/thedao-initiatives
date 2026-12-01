@@ -962,6 +962,25 @@ Deno.test("GET changes: slugs and decimal strings; no bigint, index or token id 
   }
 });
 
+Deno.test("a ballot back is stored, read back, and served without its badge", async () => {
+  const h = await harness();
+  try {
+    serve(h, m);
+    const causes: LoggedCause[] = [{ kind: "revoked", tokenId: "8" }, {
+      kind: "back",
+      tokenId: "7",
+    }];
+    const a = step(10, EMPTY, pic([0, "S", 1n]), { causes });
+    await fill(h.kv, [a]);
+    const { entries } = await changeLog(h.kv, m).page(0, 10);
+    assertEquals(entries.map((e) => e.causes), [causes]);
+    const { changes } = await j(await get(h)) as { changes: { causes: unknown[] }[] };
+    assertEquals(changes.map((c) => c.causes), [[{ kind: "revoked" }, { kind: "back" }]]);
+  } finally {
+    h.close();
+  }
+});
+
 Deno.test("GET changes: a project the manifest doesn't have is left out", async () => {
   const h = await harness();
   try {

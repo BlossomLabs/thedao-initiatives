@@ -35,6 +35,9 @@ export type Checkpoint = {
   settlementValuations: Record<string, ValuationEvidence>;
   picture: Picture;
   lastChange: LastChange | null; // as of `block`
+  /** The wallet (in lower case) each badge whose last move is a burn was burned from: a
+   * mint back to it returns its ballot. */
+  burnedFrom: Map<string, string>;
 };
 
 /** What makes a checkpoint usable for a round: any difference starts the replay again. */
@@ -116,6 +119,8 @@ const bool: Check<boolean> = (x) => typeof x === "boolean" ? x : bad("expected a
 const big: Check<bigint> = (x) => typeof x === "bigint" ? x : bad("expected a bigint");
 const hex: Check<Hex> = (x) =>
   typeof x === "string" && /^0x[0-9a-fA-F]*$/.test(x) ? x as Hex : bad("expected hex");
+const wallet: Check<string> = (x) =>
+  typeof x === "string" && /^0x[0-9a-f]{40}$/.test(x) ? x : bad("expected a wallet");
 const oneOf = <T extends string | number>(...vs: T[]): Check<T> => (x) =>
   vs.includes(x as T) ? x as T : bad(`expected one of ${vs.join(", ")}`);
 const list = <T>(c: Check<T>): Check<T[]> => (x) =>
@@ -184,6 +189,7 @@ const fold = shape<Fold>({
   acceptedLengths: map(str, num),
   firstBallots: map(str, num),
   gone: set(str),
+  taken: map(str, shape({ ballot: ints, nonce: num, length: num })),
   roll: set(str),
   rejected: list(shape<Rejection>({
     tokenId: str,
@@ -209,6 +215,8 @@ const cause = (x: unknown) => {
       return shape({ kind: oneOf("ballot"), tokenId: str, first: bool })(x);
     case "revoked":
       return shape({ kind: oneOf("revoked"), tokenId: str })(x);
+    case "back":
+      return shape({ kind: oneOf("back"), tokenId: str })(x);
     case "ask":
       return shape({ kind: oneOf("ask"), project: num, from: big, to: big })(x);
     case "pool":
@@ -246,6 +254,7 @@ const checkpoint = shape<Checkpoint>({
   settlementValuations: record(valuation),
   picture: map(num, shape({ tier, award: big })),
   lastChange: orNull(lastChange),
+  burnedFrom: map(str, wallet),
 });
 
 /** The checkpoint as text (Maps and Sets in their order, so equal ones give equal text). */
@@ -268,6 +277,7 @@ export function decodeCheckpoint(text: string): Checkpoint {
         "settlementValuations",
         "picture",
         "lastChange",
+        "burnedFrom",
       ].map((k) => [k, (x: unknown) => x]),
     ),
   })(fromText(text));

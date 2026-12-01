@@ -10,6 +10,7 @@ import { createDb } from "../db/mod.ts";
 import { logVoteChanges, runVoteChanges } from "../services/vote-changes-job.ts";
 import { changeLog, type Entry } from "../services/vote-change-log.ts";
 import { resolveCauses } from "../services/vote-changes.ts";
+import { unconfirmedFrom } from "../services/vote-changes-checks.ts";
 import { dropCheckpoint, loadCheckpoint, saveCheckpoint } from "../services/vote-checkpoint.ts";
 import type { VoteRound } from "../services/vote-chain.ts";
 import { harness } from "./app-helpers.ts";
@@ -238,6 +239,50 @@ Deno.test("quiet: a burn alone makes it replay and writes a revoked entry", asyn
   assertEquals(await w.run(), "replayed");
   const { entries } = await assertWhole(w);
   assertEquals(entries.at(-1)!.causes, [{ kind: "revoked", tokenId: "2" }]);
+});
+
+Deno.test("quiet: a mint back alone makes it replay and writes a back entry", async () => {
+  using w = await ready();
+  w.chain.add([{ k: "burn", token: "2" }]);
+  assertEquals(await w.run(), "replayed");
+  w.chain.finalize();
+  w.chain.add();
+  assertEquals(await w.run(), "replayed");
+  // The burn is in the checkpoint.
+  assertEquals([...(await w.checkpoint())!.burnedFrom.keys()], ["2"]);
+  w.chain.add();
+  assertEquals(await w.run(), "quiet");
+  w.chain.add([{ k: "mint", token: "2" }]);
+  assertEquals(await w.run(), "replayed");
+  const { entries } = await assertWhole(w);
+  assertEquals(entries.at(-1)!.causes, [{ kind: "back", tokenId: "2" }]);
+  assertEquals(entries.at(-1)!.moved.length > 0, true);
+  // To another wallet it is no change, but it makes it replay: the checkpoint goes over it.
+  w.chain.add([{ k: "burn", token: "2" }]);
+  w.chain.add([{ k: "mint", token: "2", to: donor(7) }]);
+  assertEquals(await w.run(), "replayed");
+  w.chain.finalize();
+  w.chain.add();
+  await w.run();
+  const { entries: after, checkpoint } = await assertWhole(w);
+  assertEquals(after.length, entries.length + 1);
+  assertEquals(after.at(-1)!.causes, [{ kind: "revoked", tokenId: "2" }]);
+  assertEquals([...checkpoint!.burnedFrom], []);
+});
+
+Deno.test("log: an entry that tells a ballot back as another cause is not confirmed", async () => {
+  using w = await ready();
+  w.chain.add([{ k: "burn", token: "2" }]);
+  w.chain.add([{ k: "mint", token: "2" }]);
+  assertEquals(await w.run(), "replayed");
+  const { entries, full } = await assertWhole(w);
+  const head = await w.head();
+  assertEquals(await unconfirmedFrom(w.log(), head, full), null);
+  const e = entries.at(-1)!;
+  assertEquals(e.causes, [{ kind: "back", tokenId: "2" }]);
+  const token = await w.log().truncateFrom(e.moment, head.token);
+  await w.log().append({ ...e, causes: [{ kind: "back", tokenId: "3" }] }, head.picture, token);
+  assertEquals(await unconfirmedFrom(w.log(), await w.head(), full), e.moment);
 });
 
 Deno.test("quiet: a cutoff passing with no event makes it replay", async () => {
@@ -1237,7 +1282,9 @@ Deno.test("log: a checkpoint whose block isn't canonical isn't gone on from", as
 });
 
 Deno.test("log: a missed burn, and ballots that don't match the contract, stop the run", async () => {
-  for (const [what, code] of [["burns", "burns_mismatch"], ["events", "transcript_mismatch"]]) {
+  for (
+    const [what, code] of [["badgeMoves", "burns_mismatch"], ["events", "transcript_mismatch"]]
+  ) {
     using w = await ready();
     w.chain.add([{ k: "burn", token: "2" }, vote("1", "0x0102ff02")]);
     const before = await w.stored();
@@ -1245,7 +1292,7 @@ Deno.test("log: a missed burn, and ballots that don't match the contract, stop t
     const { ballots } = d.chain;
     d.chain.ballots = async (...a) => ({ ...await ballots(...a), [what]: [] });
     // The badge that voted again is asked about.
-    if (what === "burns") {
+    if (what === "badgeMoves") {
       const { committed } = d.chain;
       d.chain.committed = async (b, ids) => {
         const r = await committed(b, ids);

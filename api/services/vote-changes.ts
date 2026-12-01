@@ -51,6 +51,7 @@ type Listed = { cause: LoggedCause; logIndex: number };
 const ORDER: LoggedCause["kind"][] = [
   "ballot",
   "revoked",
+  "back",
   "donation",
   "pledge",
   "goal",

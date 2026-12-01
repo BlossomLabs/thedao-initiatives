@@ -246,7 +246,8 @@ The nonce persists, so a re-minted ID continues its sequence.
 With an external collection the registry never hears of a burn: no RegistrationRevoked, and
 ballotHashOf keeps the last ballot. Replay reads the collection's own burns (Transfer to the
 zero address) and voids that token's earlier ballots, from the burn's block on and for the
-tiers not settled yet (vote/docs/quiet-ending-rules.md).
+tiers not settled yet (vote/docs/quiet-ending-rules.md). A mint of the same ID back to the
+wallet it was burned from returns the ballot the burn took.
 
 hasRegistrationReceipt and registrationReceiptCount describe timely receipts.
 They are **not** an accepted-ballot roll. Full replay must account for every

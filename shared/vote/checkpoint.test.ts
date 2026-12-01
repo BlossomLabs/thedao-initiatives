@@ -117,6 +117,7 @@ describe("the checkpoint's form", () => {
         moved: [{ project: 0, from: null, to: "S" }],
         amounts: [1],
       },
+      burnedFrom: new Map(),
     };
   };
 
@@ -312,7 +313,7 @@ describe("the engine's results", () => {
         receipts: h.receipts.map((x) => ({
           ...x,
           ballot: x.ballot === null ? null : Uint8Array.from(x.ballot),
-        })),
+        } as Receipt)),
       };
       try {
         results.push(canon(replay(input, h.now)));
@@ -341,7 +342,7 @@ describe("the engine's results", () => {
     ]);
     const hash = keccak256(stringToHex(JSON.stringify(results)));
     expect(hash, "The replay's results changed: bump ENGINE_VERSION, then update this hash.")
-      .toBe("0x4199d48cd7cb2af35319ff876771c0d22caa31de3698d6f21649e3215b332485");
+      .toBe("0xe7f78923533fa1a12b0a715d8e4b3210084d902fa719190f3601e5fc3b5d8e78");
   });
 
   it("the engine's results for a round with burns hash to a pinned value", () => {
@@ -383,5 +384,169 @@ function burnResults() {
   return {
     rounds,
     results: [...rounds, ...along.map((now) => replay(last, now))].map(canon),
+  };
+}
+
+describe("a checkpoint of a round with badges minted back", () => {
+  const A = `0x${"a1".repeat(20)}`;
+  const B = `0x${"b2".repeat(20)}`;
+  const taken = { ballot: [1, 2, 255, 255], nonce: 7, length: 2 };
+  const checkpoint = (): Checkpoint => {
+    const input = longRound();
+    const fold = advance(genesis(), input, T + 8000);
+    return {
+      block: { block: 77, timestamp: T + 7999, hash: `0x${"ab".repeat(32)}` },
+      fold: { ...fold, taken: new Map([["9", taken], ["3", { ...taken, nonce: 1 }]]) },
+      transcript: transcriptOf([]),
+      legacy: false,
+      projects: 4,
+      lastState: at(5, [1n, 2n, 3n, 4n], 5n),
+      settlementValuations: {},
+      picture: new Map(),
+      lastChange: {
+        at: 5,
+        causes: [{ kind: "back", tokenId: "3" }],
+        moved: [],
+        amounts: [1],
+      },
+      burnedFrom: new Map([["9", A], ["3", B]]),
+    };
+  };
+  /** The text with one field of the tagged JSON replaced. */
+  const refused = (change: (j: any) => void) => {
+    const j = JSON.parse(encodeCheckpoint(checkpoint()));
+    change(j);
+    const text = JSON.stringify(j);
+    expect(() => decodeCheckpoint(text), text.slice(0, 300)).toThrow("checkpoint:");
+  };
+
+  it("keeps the ballots taken, where each badge was burned from, and the cause", () => {
+    const c = checkpoint();
+    const read = decodeCheckpoint(encodeCheckpoint(c));
+    expect(read).toEqual(c);
+    expect([...read.fold.taken.keys()]).toEqual(["9", "3"]);
+    expect([...read.burnedFrom.keys()]).toEqual(["9", "3"]);
+    expect(sameCheckpoint(c, read)).toBe(true);
+  });
+
+  it("refuses another shape of them", () => {
+    const entry = (over: object) => ({ $map: [["9", { ...taken, ...over }]] });
+    for (
+      const x of [
+        undefined,
+        null,
+        [],
+        { $set: [] },
+        { $map: [[9, taken]] },
+        { $map: [["9", taken.ballot]] },
+        entry({ ballot: ["1"] }),
+        entry({ nonce: "7" }),
+        entry({ length: null }),
+        entry({ more: 1 }),
+      ]
+    ) refused((j) => j.fold.taken = x);
+    for (
+      const x of [
+        undefined,
+        null,
+        {},
+        { $set: ["9"] },
+        { $map: [[9, A]] },
+        { $map: [["9", 5]] },
+        { $map: [["9", "a1"]] },
+        { $map: [["9", "0xa1"]] },
+        // As it is compared: in lower case.
+        { $map: [["9", A.toUpperCase().replace("X", "x")]] },
+      ]
+    ) refused((j) => j.burnedFrom = x);
+    refused((j) => j.lastChange.causes = [{ kind: "back" }]);
+    refused((j) => j.lastChange.causes = [{ kind: "back", tokenId: "3", first: true }]);
+  });
+
+  it("sameCheckpoint sees one of them change", () => {
+    const changes: ((c: Checkpoint) => void)[] = [
+      (c) => c.fold.taken.delete("9"),
+      (c) => c.fold.taken.get("9")!.ballot[0] = 2,
+      (c) => c.fold.taken.get("9")!.nonce++,
+      (c) => c.fold.taken.get("9")!.length++,
+      (c) => c.burnedFrom.delete("9"),
+      (c) => c.burnedFrom.set("9", B),
+    ];
+    for (const change of changes) {
+      const c = decodeCheckpoint(encodeCheckpoint(checkpoint()));
+      change(c);
+      expect(sameCheckpoint(c, checkpoint())).toBe(false);
+    }
+  });
+
+  it("the engine's results for it hash to a pinned value", () => {
+    const { results, rounds, kinds } = backResults();
+    for (const st of rounds) expect(st.closed).toBe(true);
+    const seen = new Set(results.slice(0, rounds.length).map((x) => JSON.stringify(x)));
+    // A mint back before S-Tier settled undoes its burn, but for the order of the ballots;
+    // the refused one changes nothing, nor does the pair after B-Tier settled.
+    expect([rounds.length, seen.size]).toEqual([11, 8]);
+    expect(kinds).toEqual({ back: 6, burn: 7 });
+    const hash = keccak256(stringToHex(JSON.stringify(results)));
+    expect(hash, "The replay's results changed: bump ENGINE_VERSION, then update this hash.")
+      .toBe("0xdad7d2d9b26438bcbadf7fd4f70754da418009dbc749a061bfe97bd6f46246c5");
+  });
+});
+
+/** longRound with badges burned and minted back one after another. Each result at the end
+ * has one burn or mint more; then the last one's, read as it goes. */
+function backResults() {
+  const long = longRound();
+  const back = (tokenId: string, time: number): Receipt => ({
+    ...r(tokenId, time, null),
+    back: true,
+  });
+  const cast = [...long.receipts, r("d", 5, [1, 2, 3, 3]), r("e", 6, [1, 2, 3, 3])];
+  const moves: Receipt[][] = [
+    [],
+    // Before S-Tier settles, back.
+    [r("d", T + 600, null)],
+    [back("d", T + 700)],
+    // Burned before S-Tier settled, minted back after: refused.
+    [r("e", T + 800, null)],
+    [back("e", T + 5800)],
+    // Minted to another wallet: no receipt but its next burn's, with nothing left to return.
+    [r("d", T + 5900, null), r("d", T + 6000, null), back("d", T + 6100)],
+    // Between S-Tier and A-Tier, back for B-Tier.
+    [r("a", T + 6200, null)],
+    [back("a", T + 12700)],
+    // Back in A-Tier's windows.
+    [r("b", T + 7500, null), back("b", T + 9000)],
+    // After B-Tier settled.
+    [r("c", END - 100, null)],
+    [back("c", END - 50)],
+  ];
+  const inputs = moves.map((_, k) => ({
+    ...long,
+    states: long.states.map((x) => ({ ...x, poolUsd: x.poolUsd / 2n })),
+    receipts: [...cast, ...moves.slice(0, k + 1).flat()].sort((a, b) => a.timestamp - b.timestamp),
+  }));
+  const rounds = inputs.map((x) => replay(x, END));
+  const last = inputs.at(-1)!;
+  const along = [
+    T + 650,
+    T + 750,
+    T + 4000,
+    T + 5850,
+    T + 6150,
+    T + 8000,
+    T + 9100,
+    T + 12650,
+    T + 14000,
+    END - 75,
+  ];
+  const all = moves.flat();
+  return {
+    rounds,
+    results: [...rounds, ...along.map((now) => replay(last, now))].map(canon),
+    kinds: {
+      back: all.filter((x) => x.back).length,
+      burn: all.filter((x) => x.ballot === null && !x.back).length,
+    },
   };
 }

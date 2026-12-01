@@ -23,7 +23,6 @@ import {
   type PublicClient,
   toHex,
   type Transport,
-  zeroAddress,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { voteTypedData } from "../../shared/vote/typed-data.ts";
@@ -37,7 +36,7 @@ import {
 import type { StateCache, StateSource } from "../../shared/vote/chain-states.ts";
 import type { ChainState } from "../../shared/vote/quiet-ending.ts";
 import type {
-  BadgeBurn,
+  BadgeMove,
   BallotEvent,
   RoundSource,
   RulesHistory,
@@ -54,6 +53,7 @@ import {
   existsCalls,
   INITIATIVE_CONFIGURED,
   INITIATIVE_WITHDRAWN,
+  isBadgeMove,
   MULTICALL3,
   multicallAtHash,
   type PinMemo,
@@ -141,14 +141,14 @@ export interface VoteChain {
   /** The head block's number: for reads that must agree with each other. */
   blockNumber(): Promise<bigint>;
   /** Every BallotRecorded and RegistrationRevoked since the deploy block, in chain order,
-   * up to the pinned `block` (what `committed` must be read at). `burns`: the badge
-   * contract's, in the real round. With `after`, only those past that block. Each carries
-   * its block's own time once the head's is `exactFrom` (default S-Tier's first tally), the
-   * head's time before that. */
+   * up to the pinned `block` (what `committed` must be read at). `badgeMoves`:
+   * the badge contract's burns and mints, in the real round. With `after`, only those past
+   * that block. Each carries its block's own time once the head's is `exactFrom` (default
+   * S-Tier's first tally), the head's time before that. */
   ballots(
     after?: number,
     exactFrom?: number,
-  ): Promise<{ events: BallotEvent[]; burns?: BadgeBurn[]; block: bigint }>;
+  ): Promise<{ events: BallotEvent[]; badgeMoves?: BadgeMove[]; block: bigint }>;
   /** What the contract committed to at `block`: its running transcript hash, its record
    * count, and each token's current ballot hash (zero when revoked), in one multicall.
    * `exists`: whether each badge has an owner then, in the real round. */
@@ -483,12 +483,13 @@ export function createVoteChain(
           },
         );
         const events: BallotEvent[] = [];
-        const burns: BadgeBurn[] = [];
+        const badgeMoves: BadgeMove[] = [];
         for (const [i, l] of logs.entries()) {
           const tokenId = l.args.tokenId.toString();
           const at = { tokenId, timestamp: times[i], block: l.block };
-          if (l.eventName === "Transfer") burns.push({ ...at, logIndex: l.logIndex });
-          else if (l.eventName === "RegistrationRevoked") events.push({ ...at, revoked: true });
+          if (l.eventName === "Transfer") {
+            badgeMoves.push({ ...at, from: l.args.from, to: l.args.to, logIndex: l.logIndex });
+          } else if (l.eventName === "RegistrationRevoked") events.push({ ...at, revoked: true });
           else {
             events.push({
               ...at,
@@ -501,7 +502,7 @@ export function createVoteChain(
         }
         return {
           events,
-          ...(badgeContract(m) ? { burns } : {}),
+          ...(badgeContract(m) ? { badgeMoves } : {}),
           block: BigInt(pinned.head.block),
         };
       }
@@ -514,24 +515,17 @@ export function createVoteChain(
       const head = headBlock.number!;
       const headTime = Number(headBlock.timestamp);
       const out: BallotEvent[] = [];
-      const burns: BadgeBurn[] = [];
+      const badgeMoves: BadgeMove[] = [];
       const badge = badgeContract(m);
       for (let from = firstBlock(after); from <= head; from += LOG_CHUNK) {
         const to = from + LOG_CHUNK - 1n < head ? from + LOG_CHUNK - 1n : head;
         const range = { address: m.contract, fromBlock: from, toBlock: to } as const;
-        const [votes, revokes, burnt] = await Promise.all([
+        const [votes, revokes, transfers] = await Promise.all([
           pub.getLogs({ ...range, event: BALLOT_RECORDED }),
           pub.getLogs({ ...range, event: REGISTRATION_REVOKED }),
-          badge
-            ? pub.getLogs({
-              ...range,
-              address: badge,
-              event: BADGE_TRANSFER,
-              args: { to: zeroAddress },
-            })
-            : [],
+          badge ? pub.getLogs({ ...range, address: badge, event: BADGE_TRANSFER }) : [],
         ]);
-        const logs = [...votes, ...revokes, ...burnt].sort((a, b) =>
+        const logs = [...votes, ...revokes, ...transfers.filter(isBadgeMove)].sort((a, b) =>
           a.blockNumber === b.blockNumber
             ? a.logIndex! - b.logIndex!
             : a.blockNumber! < b.blockNumber!
@@ -560,7 +554,14 @@ export function createVoteChain(
           const tokenId = log.args.tokenId!.toString();
           const block = Number(log.blockNumber);
           if (log.eventName === "Transfer") {
-            burns.push({ tokenId, timestamp: t, block, logIndex: log.logIndex! });
+            badgeMoves.push({
+              tokenId,
+              from: log.args.from!,
+              to: log.args.to!,
+              timestamp: t,
+              block,
+              logIndex: log.logIndex!,
+            });
             continue;
           }
           out.push(
@@ -578,7 +579,7 @@ export function createVoteChain(
           );
         }
       }
-      return { events: out, ...(badge ? { burns } : {}), block: head };
+      return { events: out, ...(badge ? { badgeMoves } : {}), block: head };
     },
     async asks() {
       const contract = { address: m.contract, abi: SIGNED_BALLOTS_ABI } as const;
@@ -1062,14 +1063,15 @@ export function createStateSource(
         // No accounts: no filter to ask with.
         accounts.length ? transferBlocks(from, to, accounts) : [],
         badge
-          ? logBlocks(from, to, (fromBlock, toBlock) =>
-            pub.getLogs({
+          ? logBlocks(from, to, async (fromBlock, toBlock) => {
+            const logs = await pub.getLogs({
               address: badge,
               event: BADGE_TRANSFER,
-              args: { to: zeroAddress },
               fromBlock,
               toBlock,
-            }))
+            });
+            return logs.filter(isBadgeMove);
+          })
           : [],
       ]);
       return found.some((blocks) => blocks.length > 0);

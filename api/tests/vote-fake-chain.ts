@@ -1,9 +1,9 @@
 /** A chain the vote's change log job runs against: blocks every 12 s, a settable head and
  * finalized block, reorganisations by hash, every kind of input, prices that drift, reads
  * that fail, and a count of every read. The state at a block is folded from its events. */
-import { type Hex, keccak256, pad, toHex, zeroHash } from "viem";
+import { type Hex, keccak256, pad, toHex, zeroAddress, zeroHash } from "viem";
 import type { VoteManifest } from "../../shared/vote/manifest.ts";
-import type { BallotEvent } from "../../shared/vote/replay-round.ts";
+import type { BadgeMove, BallotEvent } from "../../shared/vote/replay-round.ts";
 import { type TranscriptEvent, transcriptOf } from "../../shared/vote/transcript.ts";
 import { TOKENS } from "../config.ts";
 import type { BlockSource, ProjectConfig, Transfer } from "../services/vote-block-source.ts";
@@ -22,6 +22,8 @@ const USDC = TOKENS.USDC[0] as Hex;
 export type Ev =
   | { k: "ballot"; token: string; ballot: Hex }
   | { k: "burn"; token: string }
+  /** `to`: another wallet than VOTER. */
+  | { k: "mint"; token: string; to?: Hex }
   /** USDC: a Transfer log. */
   | { k: "donate"; project: number; usd: bigint; by?: number }
   /** `silent`: no log (a validator withdrawal). */
@@ -320,12 +322,19 @@ export class FakeChain {
             const exact = pin.timestamp >= (exactFrom ?? m.schedule.firstTallyAt[0]);
             const nonces = new Map<string, number>();
             const events: BallotEvent[] = [];
-            const burns = [];
+            const badgeMoves: BadgeMove[] = [];
+            const holder = new Map<string, Hex>();
             for (const { b, e, logIndex } of records(pin.block)) {
               if (e.k === "ballot") nonces.set(e.token, (nonces.get(e.token) ?? 0) + 1);
+              const held = "token" in e ? holder.get(e.token) ?? VOTER : VOTER;
+              const to = e.k === "mint" ? e.to ?? VOTER : zeroAddress;
+              if (e.k === "mint") holder.set(e.token, to);
               if (b.n <= (after ?? -1)) continue;
               const timestamp = exact ? b.ts : pin.timestamp;
-              if (e.k === "burn") burns.push({ tokenId: e.token, timestamp, block: b.n, logIndex });
+              if (e.k === "burn" || e.k === "mint") {
+                const from = e.k === "burn" ? held : zeroAddress;
+                badgeMoves.push({ tokenId: e.token, from, to, timestamp, block: b.n, logIndex });
+              }
               if (e.k !== "ballot") continue;
               events.push({
                 tokenId: e.token,
@@ -337,7 +346,7 @@ export class FakeChain {
                 logIndex,
               });
             }
-            return { events, burns, block: BigInt(pin.block) };
+            return { events, badgeMoves, block: BigInt(pin.block) };
           }),
         committed: (n: bigint, ids: bigint[]) =>
           read("committed", () => {
@@ -434,6 +443,9 @@ function apply(before: State | null, n: number, events: Ev[]): State {
         break;
       case "burn":
         s.burned.add(e.token);
+        break;
+      case "mint":
+        s.burned.delete(e.token);
         break;
       case "donate":
         s.usdc[e.project] += e.usd;

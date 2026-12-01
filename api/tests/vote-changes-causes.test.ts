@@ -27,9 +27,9 @@ import {
   createBlockSource,
   type PledgeRecord,
   type ProjectConfig,
-  resolveCauses,
   type Transfer,
-} from "../services/vote-changes.ts";
+} from "../services/vote-block-source.ts";
+import { resolveCauses } from "../services/vote-changes.ts";
 import { INITIATIVE_CONFIGURED, PLEDGE_SET, type RoundLog } from "../services/vote-pinned.ts";
 
 const addr = (n: number): Hex => `0x${n.toString(16).padStart(40, "0")}`;
@@ -119,11 +119,11 @@ type World = {
   after?: Config[];
   pledges?: Record<Hex, PledgeRecord>;
   swaps?: Hex[];
-  /** A project's ask at the parent and at the block, in dollars, where an ask cause (the
-   * default) says otherwise. */
+  /** A project's goal less its support at the parent and at the block, in dollars (below
+   * zero: past its goal), where an ask cause (the default) says otherwise. */
   asks?: Record<number, [number, number]>;
 };
-type Config = Omit<ProjectConfig, "askUsd">;
+type Config = Omit<ProjectConfig, "totalUsd">;
 const CONFIG: Config[] = [FOO, BAR, addr(0xba3)].map((account) => ({
   account,
   goalUsd: usd(80_000),
@@ -148,7 +148,8 @@ function source(w: World, causes: ChangeCause[] = []): BlockSource & { reads: st
     xs.map((x, i) => {
       const cause = causes.find((c) => c.kind === "ask" && c.project === i);
       const asks = cause?.kind === "ask" ? [cause.from, cause.to] : [0n, 0n];
-      return { ...x, askUsd: w.asks?.[i] ? usd(w.asks[i][side]) : asks[side] };
+      const need = w.asks?.[i] ? usd(w.asks[i][side]) : asks[side];
+      return { ...x, totalUsd: x.goalUsd - need };
     });
   return {
     reads,
@@ -161,7 +162,8 @@ function source(w: World, causes: ChangeCause[] = []): BlockSource & { reads: st
       }),
     pledgesBefore: (h, ids) => read("pledges", h, ids.map((id) => w.pledges?.[id] ?? null)),
     quoteUsd: (h, c, a) => read("quote", h, quote(c, a)),
-    isSwap: (t) => {
+    isSwap: (h, t) => {
+      if (h !== HASH) throw new Error("another block");
       reads.push("isSwap");
       return Promise.resolve((w.swaps ?? []).includes(t));
     },
@@ -835,8 +837,8 @@ function node(o: {
               groups: 0n,
             }
             : c.functionName === "initiativeUsd"
-            // Asks at the parent are not those at the block.
-            ? configs[Number(a)] && [1n, 2n, 3n, at.blockHash === PARENT ? usd(90) : usd(80)]
+            // The support at the parent is not that at the block.
+            ? configs[Number(a)] && [1n, 2n, at.blockHash === PARENT ? usd(90) : usd(80), 3n]
             : c.functionName === "pledges"
             ? (a as unknown as Hex) === PLEDGE && at.blockHash === PARENT
               ? [1n, 2n, 5n * E18, true]
@@ -983,7 +985,7 @@ Deno.test("the source gives each configuration and pledge before the block", asy
   const before = [{ account: getAddress(FOO), goalUsd: usd(80_000) }];
   const after = [...before, { account: getAddress(BAR), goalUsd: usd(1) }];
   const { source: s } = node({ before, after });
-  const asking = (xs: Config[], n: number) => xs.map((x) => ({ ...x, askUsd: usd(n) }));
+  const asking = (xs: Config[], n: number) => xs.map((x) => ({ ...x, totalUsd: usd(n) }));
   assertEquals(await s.configs(HASH), { before: asking(before, 90), after: asking(after, 80) });
   assertEquals(await s.pledgesBefore(HASH, [PLEDGE, tx(9)]), [
     { project: 1, currency: 2, amount: 5n * E18 },
@@ -1010,11 +1012,19 @@ Deno.test("a block the node lacks, or that was reorganised away, fails every rea
 });
 
 /** A node's answers about one transaction: its receipt, and the transaction itself. */
-function txRpc(logs: unknown[], o: { receipt?: boolean; tx?: unknown; head?: number } = {}): Rpc {
+function txRpc(
+  logs: unknown[],
+  o: { receipt?: boolean; tx?: unknown; head?: number; hash?: Hex } = {},
+): Rpc {
   return (method) => {
     if (method === "eth_getTransactionReceipt") {
       return Promise.resolve(
-        o.receipt === false ? null : { status: "0x1", blockNumber: "0x64", logs },
+        o.receipt === false ? null : {
+          status: "0x1",
+          blockNumber: "0x64",
+          blockHash: o.hash ?? HASH,
+          logs,
+        },
       );
     }
     if (method === "eth_getTransactionByHash") return Promise.resolve(o.tx ?? null);
@@ -1035,7 +1045,7 @@ const trade = (owner: Hex): Raw => ({
 });
 const swapOf = (m: VoteManifest, rpc: Rpc) =>
   createBlockSource(m, custom({ request: () => Promise.reject(new Error("offline")) }), rpc)
-    .isSwap(tx(1), FOO);
+    .isSwap(HASH, tx(1), FOO);
 const SEPOLIA: VoteManifest = { ...M, kind: "test", chainId: 11155111 };
 const executed = (account: Hex): Raw => ({
   address: account,

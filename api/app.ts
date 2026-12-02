@@ -47,6 +47,36 @@ export function siteLockFor(deps: Deps): SiteLock {
   );
 }
 
+/** Writes that change nothing a board card or a feed shows: they keep the shared copies. */
+const NO_CARD_WRITES = [
+  "/api/auth/",
+  "/api/csp-report",
+  "/api/ai-search",
+  "/api/ai-categories",
+  "/api/support",
+  "/api/watchlist",
+  "/api/vote/ballot",
+  "/api/vote/gas",
+  "/api/vote-test/",
+];
+
+/** Whether an initiative's page is for search engines, kept a minute per isolate: the page
+ * shell's only use of KV. A write clears it, like the board's copy. */
+function robotsCache(deps: Deps, ttlMs = 60_000) {
+  const known = new Map<string, { approved: boolean; until: number }>();
+  return {
+    async approved(slug: string): Promise<boolean> {
+      const hit = known.get(slug);
+      if (hit && hit.until > Date.now()) return hit.approved;
+      const approved = (await deps.db.initiatives.bySlug(slug))?.status === "approved";
+      if (known.size > 2000) known.clear();
+      known.set(slug, { approved, until: Date.now() + ttlMs });
+      return approved;
+    },
+    clear: () => known.clear(),
+  };
+}
+
 export function createApp(
   deps: Deps,
   lock: SiteLock = siteLockFor(deps),
@@ -155,12 +185,23 @@ export function createApp(
   // The feed's shared KV copy goes too, so every isolate rebuilds it once.
   const boardCache = createBoardCache(deps);
   const feedCache = createFeedCache(deps, boardCache);
+  const robots = robotsCache(deps);
   useApi(async (c, next) => {
+    let failed = false;
     try {
       await next();
+    } catch (e) {
+      failed = true;
+      throw e;
     } finally {
-      if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+      // A refused request (4xx) wrote nothing, and these write nothing a card or feed shows.
+      const refused = !failed && c.res.status >= 400 && c.res.status < 500;
+      if (
+        !["GET", "HEAD", "OPTIONS"].includes(c.req.method) && !refused &&
+        !NO_CARD_WRITES.some((p) => c.req.path.startsWith(p))
+      ) {
         boardCache.clear();
+        robots.clear();
         await dropBoardData(deps);
         await feedCache.clear();
       }
@@ -218,11 +259,9 @@ export function createApp(
     // record (#87), both noindex: the shell is the same file for every slug,
     // so the header is the only place to say it before any script runs.
     app.get("/initiative/:slug{[a-z0-9-]+}", async (c) => {
-      const [res, row] = await Promise.all([
-        site.serve(c.req.raw),
-        deps.db.initiatives.bySlug(c.req.param("slug")),
-      ]);
-      if (row?.status === "approved") return res;
+      const slug = c.req.param("slug");
+      const [res, approved] = await Promise.all([site.serve(c.req.raw), robots.approved(slug)]);
+      if (approved) return res;
       const headers = new Headers(res.headers);
       headers.set("X-Robots-Tag", "noindex");
       return new Response(res.body, { status: res.status, headers });

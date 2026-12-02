@@ -6,6 +6,12 @@ import { HttpError } from "../lib/errors.ts";
 import { readSessionCookie } from "../lib/session-cookie.ts";
 import { hasRecentAuth } from "../lib/private-fields.ts";
 
+/** Public reads that never look at the visitor, polled while a page is open (the vote's
+ * round every 5 s): no session is read for them, which was most of their KV cost. A route
+ * added here must not use c.var.user; tests/kv-per-request.test.ts checks these read none. */
+export const PUBLIC_READS =
+  /^\/api\/(?:board(?:\/settings|\/vote-briefs)?|vote(?:-test)?\/(?:manifest|round|changes|ballots))\/?$/;
+
 /** Reads the session token into c.var.user (null when absent/invalid): from
  * `Authorization: Bearer <token>` (scripts), else from the HttpOnly session
  * cookie (the browser, see lib/session-cookie.ts). c.var.token keeps whichever
@@ -22,6 +28,10 @@ export function sessionLoader(
     const token = /^Bearer\s+(.+)$/i.exec(h)?.[1]?.trim() ||
       readSessionCookie(c.req.raw);
     c.set("token", token);
+    if ((c.req.method === "GET" || c.req.method === "HEAD") && PUBLIC_READS.test(c.req.path)) {
+      c.set("user", null);
+      return await next();
+    }
     // Funding polls carry the cookie for authorization, but an unattended tab
     // must not indefinitely refresh its inactivity deadline.
     const user = token

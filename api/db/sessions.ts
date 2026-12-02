@@ -16,6 +16,9 @@ type StoredSession =
   & Partial<Pick<Session, "id" | "lastSeenAt" | "addressEpoch" | "globalEpoch">>;
 const SESSION_METADATA = ["id", "lastSeenAt", "addressEpoch", "globalEpoch"] as const;
 
+/** How often a session's last activity is written; reads in between leave it be. */
+export const TOUCH_EVERY_SECS = 300;
+
 export function sessionsRepo(kv: Deno.Kv, now: () => number) {
   async function issueNonce(): Promise<string> {
     const nonce = randomNonce();
@@ -127,6 +130,12 @@ export function sessionsRepo(kv: Deno.Kv, now: () => number) {
         globalEpoch: legacy ? "" : s.globalEpoch!,
       };
       if (!legacy && !touch) return session;
+      // Activity is written at most every few minutes (the idle window is a day). In
+      // between nothing is written, so nothing can outlive a revocation: the epochs above
+      // were just read.
+      if (!legacy && time - s.lastSeenAt! < TOUCH_EVERY_SECS) {
+        return { ...session, lastSeenAt: s.lastSeenAt! };
+      }
       // CAS checks prevent an in-flight activity update from resurrecting a
       // revoked token, or from crossing a per-wallet/global revocation. The
       // same checks protect migration, even on passive site-lock reads.

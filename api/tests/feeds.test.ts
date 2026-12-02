@@ -248,7 +248,8 @@ Deno.test("feed cache: built once and shared through KV, dropped by a write, age
       body: JSON.stringify({ company: "Acme", amount: 5 }),
     });
     assertEquals(res.status, 201);
-    assertEquals(await stored(), 0);
+    // Only the head goes (no list of the chunks); they expire on their own.
+    assertEquals(await t.h.db.snapshots.get("feed", new URL(HOST).origin), null);
     assertEquals(await count(), 3);
     // The other isolate keeps its memory until its window ends.
     assertEquals(await count(other), 2);

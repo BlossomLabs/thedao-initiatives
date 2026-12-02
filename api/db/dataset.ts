@@ -66,7 +66,10 @@ export function datasetKey(key: Deno.KvKey): boolean {
 const disposable = (key: Deno.KvKey) =>
   key[0] === "claim" || key[0] === "snapshot" || key[0] === "card_summary";
 interface Scope {
+  /** Read on the scope's first KV operation (`lazy` until then): a request that touches no
+   * KV (a static file, a page) reads nothing. */
   head: Deno.KvEntryMaybe<string>;
+  lazy?: Promise<Deno.KvEntryMaybe<string>> | true;
   started: number;
   staging?: boolean;
   outcomes?: ((committed: boolean) => void)[];
@@ -129,6 +132,15 @@ export function versionedKv(raw: Deno.Kv): Deno.Kv {
     scopes,
     async scope() {
       const s = scopes.getStore() ?? { head: await raw.get<string>(HEAD), started: Date.now() };
+      if (s.lazy) {
+        // Concurrent first operations share one read, so they pin the same generation.
+        if (s.lazy === true) s.lazy = raw.get<string>(HEAD);
+        const head = await s.lazy;
+        if (s.lazy) {
+          s.head = head;
+          delete s.lazy;
+        }
+      }
       alive(s);
       return s;
     },
@@ -272,7 +284,8 @@ export function versionedKv(raw: Deno.Kv): Deno.Kv {
 export async function withDataset<T>(kv: Deno.Kv, run: () => Promise<T>): Promise<T> {
   const c = controllers.get(kv);
   if (!c || c.scopes.getStore()) return await run();
-  return await c.scopes.run(await c.scope(), run);
+  const lazy = { lazy: true, started: Date.now() } as Scope;
+  return await c.scopes.run(lazy, run);
 }
 
 /** Memory caches must be keyed by this value to avoid spanning publication. */

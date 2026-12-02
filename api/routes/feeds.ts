@@ -81,8 +81,9 @@ export function createFeedCache(deps: Deps, board: BoardCache) {
     async clear(): Promise<void> {
       saved.clear();
       inflight.clear();
-      await db.snapshots.clear("feed").catch((e) =>
-        log(`feed snapshot clear failed: ${String(e)}`)
+      // Each origin's head only: listing every chunk to delete it read them all.
+      await Promise.all(deps.config.webOrigins.map((o) => db.snapshots.drop("feed", o))).catch(
+        (e) => log(`feed snapshot clear failed: ${String(e)}`),
       );
     },
     /** The origin to write into URLs: the request's own when it is a configured web

@@ -1,4 +1,5 @@
 import { assert, assertEquals, assertFalse } from "@std/assert";
+import { TOUCH_EVERY_SECS } from "../db/sessions.ts";
 import {
   ADMIN_SESSION_IDLE_SECS,
   ADMIN_SESSION_TTL_SECS,
@@ -211,6 +212,8 @@ Deno.test("revocation wins a concurrent session activity write", async () => {
   try {
     for (const global of [false, true]) {
       const token = await h.mint(PLAIN);
+      // Past the few minutes in which activity isn't written: this read writes it.
+      h.clock.now += TOUCH_EVERY_SECS;
       let intercepted = false;
       const racingKv = new Proxy(h.kv, {
         get(target, property) {

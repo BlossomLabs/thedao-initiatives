@@ -73,7 +73,8 @@ export function snapshotsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions 
       for (let i = 0; i < parts; i++) {
         const chunk: Chunk = {
           generation,
-          bytes: bytes.subarray(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES),
+          // A copy: KV stores a view with its whole buffer, over the cap past one chunk.
+          bytes: bytes.slice(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES),
         };
         op.set(K.snapshotChunk(name, origin, i), chunk, { expireIn });
       }

@@ -10,6 +10,7 @@
  * require SIWE. Only explicit sign-out disconnects the wallet: revoking wallet
  * permissions automatically can interrupt a sign-in in another tab.
  */
+import { pageActive } from "../lib/activity";
 import {
   createContext,
   Fragment,
@@ -22,7 +23,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { Connector } from "wagmi";
-import { useQueryClient } from "@tanstack/react-query";
+import { focusManager, useQueryClient } from "@tanstack/react-query";
 import { useWallet, useWalletStore } from "./wallet";
 import { hasStoredWagmiConnection } from "~/lib/wallet-store";
 import {
@@ -238,15 +239,17 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // Notice remote revocation/role changes without keeping an idle session alive.
   useEffect(() => {
     const check = () => {
-      if (document.visibilityState !== "hidden") void refreshMe();
+      // Not from an idle tab (lib/activity.ts); returning to it checks at once.
+      if (pageActive()) void refreshMe();
     };
     const timer = setInterval(check, 60_000);
     globalThis.addEventListener("focus", check);
-    document.addEventListener("visibilitychange", check);
+    // Shown again, or back from idle.
+    const unsubscribe = focusManager.subscribe((active) => active && check());
     return () => {
       clearInterval(timer);
       globalThis.removeEventListener("focus", check);
-      document.removeEventListener("visibilitychange", check);
+      unsubscribe();
     };
   }, [refreshMe]);
 

@@ -21,6 +21,25 @@ test("other errors keep their wording", () => {
 });
 
 describe("donateChips", () => {
+  it("fills four buttons in amount order, including between lock-in and full funding", () => {
+    expect(donateChips(["1000", "3000", "3500"], 10_000, 3500))
+      .toEqual(["1000", "3000", "3500", "10000"]);
+    expect(donateChips(["3500"], 10_000, 3500)).toEqual(["500", "3500", "5000", "10000"]);
+    expect(donateChips(["1990"], 10_000, 1990)).toEqual(["500", "1990", "5000", "10000"]);
+  });
+
+  it("keeps B-Tier, A-Tier, S-Tier and lock-in when full funding would be a fifth button", () => {
+    expect(donateChips(["1000", "2000", "3000", "4000"], 80_000, 4000))
+      .toEqual(["1000", "2000", "3000", "4000"]);
+  });
+
+  it("deduplicates entry amounts and ignores zero or non-cheaper lock-in amounts", () => {
+    expect(donateChips(["1000", "1000", "2000"], 10_000, 2000))
+      .toEqual(["500", "1000", "2000", "10000"]);
+    for (const lock of [0, 10_000, 20_000]) {
+      expect(donateChips(["1000"], 10_000, lock)).toEqual(donateChips(["1000"], 10_000));
+    }
+  });
   it("the usual amounts, without suggestions or a cap", () => {
     expect(donateChips([])).toEqual(["50", "500", "5000", "50000"]);
   });
@@ -33,7 +52,22 @@ describe("donateChips", () => {
     // $30,000 still needed: $50,000 would give more than it needs.
     expect(donateChips([], 30_000)).toEqual(["50", "500", "5000", "30000"]);
     expect(donateChips(["4050", "9800"], 30_000)).toEqual(["500", "4050", "9800", "30000"]);
-    expect(donateChips([], 3_000)).toEqual(["50", "500", "3000"]);
+    expect(donateChips([], 3_000)).toEqual(["50", "500", "1000", "3000"]);
+  });
+
+  it("keeps four distinct positive amounts for small asks and duplicate suggestions", () => {
+    for (const cap of [1, 2, 10, 25, 50, 500, 3000, 10_000]) {
+      for (const lock of [undefined, cap / 2]) {
+        const suggestions = lock === undefined ? [] : [String(lock), String(lock)];
+        const chips = donateChips(suggestions, cap, lock).map(Number);
+        expect(chips).toHaveLength(4);
+        expect(new Set(chips).size).toBe(4);
+        expect(chips.every((n) => n > 0 && n <= cap)).toBe(true);
+        expect(chips).toEqual([...chips].sort((a, b) => a - b));
+        expect(chips.at(-1)).toBe(cap);
+      }
+    }
+    expect(donateChips(["500", "500"])).toEqual(["50", "500", "5000", "50000"]);
   });
 
   it("always reserves the last button for full funding, even above all usual amounts", () => {

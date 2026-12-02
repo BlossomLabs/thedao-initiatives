@@ -28,10 +28,48 @@ export function parseUsd(raw: string): number {
 /** The donate forms' usual quick amounts, in whole dollars. */
 export const CHIPS = ["50", "500", "5000", "50000"];
 
+/** Fill any remaining slots without duplicating an amount or exceeding the ask.
+ * Small asks need smaller round amounts once the usual chips no longer fit. */
+function fourChips(list: string[], cap?: number): string[] {
+  const amounts = new Set(list);
+  const add = (n: number) => {
+    if (amounts.size < 4 && n > 0 && (cap === undefined || n <= cap)) amounts.add(String(n));
+  };
+  for (const c of CHIPS) add(Number(c));
+  if (cap !== undefined && cap > 0) {
+    for (let divisor = 2; amounts.size < 4 && divisor <= 128; divisor *= 2) {
+      const target = cap / divisor;
+      const unit = 10 ** Math.floor(Math.log10(target));
+      const digit = target / unit >= 5 ? 5 : target / unit >= 2 ? 2 : 1;
+      add(Number((digit * unit).toPrecision(12)));
+    }
+  }
+  return [...amounts].slice(0, 4).sort((a, b) => Number(a) - Number(b));
+}
+
 /** The quick amounts: the suggestions (four at most), then the usual amounts after the
  * smallest, four in all, smallest first. With `cap` (what the initiative still needs),
- * reserve the last button for that exact amount, with none above it. */
-export function donateChips(suggested: string[], cap?: number): string[] {
+ * reserve the last button for that exact amount, with none above it. With `lockIn`,
+ * keep it below the cap; four suggestions take priority over the cap chip. */
+export function donateChips(suggested: string[], cap?: number, lockIn?: number): string[] {
+  suggested = [...new Set(suggested)];
+  if (lockIn !== undefined && lockIn > 0 && cap !== undefined && lockIn < cap) {
+    const lock = String(lockIn);
+    const before = [...new Set(suggested)].filter((c) => Number(c) > 0 && Number(c) < lockIn);
+    // Three tier entry amounts plus lock-in use all four slots. The cap still
+    // limits the form, but its chip gives way to the lock-in suggestion.
+    if (before.length >= 3) {
+      return [...before.slice(0, 3).sort((a, b) => Number(a) - Number(b)), lock];
+    }
+    const filler = CHIPS.slice(1).filter((c) =>
+      Number(c) < cap && c !== lock && !before.includes(c)
+    );
+    return fourChips([
+      ...[...before, ...filler].slice(0, 2),
+      lock,
+      String(cap),
+    ], cap);
+  }
   let list = suggested.length
     ? [...suggested, ...CHIPS.slice(1).filter((c) => !suggested.includes(c))]
     : [...CHIPS];
@@ -39,7 +77,7 @@ export function donateChips(suggested: string[], cap?: number): string[] {
     list = list.filter((c) => Number(c) < cap);
     list = [...list.slice(0, CHIPS.length - 1), String(cap)];
   }
-  return list.slice(0, CHIPS.length).sort((a, b) => Number(a) - Number(b));
+  return fourChips(list.slice(0, CHIPS.length), cap);
 }
 
 /** ERC-20 transfer(address,uint256) calldata. Mirrors api/tests/chain.test.ts. */

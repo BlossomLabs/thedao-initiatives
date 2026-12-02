@@ -22,6 +22,7 @@ import {
   nextTiersAsync,
 } from "../../shared/vote/next-tier.ts";
 import { type Threats, threatsAsync } from "../../shared/vote/threat.ts";
+import { lockInsAsync, type LockInUsd } from "../../shared/vote/lock-in.ts";
 import type { ChainInputs } from "../../shared/vote/chain.ts";
 import { type ChainState, refusal, type RoundState } from "../../shared/vote/quiet-ending.ts";
 import type { LastChangeMemo } from "../../shared/vote/last-change.ts";
@@ -212,7 +213,7 @@ const inputsParts = (inp: ChainInputs) => [
 /** The what-if search's own version, part of every cache digest: when the way gaps, threats or
  * final figures are computed changes, bump it, and figures cached under the old code are
  * computed again instead of being served. */
-export const WHAT_IFS_VERSION = 8;
+export const WHAT_IFS_VERSION = 10;
 
 async function digest(parts: unknown[]) {
   const text = JSON.stringify(
@@ -248,12 +249,13 @@ const leadJson = (lead: Map<number, bigint>, slugs: string[]): Record<string, st
   Object.fromEntries(
     [...lead].filter(([, v]) => v > 0n).map(([c, v]) => [slugs[c], v.toString()]),
   );
-/** A checked donation elsewhere that pushes each one out, as JSON: micro-USD as a string,
- * or null when none was found. Smaller threats can be missed; null does not mean safe. */
+/** The smallest $10-grid donation elsewhere that pushes each one out, as JSON:
+ * micro-USD as a string, or null when no grid amount does. Off-grid threats remain
+ * outside this calculation, so null is not an unrestricted safety guarantee. */
 const threatJson = (t: Threats, slugs: string[]): Record<string, string | null> =>
   Object.fromEntries([...t].map(([c, v]) => [slugs[c], v === null ? null : v.toString()]));
 /** The searches a round runs in the background; tests replace one to make it fail. */
-export const voteSearches = { threats: threatsAsync };
+export const voteSearches = { threats: threatsAsync, lockIns: lockInsAsync };
 /** A finished search: the digest of its inputs, the open tier it looked from, and when,
  * with the threats to the initiatives in the tier settling now. */
 type KnownNext = {
@@ -262,6 +264,9 @@ type KnownNext = {
   at: number;
   next: NextJson;
   threat?: Record<string, string | null>;
+  /** What locks each of them into that tier against any single donation elsewhere (or
+   * funds it in full), whole dollars; null when none could be certified. */
+  lock?: Record<string, LockInUsd | null>;
   /** The donation that gets each initiative one tier higher. */
   give?: NextJson;
 };
@@ -444,7 +449,7 @@ export function voteRoutes(deps: Deps) {
   let lastNext: (KnownNext & { contract: string }) | null = null;
   let searching = false;
   const nextKey = (d: VoteRound) => [...round(d), "next"];
-  type Ahead = Pick<KnownNext, "key" | "next" | "threat" | "give">;
+  type Ahead = Pick<KnownNext, "key" | "next" | "threat" | "lock" | "give">;
   /** The newest search known (this isolate's or the stored one) for the open tier
    * `firstOpen`, whichever inputs it ran on; none once no tier is open. */
   const knownNext = async (d: VoteRound, firstOpen: number | null, stored?: KnownNext | null) => {
@@ -484,6 +489,16 @@ export function voteRoutes(deps: Deps) {
         } catch (e) {
           deps.log(`vote threat: ${errorText(e)}`);
         }
+        // What locks each of them in, worked out once here so pages show it at once
+        // (they work it out themselves only on inputs this has not reached yet).
+        let lock: Record<string, LockInUsd | null> | undefined;
+        try {
+          lock = Object.fromEntries(
+            [...await voteSearches.lockIns(liveInputs, firstOpen)].map(([c, v]) => [slugs[c], v]),
+          );
+        } catch (e) {
+          deps.log(`vote lock-in: ${errorText(e)}`);
+        }
         // The donation that gets each initiative one tier higher; a failed search still
         // keeps the gaps.
         let give: NextJson | undefined;
@@ -498,6 +513,7 @@ export function voteRoutes(deps: Deps) {
           at: deps.now(),
           next,
           ...(threat ? { threat } : {}),
+          ...(lock ? { lock } : {}),
           ...(give ? { give } : {}),
         };
         lastNext = { ...known, contract };
@@ -850,6 +866,7 @@ export function voteRoutes(deps: Deps) {
         ...body.live,
         ...(ahead ? { next: ahead.next } : {}),
         ...(ahead?.threat ? { threat: ahead.threat } : {}),
+        ...(ahead?.lock ? { lock: ahead.lock } : {}),
         ...(ahead?.give ? { give: ahead.give } : {}),
         ...(ahead && inputs && ahead.key !== inputs ? { aheadStale: true } : {}),
       },

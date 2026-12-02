@@ -355,7 +355,7 @@ describe("one green row", () => {
         js.forEach((j) => {
           expect(j.usd % STEP).toBe(0n);
           expect(j.usd > 0n && j.usd < inp.costs[x]).toBe(true);
-          // Its number is the $250-step one, as the server's.
+          // Its number is the exact $10-grid value, as the server's.
           expect(threatOf(gift(inp, x, j.usd), 0, x, { step: THREAT_STEP })).toBe(j.threat);
           // A number is higher than now; one step less is not. Safe: one step less isn't.
           expect(higher(j.threat)).toBe(true);
@@ -383,6 +383,7 @@ describe("one green row", () => {
     const reason = new Error("not wanted");
     c.abort(reason);
     await expect(p).rejects.toBe(reason);
+    await expect(jumpsAsync(inp, 0, x, { signal: c.signal })).rejects.toBe(reason);
   });
 });
 

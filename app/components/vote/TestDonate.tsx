@@ -1,4 +1,5 @@
 import { useRound, useVoteApi } from "~/lib/vote-round";
+import { ACCENT, type Accent } from "~/components/donate/accent";
 import { useEffect, useRef, useState } from "react";
 import type { Hex } from "viem";
 import { writeContract } from "wagmi/actions";
@@ -26,7 +27,17 @@ const WAIT_MS = 3 * 60_000;
  * gas top-up when the wallet has none).
  */
 export default function TestDonate(
-  { slug, suggested = [], onAmount, onDonated, badge, accent = "green", cap, preselect = true }: {
+  {
+    slug,
+    suggested = [],
+    onAmount,
+    onDonated,
+    badge,
+    accent = "green",
+    cap,
+    lockIn,
+    preselect = true,
+  }: {
     slug: string;
     suggested?: Suggestion[];
     onAmount?: (usd: number) => void;
@@ -34,21 +45,29 @@ export default function TestDonate(
     onDonated?: (usd: number) => void;
     /** The voter's badge, for the gas top-up. */
     badge?: number;
-    accent?: "green" | "red";
+    accent?: Accent;
     /** The most it can take: what the initiative still needs, as DonateWidget's. */
     cap?: Suggestion;
+    /** As DonateWidget's: place lock-in before full funding, dropping the latter if needed. */
+    lockIn?: number;
     /** As DonateWidget's: false starts the field empty and a suggestion never fills it. */
-    preselect?: boolean;
+    preselect?: boolean | number;
   },
 ) {
   const ROUND = useRound();
   const api = useVoteApi();
-  const red = accent === "red";
+  const tone = ACCENT[accent];
   const wallet = useWallet();
   const ensureChain = useEnsureVoteChain();
   const target = testDonation(ROUND, slug);
   const first = suggested[0];
-  const [amount, setAmount] = useState(preselect && first ? String(first.usd) : "");
+  /** The amount the form starts from: the first suggestion, a given amount, or none. */
+  const picked = typeof preselect === "number"
+    ? preselect > 0 ? preselect : undefined
+    : preselect
+    ? first?.usd
+    : undefined;
+  const [amount, setAmount] = useState(picked !== undefined ? String(picked) : "");
   const [busy, setBusy] = useState<string | null>(null);
   const [status, setStatus] = useState<{ kind: "ok" | "err" | "wait"; text: string } | null>(
     null,
@@ -58,25 +77,25 @@ export default function TestDonate(
   // does now. Only a form that opened before any suggestion takes the first, if empty.
   /** The Donate button: the confetti bursts out of it (#129). */
   const donateButton = useRef<HTMLButtonElement>(null);
-  const suggestedFor = useRef({ slug, usd: first?.usd });
+  const suggestedFor = useRef({ slug, usd: picked });
   useEffect(() => {
     const was = suggestedFor.current;
-    suggestedFor.current = { slug, usd: first?.usd };
+    suggestedFor.current = { slug, usd: picked };
     if (was.slug !== slug) {
       setStatus(null);
-      if (preselect && first) setAmount(String(first.usd));
+      if (picked !== undefined) setAmount(String(picked));
       return;
     }
-    if (preselect && first && was.usd === undefined) {
-      setAmount((cur) => (cur === "" ? String(first.usd) : cur));
+    if (picked !== undefined && was.usd === undefined) {
+      setAmount((cur) => (cur === "" ? String(picked) : cur));
     }
-  }, [first?.usd, slug]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [picked, slug]); // eslint-disable-line react-hooks/exhaustive-deps
   const onAmountRef = useRef(onAmount);
   onAmountRef.current = onAmount;
   useEffect(() => onAmountRef.current?.(parseUsd(amount)), [amount]);
 
   const suggestedAt = new Map(suggested.map((x) => [String(x.usd), x]));
-  const chips = donateChips([...suggestedAt.keys()], cap?.usd);
+  const chips = donateChips([...suggestedAt.keys()], cap?.usd, lockIn);
   const chipAt = (c: string) => cap && c === String(cap.usd) ? cap : suggestedAt.get(c);
   const labelled = chips.some((c) => chipAt(c)?.label);
   const usd = parseUsd(amount);
@@ -149,13 +168,7 @@ export default function TestDonate(
             className={cn(
               "cursor-pointer whitespace-nowrap rounded-full border px-1 py-2 text-center font-inter-tight text-[13px] transition-all duration-150 max-[760px]:py-[11px]",
               labelled && "rounded-xl py-1.5 max-[760px]:py-2",
-              amount === c
-                ? red
-                  ? "border-dao-red bg-dao-red font-medium text-white"
-                  : "border-dao-green bg-dao-green font-medium text-white"
-                : red
-                ? "border-edge2 bg-white/5 text-soft hover:border-dao-red/60 hover:text-[#ff8a88]"
-                : "border-edge2 bg-white/5 text-soft hover:border-[rgba(92,183,90,.6)] hover:text-dao-green",
+              amount === c ? tone.picked : tone.idle,
             )}
             onClick={() => setAmount(c)}
           >
@@ -171,7 +184,7 @@ export default function TestDonate(
       <label
         className={cn(
           "flex min-w-0 items-center gap-0.5 rounded-xl border border-edge2 bg-card pl-3.5",
-          red ? "focus-within:border-dao-red/60" : "focus-within:border-[rgba(92,183,90,.6)]",
+          tone.focus,
         )}
       >
         <span className="flex-none font-inter-tight text-[14px] font-light text-muted">$</span>

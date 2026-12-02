@@ -117,6 +117,11 @@ export type RoundView = {
      * donation elsewhere that pushes it out, micro-USD, or null when none was found.
      * Smaller threats can be missed; null is not a safety guarantee. */
     threat?: Record<string, string | null>;
+    /** For the same initiatives: what locks each in against any single donation
+     * elsewhere, or funds it in full, whole dollars; null when none could be certified.
+     * Worked out on the same inputs as the rest unless `aheadStale`. Absent from servers
+     * before it. */
+    lock?: Record<string, { kind: "tier" | "covered"; usd: number } | null>;
     /** The live tally's inputs: the browser re-runs it for a donation's preview. Absent
      * once closed, and from servers before it. */
     inputs?: LiveInputsJson;

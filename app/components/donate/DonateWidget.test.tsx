@@ -146,6 +146,58 @@ it("suggests several amounts, each labelled, the first picked", () => {
   expect(chips[0].className).toContain("bg-dao-green");
 });
 
+it("keeps all three tier buttons and lock-in, while enforcing the hidden full-funding cap", () => {
+  const onAmount = vi.fn();
+  render(
+    <MemoryRouter>
+      <DonateWidget
+        initiativeId="id"
+        slug="test"
+        safeAddress={SAFE}
+        onAmount={onAmount}
+        suggested={[
+          { usd: 3000, note: "brings it into B-Tier", label: "to B-Tier" },
+          { usd: 12000, note: "brings it into A-Tier", label: "to A-Tier" },
+          { usd: 41000, note: "brings it into S-Tier", label: "to S-Tier" },
+          { usd: 45000, note: "locks it in", label: "to lock it in" },
+        ]}
+        lockIn={45000}
+        cap={{ usd: 50000, note: "all it still needs", label: "to be funded" }}
+      />
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByText("Wallet"));
+  expect(screen.getAllByRole("button", { name: /^\$[\d,]+/ }).map((b) => b.textContent))
+    .toEqual(["$3,000to B-Tier", "$12,000to A-Tier", "$41,000to S-Tier", "$45,000to lock it in"]);
+  fireEvent.click(screen.getByRole("button", { name: "$45,000, locks it in" }));
+  expect(onAmount).toHaveBeenLastCalledWith(45000);
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.change(screen.getByLabelText("Amount in US dollars"), { target: { value: "50001" } });
+  expect(screen.getByRole("button", { name: "Donate" })).toBeDisabled();
+});
+
+it("fills the gap between lock-in and full funding with a fourth donation button", () => {
+  const onAmount = vi.fn();
+  render(
+    <MemoryRouter>
+      <DonateWidget
+        initiativeId="id"
+        slug="test"
+        safeAddress={SAFE}
+        onAmount={onAmount}
+        suggested={{ usd: 1990, note: "locks it in", label: "to lock it in" }}
+        lockIn={1990}
+        cap={{ usd: 10000, note: "all it needs", label: "to be funded" }}
+      />
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByText("Wallet"));
+  expect(screen.getAllByRole("button", { name: /^\$[\d,]+/ }).map((b) => b.textContent))
+    .toEqual(["$500", "$1,990to lock it in", "$5,000", "$10,000to be funded"]);
+  fireEvent.click(screen.getByRole("button", { name: "$5,000" }));
+  expect(onAmount).toHaveBeenLastCalledWith(5000);
+});
+
 it("with a cap, no chip goes past it, the last one is it, and more can't be sent (#102)", () => {
   render(
     <MemoryRouter>
@@ -280,4 +332,34 @@ it("preselect false: the field starts empty and suggestions don't fill it", () =
     .toBeInTheDocument();
   rerender(at([3000, 12_000]));
   expect(amount()).toBe("");
+});
+
+it("a lock-in starts from its amount, picked in grey, once it is known", () => {
+  const at = (preselect: number | false) => (
+    <MemoryRouter>
+      <DonateWidget
+        initiativeId="id"
+        slug="test"
+        safeAddress={SAFE}
+        suggested={[
+          { usd: 1000, note: "then more ahead", label: "+1k ahead" },
+          { usd: 1990, note: "locks it in", label: "to lock it in" },
+        ]}
+        lockIn={1990}
+        cap={{ usd: 10000, note: "all it needs", label: "to be funded" }}
+        accent="grey"
+        preselect={preselect}
+      />
+    </MemoryRouter>
+  );
+  const { rerender } = render(at(false));
+  fireEvent.click(screen.getByText("Wallet"));
+  const amount = () => (screen.getByLabelText("Amount in US dollars") as HTMLInputElement).value;
+  expect(amount()).toBe("");
+  // Worked out: the form takes it.
+  rerender(at(1990));
+  expect(amount()).toBe("1990");
+  const chip = screen.getByRole("button", { name: /^\$1,990/ });
+  expect(chip.className).toContain("bg-white/[.22]");
+  expect(chip.className).not.toContain("bg-dao-green");
 });

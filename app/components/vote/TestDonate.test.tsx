@@ -57,6 +57,30 @@ beforeEach(() => {
   chain.balance = 10n ** 15n;
 });
 
+it("keeps three tier amounts and lock-in, dropping only the full-funding chip", () => {
+  const onAmount = vi.fn();
+  render(
+    <TestDonate
+      slug="beta"
+      onAmount={onAmount}
+      suggested={[
+        { usd: 1000, note: "brings it into B-Tier", label: "to B-Tier" },
+        { usd: 2000, note: "brings it into A-Tier", label: "to A-Tier" },
+        { usd: 3000, note: "brings it into S-Tier", label: "to S-Tier" },
+        { usd: 4000, note: "locks it in", label: "to lock it in" },
+      ]}
+      lockIn={4000}
+      cap={{ usd: 5000, note: "all it needs", label: "to be funded" }}
+    />,
+  );
+  expect(screen.getAllByRole("button", { name: /^\$/ }).map((b) => b.textContent))
+    .toEqual(["$1,000to B-Tier", "$2,000to A-Tier", "$3,000to S-Tier", "$4,000to lock it in"]);
+  fireEvent.click(screen.getByRole("button", { name: "$4,000, locks it in" }));
+  expect(onAmount).toHaveBeenLastCalledWith(4000);
+  fireEvent.change(screen.getByLabelText("Amount in US dollars"), { target: { value: "5001" } });
+  expect(screen.getByRole("button", { name: "Donate test dollars" })).toBeDisabled();
+});
+
 it("mints the amount in test dollars straight to the initiative's account", async () => {
   const onDonated = vi.fn();
   render(

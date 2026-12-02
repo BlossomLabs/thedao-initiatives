@@ -14,6 +14,31 @@ import { liveInputsFrom, liveInputsJson } from "../../../shared/vote/live-inputs
 import { withGift } from "../../../shared/vote/next-tier";
 import { jumps, threatOf } from "../../../shared/vote/threat";
 import { effectiveRanks } from "../../../vote/shared/ranks";
+import { useLockIn } from "~/hooks/use-lock-in";
+import type { LockInUsd, LockInView } from "~/lib/lock-in-work";
+
+// Certification/cancellation is exercised in use-lock-in.test.tsx. Keep this page's
+// independent jump/preview work deterministic, and supply certificates explicitly.
+const lockInState = vi.hoisted(() => ({
+  view: { status: "idle" } as LockInView,
+  values: new Map<number, LockInUsd | undefined>(),
+}));
+vi.mock(
+  "~/hooks/use-lock-in",
+  () => ({
+    // The tests' certificates are both the current ones and the batch shown.
+    useLockIn: vi.fn(() => ({
+      ...lockInState.view,
+      values: lockInState.values,
+      shown: lockInState.values,
+    })),
+  }),
+);
+afterEach(() => {
+  lockInState.view = { status: "idle" };
+  lockInState.values = new Map();
+  vi.mocked(useLockIn).mockClear();
+});
 
 vi.mock("~/lib/vote-round", async (original) => {
   const fixture = {
@@ -96,7 +121,9 @@ vi.mock("~/components/donate/DonateWidget", async () => {
   const { parseUsd } = await import("~/lib/donate");
   return {
     default: (
-      { onAmount, suggested, cap, onDonated, onConfirmed }: {
+      { onAmount, suggested, cap, onDonated, onConfirmed, accent, preselect }: {
+        accent?: string;
+        preselect?: boolean | number;
         onAmount?: (usd: number) => void;
         suggested?: { usd: number; label?: string } | { usd: number; label?: string }[];
         cap?: { usd: number; label?: string };
@@ -105,7 +132,11 @@ vi.mock("~/components/donate/DonateWidget", async () => {
       },
     ) => (
       <>
-        <ul aria-label="Suggested amounts">
+        <ul
+          aria-label="Suggested amounts"
+          data-accent={accent}
+          data-preselect={String(preselect ?? true)}
+        >
           {[suggested ?? []].flat().map((x) => <li key={x.usd}>${x.usd} {x.label}</li>)}
         </ul>
         {cap && <p data-cap="">${cap.usd} {cap.label}</p>}
@@ -508,33 +539,6 @@ async function showOpen(round: Record<string, unknown>) {
   await screen.findByText(/Test vote/i);
 }
 
-it("the hero says when B-Tier funds nothing yet", async () => {
-  await showOpen(roundOf({ "1": ballot({ alpha: "S" }) }, { alpha: [50_000, "S"] }));
-  expect(await screen.findByText(/B-Tier: nothing funded yet, the pool may not reach it\./))
-    .toBeInTheDocument();
-  cleanup();
-  // Once a tier has started, the hero still says so; the round box says where it is.
-  await showOpen(
-    roundOf({ "1": ballot({ alpha: "S" }) }, { alpha: [50_000, "S"] }, {
-      tiers: [
-        { tier: "S", status: "settling", window: 1, windowEndsAt: 4_000_000_000 },
-        waiting("A"),
-        waiting("B"),
-      ],
-    }),
-  );
-  expect(await screen.findByText(/B-Tier: nothing funded yet/)).toBeInTheDocument();
-  expect(screen.getByRole("region", { name: "Where the round is" })).toHaveTextContent(
-    "S-Tier is settling",
-  );
-});
-
-it("no B-Tier warning before anything is funded: no ballots yet", async () => {
-  await showOpen(roundOf({}, {}));
-  expect(await screen.findByText(/would be funded by 0 ballots/)).toBeInTheDocument();
-  expect(screen.queryByText(/B-Tier: nothing funded yet/)).toBeNull();
-});
-
 // #104: while the pool is ETH not yet sold, its dollars are an estimate (they set the ballot
 // minimum): the pages name it in ETH, the dollars only as "about".
 const withPool = (pool: { eth: number; sold: boolean } | undefined) => {
@@ -571,11 +575,6 @@ it("TheDAO's ballot on a test round names the demo pool, as the hero does", asyn
     .toBeInTheDocument();
 });
 
-it("no warning while B-Tier funds something", async () => {
-  await showOpen(roundOf({ "1": ballot({ alpha: "B" }) }, { alpha: [50_000, "B"] }));
-  expect(screen.queryByText(/B-Tier: nothing funded yet/)).toBeNull();
-});
-
 /** The donation that moves an initiative up a tier, as the server sends it. */
 const give = (over: Record<string, unknown> = {}) => ({
   tier: "S",
@@ -604,6 +603,7 @@ const daoBallot = () => screen.getByRole("group", { name: /^TheDAO's ballot/ });
 const list = () => within(screen.getByRole("region", { name: /^What it takes to move up/ }));
 
 it("while open: TheDAO's ballot beside what it takes each initiative to move up", async () => {
+  lockInState.values.set(0, { kind: "tier", usd: 4000 });
   await showOpen(openWith({ beta: give() }, undefined, {}, { alpha: usdMicro(4_000) }));
   expect(await screen.findByText(/would be funded by 1 ballot/)).toBeInTheDocument();
   // Where the round is: the stepper box in the header.
@@ -620,15 +620,19 @@ it("while open: TheDAO's ballot beside what it takes each initiative to move up"
   expect(list().getByText(/is the tier settling now/)).not.toHaveTextContent("Smaller donations");
   const row = list().getByRole("button", { name: /Beta audits/ });
   expect(row).toHaveTextContent("−$9k");
+  expect(row.querySelector("[data-figure]")).toHaveAttribute(
+    "title",
+    "$9,000 brings it into S-Tier",
+  );
   expect(row).toHaveTextContent("to S-Tier");
   expect(row).toHaveTextContent("not included");
   expect(within(row).getByText("not included").className).toContain("text-[#ff8a88]");
-  // Alpha, in S-Tier if it settled now, is in the list too, first: $4k given to another
-  // initiative would push it out.
+  // Alpha, in S-Tier if it settled now, is in the list too, first: $4k locks it in, in grey
+  // (red is for moving up a tier).
   const ahead = list().getByRole("button", { name: /Alpha fuzzing/ });
-  expect(ahead).toHaveTextContent("$4k");
-  expect(ahead).toHaveTextContent("$4kahead");
-  expect(ahead).not.toHaveTextContent("−");
+  expect(ahead).toHaveTextContent("−$4kto lock it in");
+  expect(ahead.querySelector("[data-figure] b")?.className).toContain("bg-white/[.22]");
+  expect(row.querySelector("[data-figure] b")?.className).toContain("bg-[#c22d2b]");
   // Where it is now, in green against Beta's red "not included" (#116).
   expect(within(ahead).getByText("now in S-Tier").className).toContain("text-[#a7e3a5]");
   const order = list().getAllByRole("button", { name: /Alpha fuzzing|Beta audits/ });
@@ -912,7 +916,7 @@ it("an opened row says what else its donation changes, a link opens who", async 
   // The row's sentence says how many; the link opens who.
   const link = screen.getByRole("button", { name: "moves 2 other initiatives" });
   expect(link.closest("p")).toHaveTextContent(
-    "$9,000 more brings it into S-Tier if the vote ended now, and moves 2 other initiatives.",
+    "A donation of $9,000 to it brings it into S-Tier if the vote ended now, and moves 2 other initiatives.",
   );
   expect(link).toHaveAttribute("aria-expanded", "false");
   fireEvent.click(link);
@@ -934,13 +938,15 @@ it("a donation that changes nothing else has no link to who", async () => {
   expect(
     screen.getAllByText((_, el) =>
       el?.tagName === "P" &&
-      el.textContent === "$9,000 more brings it into S-Tier if the vote ended now."
+      el.textContent === "A donation of $9,000 to it brings it into S-Tier if the vote ended now."
     ),
   ).toHaveLength(1);
   expect(screen.queryByRole("button", { name: /other initiative/ })).toBeNull();
 });
 
-it("green rows show ahead amounts and hide rows without a checked amount until expanded", async () => {
+it("green rows show lock-in amounts and keep the existing row expansion", async () => {
+  lockInState.values.set(0, { kind: "tier", usd: 12000 });
+  lockInState.values.set(1, { kind: "tier", usd: 1000 });
   withFour();
   await showOpen(
     openWith({}, { alpha: [20_000, "S"], beta: [20_000, "S"], gamma: [10_000, "S"] }, {}, {
@@ -950,30 +956,65 @@ it("green rows show ahead amounts and hide rows without a checked amount until e
     }),
   );
   expect(list().queryByRole("button", { name: /Gamma outside/ })).toBeNull();
-  // Three: two show, the link shows the third with its amount left blank.
+  // Three: two show, the link shows the third, its figure at $0 until it is worked out.
   fireEvent.click(await list().findByRole("button", { name: "+ 1 more initiative" }));
   const order = list().getAllByRole("button", { name: /Alpha fuzzing|Beta audits|Gamma/ });
   expect(order.map((b) => b.textContent?.slice(0, 5))).toEqual(["Beta ", "Alpha", "Gamma"]);
-  expect(order[0]).toHaveTextContent("$1kahead");
-  expect(order[1]).toHaveTextContent("$12kahead");
-  expect(order[2].querySelector("[data-figure]")).toHaveTextContent(/^$/);
+  expect(order[0]).toHaveTextContent("$1kto lock it in");
+  expect(order[1]).toHaveTextContent("$12kto lock it in");
+  expect(order[2].querySelector("[data-figure]")).toHaveTextContent("−$0to lock it in");
+  expect(order[2].querySelector("[data-figure]")).not.toHaveAttribute("title");
   expect(order[2]).not.toHaveTextContent("ahead");
-  expect(order[2].querySelector("b")).toBeNull();
 });
 
-it("a compact green pill keeps the exact checked amount in its title", async () => {
+it("sorts lock-in and full-funding figures together by their actual displayed amounts", async () => {
+  withFour();
+  lockInState.values = new Map([
+    [0, { kind: "tier", usd: 12000 }],
+    [1, { kind: "tier", usd: 25000 }],
+    [2, { kind: "covered", usd: 10000 }],
+    [3, { kind: "tier", usd: 4000 }],
+  ]);
+  await showOpen(openWith(
+    {},
+    {
+      alpha: [40000, "S"],
+      beta: [20000, "S"],
+      gamma: [10000, "S"],
+      delta: [30000, "S"],
+    },
+    { asks: [40000, 20000, 10000, 30000].map(usdMicro) },
+    {
+      alpha: usdMicro(100),
+      beta: usdMicro(200),
+      gamma: null,
+      delta: usdMicro(400),
+    },
+  ));
+  const rows = list().getAllByRole("button", {
+    name: /Alpha fuzzing|Beta audits|Gamma outside|Delta reviews/,
+  });
+  expect(rows.map((r) => r.textContent?.slice(0, 5))).toEqual(["Delta", "Gamma", "Alpha", "Beta "]);
+  expect(rows.map((r) => r.querySelector("[data-figure]")?.textContent))
+    .toEqual(["−$4kto lock it in", "−$10kto be funded", "−$12kto lock it in", "−$20kto be funded"]);
+});
+
+it("a lock-in pill uses the gaps' amount format and keeps the exact amount in a short title", async () => {
+  lockInState.values.set(0, { kind: "tier", usd: 12340 });
   await showOpen(openWith({}, { alpha: [20_000, "S"] }, {}, { alpha: usdMicro(12_340) }));
   const row = await list().findByRole("button", { name: /Alpha fuzzing/ });
-  expect(row).toHaveTextContent("$12.3kahead");
+  expect(row).toHaveTextContent("$13kto lock it in");
   expect(row.querySelector("[data-figure]")).toHaveAttribute(
     "title",
-    "$12,340 donated elsewhere could move it out of S-Tier; smaller amounts may also do so.",
+    "Already in S-Tier, $12,340 locks it in",
   );
   fireEvent.click(row);
   expect(screen.getByText((_, el) =>
     el?.tagName === "P" &&
-    el.textContent!.startsWith("A donation of $12,340")
-  )).not.toHaveTextContent("Smaller donations");
+    /^(A donation of|Working out|It is locked)/.test(el.textContent!)
+  )).toHaveTextContent(
+    "A donation of $12,340 to it locks it into S-Tier against any single donation to another initiative, with the current votes, pool and asks.",
+  );
 });
 
 /** Four initiatives in S-Tier if it settled now, each a donation elsewhere from out. */
@@ -1007,7 +1048,8 @@ it("every green row with an ahead amount remains visible", async () => {
   expect(list().queryByRole("button", { name: /^Show |^\+ / })).toBeNull();
 });
 
-/** One checked green amount, one green row with none found, one red gap and one out of reach. */
+/** One green row being worked out, one with no threat found (folded), one red gap and one out
+ * of reach (folded). Rows with an amount come first, then those being worked out. */
 function bothEnds() {
   withFour();
   return openWith(
@@ -1021,26 +1063,26 @@ function bothEnds() {
 it("one bottom link expands and collapses both ends of the list", async () => {
   await showOpen(bothEnds());
   const more = await list().findByRole("button", { name: "+ 2 more initiatives" });
-  expect(greenRows().map((b) => b.textContent?.slice(0, 5))).toEqual(["Alpha", "Gamma"]);
+  expect(greenRows().map((b) => b.textContent?.slice(0, 5))).toEqual(["Gamma", "Alpha"]);
   expect(list().getAllByRole("button", { name: /^Show |^\+ / })).toHaveLength(1);
   expect(greenRows()[1].compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING)
     .toBeTruthy();
   expect(more).toHaveAttribute("aria-expanded", "false");
   fireEvent.click(more);
   expect(greenRows().map((b) => b.textContent?.slice(0, 5)))
-    .toEqual(["Alpha", "Beta ", "Gamma", "Delta"]);
-  expect(greenRows()[1].querySelector("[data-figure]")).toHaveTextContent(/^$/);
+    .toEqual(["Gamma", "Alpha", "Beta ", "Delta"]);
+  expect(greenRows()[2].querySelector("[data-figure]")).toHaveTextContent("−$0to lock it in");
   expect(greenRows()[3]).toHaveTextContent("Out of reach for S-Tier");
   const less = list().getByRole("button", { name: "Show fewer" });
   expect(less).toHaveAttribute("aria-expanded", "true");
   fireEvent.click(less);
-  expect(greenRows().map((b) => b.textContent?.slice(0, 5))).toEqual(["Alpha", "Gamma"]);
+  expect(greenRows().map((b) => b.textContent?.slice(0, 5))).toEqual(["Gamma", "Alpha"]);
   expect(list().getByRole("button", { name: "+ 2 more initiatives" })).toBeInTheDocument();
 });
 
 it.each([
-  { title: /Beta audits/, order: ["Alpha", "Beta ", "Gamma"] },
-  { title: /Delta reviews/, order: ["Alpha", "Gamma", "Delta"] },
+  { title: /Beta audits/, order: ["Gamma", "Alpha", "Beta "] },
+  { title: /Delta reviews/, order: ["Gamma", "Alpha", "Delta"] },
 ])("an open $title row remains visible when both ends are collapsed", async ({ title, order }) => {
   await showOpen(bothEnds());
   fireEvent.click(await list().findByRole("button", { name: "+ 2 more initiatives" }));
@@ -1050,8 +1092,60 @@ it.each([
   expect(list().getByRole("button", { name: "+ 1 more initiative" })).toBeInTheDocument();
   // Closing the row puts it back behind the same link.
   fireEvent.click(list().getByRole("button", { name: title }));
-  expect(greenRows().map((b) => b.textContent?.slice(0, 5))).toEqual(["Alpha", "Gamma"]);
+  expect(greenRows().map((b) => b.textContent?.slice(0, 5))).toEqual(["Gamma", "Alpha"]);
   expect(list().getByRole("button", { name: "+ 2 more initiatives" })).toBeInTheDocument();
+});
+
+it("one list: lock-in amounts and tier gaps, mixed by amount", async () => {
+  withFour();
+  lockInState.values = new Map([[0, { kind: "tier", usd: 12_000 }], [1, { kind: "tier", usd: 0 }]]);
+  await showOpen(openWith(
+    { gamma: give({ gap: usdMicro(5_000) }), delta: give({ gap: usdMicro(20_000) }) },
+    { alpha: [20_000, "S"], beta: [20_000, "S"] },
+    {},
+    { alpha: usdMicro(1_000), beta: null },
+  ));
+  await list().findByRole("button", { name: /Alpha fuzzing/ });
+  expect(greenRows().map((b) => b.querySelector("[data-figure]")?.textContent)).toEqual([
+    "−$5kto S-Tier",
+    "−$12kto lock it in",
+    "−$20kto S-Tier",
+  ]);
+  // Beta, locked in already, waits behind the link.
+  expect(list().getByRole("button", { name: "+ 1 more initiative" })).toBeInTheDocument();
+});
+
+it("tabs pick all, locked in, each tier and not included", async () => {
+  withFour();
+  lockInState.values = new Map([[0, { kind: "tier", usd: 12_000 }], [1, { kind: "tier", usd: 0 }]]);
+  await showOpen(openWith(
+    { gamma: give({ gap: usdMicro(5_000) }), delta: give({ gap: usdMicro(20_000) }) },
+    { alpha: [20_000, "S"], beta: [20_000, "S"] },
+    {},
+    { alpha: usdMicro(1_000), beta: null },
+  ));
+  const tabs = await list().findByRole("tablist", { name: "Which initiatives" });
+  expect(within(tabs).getAllByRole("tab").map((t) => t.textContent)).toEqual([
+    "All 4",
+    "Locked in 1",
+    "S-Tier 1",
+    "A-Tier 0",
+    "B-Tier 0",
+    "Not included 2",
+  ]);
+  expect(within(tabs).getByRole("tab", { name: /^All/ })).toHaveAttribute("aria-selected", "true");
+  const titles = () => greenRows().map((b) => b.textContent?.slice(0, 5));
+  fireEvent.click(within(tabs).getByRole("tab", { name: /^Locked in/ }));
+  expect(titles()).toEqual(["Beta "]);
+  expect(list().queryByRole("button", { name: /^\+ / })).toBeNull();
+  fireEvent.click(within(tabs).getByRole("tab", { name: /^S-Tier/ }));
+  expect(titles()).toEqual(["Alpha"]);
+  fireEvent.click(within(tabs).getByRole("tab", { name: /^Not included/ }));
+  expect(titles()).toEqual(["Gamma", "Delta"]);
+  fireEvent.click(within(tabs).getByRole("tab", { name: /^A-Tier/ }));
+  expect(list().getByText("No initiatives here")).toBeInTheDocument();
+  fireEvent.click(within(tabs).getByRole("tab", { name: /^All/ }));
+  expect(titles()).toEqual(["Gamma", "Alpha", "Delta"]);
 });
 
 it("a filter reveals matching rows from both hidden ends", async () => {
@@ -1066,33 +1160,80 @@ it("a filter reveals matching rows from both hidden ends", async () => {
   expect(list().getByRole("button", { name: "+ 2 more initiatives" })).toBeInTheDocument();
 });
 
-it("an open green row's sentence", async () => {
+it("an open row's sentence in the tier settling now follows the amount picked", async () => {
+  lockInState.values.set(0, { kind: "tier", usd: 4_000 });
   await showOpen(
     openWith({}, { alpha: [20_000, "S"], beta: [20_000, "S"] }, {}, {
       alpha: usdMicro(1_000),
-      beta: null,
+      beta: usdMicro(2_000),
     }),
   );
-  const sentence = (start: string) =>
-    screen.getAllByText((_, el) => el?.tagName === "P" && el.textContent!.startsWith(start));
+  const sentence = () =>
+    screen.getAllByText((_, el) =>
+      el?.tagName === "P" && /^(A donation of|Working out|It is locked)/.test(el.textContent!)
+    )[0];
   fireEvent.click(await list().findByRole("button", { name: /Alpha fuzzing/ }));
-  const [one] = sentence("A donation of $1,000");
-  expect(one).toHaveTextContent(
-    "A donation of $1,000 to another initiative could move it out of S-Tier if the vote ended now.",
+  // Nothing picked: what the figure says.
+  expect(sentence()).toHaveTextContent(
+    "A donation of $4,000 to it locks it into S-Tier against any single donation to another initiative, with the current votes, pool and asks.",
   );
-  expect(one).not.toHaveTextContent("Beta");
-  fireEvent.click(list().getByRole("button", { name: "+ 1 more initiative" }));
+  const field = screen.getByRole("spinbutton", { name: "Amount" });
+  // Less: it asks the pool for less, and what would lock it in.
+  fireEvent.change(field, { target: { value: "1000" } });
+  await waitFor(() =>
+    expect(sentence()).toHaveTextContent(
+      /A donation of \$1,000 to it lowers what it asks of the pool to \$[\d,]+; \$4,000 locks it into S-Tier\./,
+    )
+  );
+  // The certified amount.
+  fireEvent.change(field, { target: { value: "4000" } });
+  await waitFor(() =>
+    expect(sentence()).toHaveTextContent("A donation of $4,000 to it locks it into S-Tier against")
+  );
+  // All it needs.
+  fireEvent.change(field, { target: { value: "1000000" } });
+  await waitFor(() =>
+    expect(sentence()).toHaveTextContent(
+      "A donation of $1,000,000 funds it in full, with nothing from the pool.",
+    )
+  );
+  expect(sentence()).not.toHaveTextContent("Beta");
+  // Another row, not worked out yet.
   fireEvent.click(list().getByRole("button", { name: /Beta audits/ }));
-  const [included] = sentence("In S-Tier");
-  expect(included).toHaveTextContent(
-    "In S-Tier if the vote ended now. None of the donations to other initiatives we checked would move it out. Other amounts may still do so.",
+  await waitFor(() =>
+    expect(sentence()).toHaveTextContent(
+      "Working out the donation that locks it into S-Tier…",
+    )
   );
-  expect(included).not.toHaveTextContent("Alpha");
-  expect(included).not.toHaveTextContent(/safe|No single donation/);
-  expect(one).not.toHaveTextContent("Smaller donations");
 });
 
-it("a missing green figure stays blank without claiming donations were checked", async () => {
+it("an open red row's sentence follows the amount picked too", async () => {
+  await showOpen(openWith({ beta: give() }));
+  fireEvent.click(await list().findByRole("button", { name: /Beta audits/ }));
+  const sentence = () =>
+    screen.getAllByText((_, el) =>
+      el?.tagName === "P" &&
+      el.textContent!.startsWith("A donation of")
+    )[0];
+  expect(sentence()).toHaveTextContent(
+    "A donation of $9,000 to it brings it into S-Tier if the vote ended now",
+  );
+  const field = screen.getByRole("spinbutton", { name: "Amount" });
+  fireEvent.change(field, { target: { value: "500" } });
+  await waitFor(() =>
+    expect(sentence()).toHaveTextContent(
+      /^A donation of \$500 to it lowers what it asks of the pool to \$[\d,]+; \$9,000 brings it into S-Tier\.$/,
+    )
+  );
+  fireEvent.change(field, { target: { value: "1000000" } });
+  await waitFor(() =>
+    expect(sentence()).toHaveTextContent(
+      "A donation of $1,000,000 funds it in full, with nothing from the pool.",
+    )
+  );
+});
+
+it("a green figure not worked out reads $0 without claiming donations were checked", async () => {
   withFour();
   await showOpen(
     openWith({}, { alpha: [20_000, "S"], beta: [20_000, "S"], gamma: [10_000, "S"] }, {}, {
@@ -1102,16 +1243,18 @@ it("a missing green figure stays blank without claiming donations were checked",
   );
   fireEvent.click(await list().findByRole("button", { name: "+ 1 more initiative" }));
   const order = list().getAllByRole("button", { name: /Alpha fuzzing|Beta audits|Gamma/ });
-  expect(order.map((b) => b.textContent?.slice(0, 5))).toEqual(["Alpha", "Beta ", "Gamma"]);
-  expect(order[2].querySelector("[data-figure]")).toHaveTextContent(/^$/);
-  expect(order[2]).not.toHaveTextContent("safe");
-  expect(order[2]).not.toHaveTextContent("ahead");
-  fireEvent.click(order[2]);
+  // Gamma, with nothing worked out, comes before Beta, with no threat found (folded).
+  expect(order.map((b) => b.textContent?.slice(0, 5))).toEqual(["Alpha", "Gamma", "Beta "]);
+  expect(order[1].querySelector("[data-figure]")).toHaveTextContent("−$0to lock it in");
+  expect(order[1].querySelector("[data-figure]")).not.toHaveAttribute("title");
+  expect(order[1]).not.toHaveTextContent("safe");
+  expect(order[1]).not.toHaveTextContent("ahead");
+  fireEvent.click(order[1]);
   const [p] = screen.getAllByText((_, el) =>
-    el?.tagName === "P" && el.textContent!.startsWith("In S-Tier")
+    el?.tagName === "P" && /^(A donation of|Working out|It is locked)/.test(el.textContent!)
   );
   expect(p).toHaveTextContent(
-    "In S-Tier if it settled now. A donation lowers what it asks of the pool.",
+    "Working out the donation that locks it into S-Tier…",
   );
   expect(p).not.toHaveTextContent("with little to spare");
 });
@@ -1583,17 +1726,20 @@ describe("while the page is open", () => {
     }
   });
 
-  it("a gap a donation closes counts down, then flips to its checked threat", async () => {
+  it("a gap a donation closes counts down, then flips to its certified lock-in amount", {
+    timeout: 20_000,
+  }, async () => {
+    lockInState.values.set(0, { kind: "tier", usd: 4000 });
     const next = await live(openWith({ alpha: give() }, {}));
     const alpha = () => list().getByRole("button", { name: /Alpha fuzzing/ });
     await waitFor(() => expect(alpha()).toHaveTextContent("−$9k"));
     await next(openWith({}, { alpha: [50_000, "S"] }, {}, { alpha: usdMicro(4_000) }));
     // Still red on its way down to $0, then green.
     expect(alpha().querySelector("[data-figure]")).toHaveAttribute("data-figure", "gap");
-    await waitFor(() => expect(alpha()).toHaveTextContent("$4kahead"), {
-      timeout: 3000,
+    await waitFor(() => expect(alpha()).toHaveTextContent("−$4kto lock it in"), {
+      timeout: 6000,
     });
-    expect(alpha().querySelector("[data-figure]")).toHaveAttribute("data-figure", "threat");
+    expect(alpha().querySelector("[data-figure]")).toHaveAttribute("data-figure", "lock");
   });
 
   it("the vote finishing: gold, no confetti (that's for donations)", async () => {
@@ -1677,6 +1823,131 @@ describe("an open green row's jumps (worked out on the page from the tally's inp
   const TYPED_WORKING = "Working out what it does…";
   const gammaRow = () => list().findByRole("button", { name: /Gamma outside/ });
   const pause = (ms: number) => act(() => new Promise((r) => setTimeout(r, ms)));
+
+  it("replaces a no-threat chip with a certified lock-in donation", async () => {
+    lockInState.view = { status: "ready", value: { kind: "tier", usd: 10_000 } };
+    lockInState.values.set(2, { kind: "tier", usd: 10_000 });
+    await showOpen(greenRound());
+    fireEvent.click(await gammaRow());
+    await waitFor(() => expect(chips()).toEqual(["$1000 +1k ahead", "$10000 to lock it in"]));
+    expect(await gammaRow()).toHaveTextContent("$10kto lock it in");
+    expect(screen.queryByText(/Give .* to lock it in/)).toBeNull();
+    expect(vi.mocked(useLockIn).mock.lastCall?.[0]).toMatchObject({
+      inputs: greenInputs(),
+      subject: 2,
+      enabled: true,
+    });
+    expect(document.querySelector("[data-cap]")).toHaveTextContent("$30000 to be funded");
+    // The form starts from the lock-in amount, in grey as the row's figure.
+    const form = screen.getByRole("list", { name: "Suggested amounts" });
+    await waitFor(() => expect(form).toHaveAttribute("data-preselect", "10000"));
+    expect(form).toHaveAttribute("data-accent", "grey");
+  });
+
+  it("an open row funded in full for less starts from full funding", async () => {
+    lockInState.view = { status: "ready", value: { kind: "covered", usd: 30_000 } };
+    lockInState.values.set(2, { kind: "covered", usd: 30_000 });
+    await showOpen(greenRound());
+    fireEvent.click(await gammaRow());
+    await waitFor(() =>
+      expect(screen.getByRole("list", { name: "Suggested amounts" })).toHaveAttribute(
+        "data-preselect",
+        "30000",
+      )
+    );
+  });
+
+  it("certifies a red proposal too and keeps its first entry amount available", async () => {
+    lockInState.view = { status: "ready", value: { kind: "tier", usd: 25_000 } };
+    const view = openWith({ beta: give() });
+    await showOpen({ ...view, live: { ...view.live, inputs: inputsFor([50, 30]) } });
+    fireEvent.click(await list().findByRole("button", { name: /Beta audits/ }));
+    await waitFor(() => expect(chips()).toContain("$25000 to lock it in"));
+    expect(chips()[0]).toMatch(/to [SAB]-Tier$/);
+    expect(vi.mocked(useLockIn).mock.lastCall?.[0]).toMatchObject({ subject: 1 });
+    expect(screen.queryByText(/Give .* to lock it in/)).toBeNull();
+    expect(document.querySelector("[data-cap]")).toHaveTextContent("$30000 to be funded");
+  });
+
+  it("an already protected proposal reads locked in, no figure, no donation chip", async () => {
+    lockInState.view = { status: "ready", value: { kind: "tier", usd: 0 } };
+    lockInState.values.set(3, { kind: "tier", usd: 0 });
+    await showOpen(greenRound());
+    fireEvent.click(await list().findByRole("button", { name: "+ 1 more initiative" }));
+    fireEvent.click(list().getByRole("button", { name: /Delta reviews/ }));
+    const row = list().getByRole("button", { name: /Delta reviews/ });
+    expect(row.querySelector("[data-figure]")).toHaveTextContent(/^locked in$/);
+    expect(row.querySelector("[data-figure]")).toHaveAttribute(
+      "title",
+      "Already in S-Tier, locked in",
+    );
+    expect(row).not.toHaveTextContent("to lock it in");
+    expect(screen.queryByText(/Already locked/)).toBeNull();
+    await waitFor(() => expect(chips()).toEqual([]));
+  });
+
+  it("rounds full funding from the exact ask and preserves a lock-in chip just below it", async () => {
+    lockInState.view = { status: "ready", value: { kind: "tier", usd: 30_000 } };
+    const view = openWith({ beta: give() }, undefined, {
+      asks: [usdMicro(50_000), "30000000001"],
+    });
+    const inputs = inputsFor([50, 30]);
+    inputs.costs[1] = "30000000001";
+    await showOpen({ ...view, live: { ...view.live, inputs } });
+    fireEvent.click(await list().findByRole("button", { name: /Beta audits/ }));
+    await waitFor(() => expect(chips()).toContain("$30000 to lock it in"));
+    expect(document.querySelector("[data-cap]")).toHaveTextContent("$30001 to be funded");
+  });
+
+  it("full coverage keeps the funding button without claiming a tier lock", async () => {
+    lockInState.view = { status: "ready", value: { kind: "covered", usd: 30_000 } };
+    lockInState.values.set(2, { kind: "covered", usd: 30_000 });
+    await showOpen(greenRound());
+    fireEvent.click(await gammaRow());
+    expect(screen.queryByText(/Fund in full with/)).toBeNull();
+    expect(await gammaRow()).toHaveTextContent("$30kto be funded");
+    expect((await gammaRow()).querySelector("[data-figure]")).toHaveAttribute(
+      "title",
+      "$30,000 funds it",
+    );
+    await waitFor(() => expect(chips()).toEqual(expectedChips(greenInputs())));
+    expect(chips().some((c) => c?.includes("to lock it in"))).toBe(false);
+    expect(document.querySelector("[data-cap]")).toHaveTextContent("$30000 to be funded");
+  });
+
+  it.each([30_000, 30_010])(
+    "skips a lock-in button at $%i when full funding is no dearer",
+    async (usd) => {
+      lockInState.view = { status: "ready", value: { kind: "tier", usd } };
+      lockInState.values.set(2, { kind: "tier", usd });
+      await showOpen(greenRound());
+      fireEvent.click(await gammaRow());
+      await screen.findByRole("list", { name: "Suggested amounts" });
+      expect(chips().some((c) => c?.includes("to lock it in"))).toBe(false);
+      expect(document.querySelector("[data-cap]")).toHaveTextContent("$30000 to be funded");
+      expect(await gammaRow()).toHaveTextContent("$30kto be funded");
+      expect((await gammaRow()).querySelector("[data-figure]")).toHaveAttribute(
+        "data-figure",
+        "fund",
+      );
+      expect(
+        screen.queryByText(
+          /Checking a lock-in|Fund in full with|Already locked|Give .* to lock it in/,
+        ),
+      ).toBeNull();
+    },
+  );
+
+  it("stale figures hide even a previously certified amount", async () => {
+    lockInState.view = { status: "ready", value: { kind: "tier", usd: 10_000 } };
+    const view = greenRound();
+    await showOpen({ ...view, live: { ...view.live, aheadStale: true } });
+    fireEvent.click(await gammaRow());
+    await screen.findByRole("list", { name: "Suggested amounts" });
+    expect(chips().some((c) => c?.includes("to lock it in"))).toBe(false);
+    expect(screen.queryByText(/Give .* to lock it in/)).toBeNull();
+    expect(vi.mocked(useLockIn).mock.lastCall?.[0]).toMatchObject({ enabled: false });
+  });
 
   it("an open green row suggests the donations at which its number jumps", async () => {
     const want = expectedChips(greenInputs());
@@ -1815,7 +2086,7 @@ it("an open row plays the initiative's video, over its sentence", async () => {
     expect(screen.queryByLabelText(/^Video:/)).toBeNull();
     fireEvent.click(row);
     const sentence = screen.getByText((_, el) =>
-      el?.tagName === "P" && el.textContent!.startsWith("A donation of $12,340")
+      el?.tagName === "P" && /^(A donation of|Working out|It is locked)/.test(el.textContent!)
     );
     const video = screen.getByLabelText("Video: Alpha fuzzing");
     expect(row.compareDocumentPosition(video) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

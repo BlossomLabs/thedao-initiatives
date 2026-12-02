@@ -210,7 +210,7 @@ function LiveMovesEffect() {
 }
 
 function GapEffect() {
-  const [state, setState] = useState<"gap" | "smaller" | "threat">("gap");
+  const [state, setState] = useState<"gap" | "smaller" | "lock" | "relocked">("gap");
   const row = (title: string, figure: React.ReactNode) => (
     <div className="flex min-h-14 items-center gap-3 rounded-xl border border-white/[.08] bg-white/[.04] px-3.5 py-2.5">
       <span className="size-2 flex-none rounded-full bg-white/30" aria-hidden="true" />
@@ -221,16 +221,22 @@ function GapEffect() {
   return (
     <Effect
       title="A gap closes"
-      where="What it takes to move up, on the vote results: a gap counts to its new amount; one a donation closes counts down to $0 and flips green."
+      where="What it takes to move up, on the vote results: a gap counts to its new amount; one a donation closes counts down to $0, flips over and counts to what locks it in. A lock-in amount counts to its new value too, once the next tally's are all worked out."
       playLabel={state === "gap" ? "Close the gap" : "Reset"}
-      onPlay={() => setState((s) => (s === "gap" ? "threat" : "gap"))}
+      onPlay={() => setState((s) => (s === "gap" ? "lock" : "gap"))}
     >
       <div className="flex flex-col gap-1.5">
         {row(
           "Audit fund",
           <RowFigure
-            kind={state === "threat" ? "threat" : "gap"}
-            usd={state === "threat" ? 4_000 : state === "smaller" ? 3_000 : 9_000}
+            kind={state === "lock" || state === "relocked" ? "lock" : "gap"}
+            usd={state === "lock"
+              ? 4_000
+              : state === "relocked"
+              ? 2_500
+              : state === "smaller"
+              ? 3_000
+              : 9_000}
             to="A-Tier"
             name="A-Tier"
           />,
@@ -239,6 +245,9 @@ function GapEffect() {
       <div className="flex gap-2">
         <Button sm onClick={() => setState("smaller")} disabled={state !== "gap"}>
           A donation shrinks it
+        </Button>
+        <Button sm onClick={() => setState("relocked")} disabled={state !== "lock"}>
+          A new tally lowers it
         </Button>
       </div>
     </Effect>

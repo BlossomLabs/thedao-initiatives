@@ -962,6 +962,7 @@ type LiveBody = {
     give?: unknown;
     lead?: Record<string, string>;
     threat?: Record<string, string | null>;
+    lock?: Record<string, { kind: string; usd: number } | null>;
   };
 };
 
@@ -976,6 +977,8 @@ Deno.test("an open round serves each S-Tier initiative's threat", async () => {
   // a costs $3K of the voters' $6K and nothing else is ranked: no donation elsewhere
   // pushes it out.
   assertEquals(body.live.threat, { a: null });
+  // And what locks it in, worked out with the rest: nothing, it is locked in already.
+  assertEquals(body.live.lock, { a: { kind: "tier", usd: 0 } });
   assertEquals(body.live.lead, undefined);
   await h.settle();
   h.close();
@@ -1009,6 +1012,24 @@ Deno.test("a failed threat search keeps the gaps", async () => {
     await h.settle();
   } finally {
     voteSearches.threats = real;
+  }
+  h.close();
+});
+
+Deno.test("a failed lock-in search keeps the gaps and the threats", async () => {
+  const { h } = await threatSetup();
+  const real = voteSearches.lockIns;
+  voteSearches.lockIns = () => Promise.reject(new Error("boom"));
+  try {
+    await h.req(voteRequestPath(h.deps, "/api/vote/round"));
+    await h.settle();
+    const body = await j(await h.req(voteRequestPath(h.deps, "/api/vote/round"))) as LiveBody;
+    assertEquals(body.live.give !== undefined, true);
+    assertEquals(body.live.threat, { a: null });
+    assertEquals(body.live.lock, undefined);
+    await h.settle();
+  } finally {
+    voteSearches.lockIns = real;
   }
   h.close();
 });

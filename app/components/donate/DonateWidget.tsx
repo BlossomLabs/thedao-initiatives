@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ACCENT, type Accent } from "~/components/donate/accent";
 import { Link } from "react-router";
 import { Landmark, Wallet } from "lucide-react";
 import { useWallet, useWalletStore } from "~/context/wallet";
@@ -42,6 +43,7 @@ export default function DonateWidget({
   example,
   accent = "green",
   cap,
+  lockIn,
   preselect = true,
 }: {
   initiativeId: string;
@@ -57,18 +59,20 @@ export default function DonateWidget({
   /** An example page (the vote results' examples): the form works as usual, but Donate and
    * Show donation address only say nothing is donated. */
   example?: boolean;
-  /** The picked amount and the focused field: green, or red like the page's red numbers
-   * and its buttons (the vote results). */
-  accent?: "green" | "red";
+  /** The picked amount and the focused field: green, red like the vote results' gaps, or
+   * grey like their lock-in figures. */
+  accent?: Accent;
   /** The most it can take, in whole dollars, with what it does: what the initiative still
    * needs (the vote results). No chip goes past it, the last one is it, and a larger
    * amount can't be sent. */
   cap?: Suggestion;
-  /** Pick the first suggestion (true, as for a gap). False: the field starts empty and a
-   * suggestion never fills it (a green row's jumps: nothing is missing). */
-  preselect?: boolean;
+  /** Place this certified amount before full funding; keep it when four suggestions fill the row. */
+  lockIn?: number;
+  /** Pick the first suggestion (true, as for a gap), or this amount (a lock-in). False:
+   * the field starts empty and a suggestion never fills it. */
+  preselect?: boolean | number;
 }) {
-  const red = accent === "red";
+  const tone = ACCENT[accent];
   const { data: params } = useDonateParams();
   const { address, connector } = useWallet();
   const wallet = useWalletStore();
@@ -135,19 +139,25 @@ export default function DonateWidget({
     ? suggested
     : [suggested];
   const first = suggestions[0];
-  const [amount, setAmount] = useState(preselect && first ? String(first.usd) : "");
+  /** The amount the form starts from: the first suggestion, a given amount, or none. */
+  const picked = typeof preselect === "number"
+    ? preselect > 0 ? preselect : undefined
+    : preselect
+    ? first?.usd
+    : undefined;
+  const [amount, setAmount] = useState(picked !== undefined ? String(picked) : "");
   // Another initiative: start from its suggestion. For the same one the amount never moves
   // (#100): a new suggestion (the round changed on-chain) shows in the chips, and the
   // preview says what the amount does now. Only a form that opened before any suggestion
   // takes the first one, if still empty.
-  const suggestedFor = useRef({ initiativeId, usd: first?.usd });
+  const suggestedFor = useRef({ initiativeId, usd: picked });
   useEffect(() => {
     const was = suggestedFor.current;
-    suggestedFor.current = { initiativeId, usd: first?.usd };
-    if (!preselect || !first) return;
-    if (was.initiativeId !== initiativeId) return setAmount(String(first.usd));
-    if (was.usd === undefined) setAmount((cur) => (cur === "" ? String(first.usd) : cur));
-  }, [first?.usd, initiativeId]); // eslint-disable-line react-hooks/exhaustive-deps
+    suggestedFor.current = { initiativeId, usd: picked };
+    if (picked === undefined) return;
+    if (was.initiativeId !== initiativeId) return setAmount(String(picked));
+    if (was.usd === undefined) setAmount((cur) => (cur === "" ? String(picked) : cur));
+  }, [picked, initiativeId]); // eslint-disable-line react-hooks/exhaustive-deps
   const onAmountRef = useRef(onAmount);
   onAmountRef.current = onAmount;
   useEffect(() => onAmountRef.current?.(parseUsd(amount)), [amount]);
@@ -155,7 +165,7 @@ export default function DonateWidget({
    * all, smallest first, none past the cap. The first suggestion stays the one picked,
    * wherever it sits. */
   const suggestedAt = new Map(suggestions.map((x) => [String(x.usd), x]));
-  const chips = donateChips([...suggestedAt.keys()], cap?.usd);
+  const chips = donateChips([...suggestedAt.keys()], cap?.usd, lockIn);
   const chipAt = (c: string) => cap && c === String(cap.usd) ? cap : suggestedAt.get(c);
   const labelled = chips.some((c) => chipAt(c)?.label);
   const [symbol, setSymbol] = useState("");
@@ -255,13 +265,7 @@ export default function DonateWidget({
                   "cursor-pointer whitespace-nowrap rounded-full border px-1 py-2 text-center font-inter-tight text-[13px] transition-all duration-150 max-[760px]:py-[11px]",
                   // A chip with a label under its amount is two lines: less round.
                   labelled && "rounded-xl py-1.5 max-[760px]:py-2",
-                  amount === c
-                    ? red
-                      ? "border-dao-red bg-dao-red font-medium text-white"
-                      : "border-dao-green bg-dao-green font-medium text-white"
-                    : red
-                    ? "border-edge2 bg-white/5 text-soft hover:border-dao-red/60 hover:text-[#ff8a88]"
-                    : "border-edge2 bg-white/5 text-soft hover:border-[rgba(92,183,90,.6)] hover:text-dao-green",
+                  amount === c ? tone.picked : tone.idle,
                 )}
                 onClick={() => setAmount(c)}
               >
@@ -278,7 +282,7 @@ export default function DonateWidget({
             <label
               className={cn(
                 "flex min-w-0 flex-1 items-center gap-0.5 rounded-xl border border-edge2 bg-card pl-3.5",
-                red ? "focus-within:border-dao-red/60" : "focus-within:border-[rgba(92,183,90,.6)]",
+                tone.focus,
               )}
             >
               <span className="flex-none font-inter-tight text-[14px] font-light text-muted">

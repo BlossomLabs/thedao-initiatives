@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { confettiBurst } from "~/components/donate/Celebration";
@@ -36,24 +36,21 @@ function show() {
 }
 const card = (name: string) => within(screen.getByRole("region", { name }));
 
-it("a compact green figure updates directly without counting through unchecked amounts", () => {
-  const frame = vi.spyOn(globalThis, "requestAnimationFrame");
-  try {
-    const { rerender, container } = render(
-      <RowFigure kind="threat" usd={12_340} name="S-Tier" />,
-    );
-    expect(container).toHaveTextContent("$12.3kahead");
-    rerender(<RowFigure kind="threat" usd={37_890} name="S-Tier" />);
-    expect(container).toHaveTextContent("$37.9kahead");
-    expect(frame).not.toHaveBeenCalled();
-    rerender(<RowFigure kind="threat" usd={null} name="S-Tier" />);
-    expect(container.querySelector("[data-figure]")).toHaveTextContent(/^$/);
-    expect(container.querySelector("b")).toBeNull();
-    rerender(<RowFigure kind="threat" usd={undefined} name="S-Tier" />);
-    expect(container.querySelector("[data-figure]")).toHaveTextContent(/^$/);
-  } finally {
-    frame.mockRestore();
-  }
+it("a lock-in figure counts to its new amount, as a gap does, and reads −$0 until known", {
+  timeout: 20_000,
+}, async () => {
+  const { rerender, container } = render(<RowFigure kind="lock" usd={undefined} name="S-Tier" />);
+  const figure = () => container.querySelector("[data-figure]")!;
+  expect(figure()).toHaveTextContent("−$0to lock it in");
+  expect(figure()).not.toHaveAttribute("title");
+  rerender(<RowFigure kind="lock" usd={12_340} name="S-Tier" />);
+  // Counting up from $0 (animation frames: slow on a busy machine).
+  await waitFor(() => expect(figure()).toHaveTextContent("−$13kto lock it in"), { timeout: 6000 });
+  expect(figure()).toHaveAttribute("title", "Already in S-Tier, $12,340 locks it in");
+  rerender(<RowFigure kind="fund" usd={37_890} name="S-Tier" />);
+  await waitFor(() => expect(figure()).toHaveTextContent("−$38kto be funded"), { timeout: 6000 });
+  rerender(<RowFigure kind="lock" usd={0} name="S-Tier" />);
+  await waitFor(() => expect(figure()).toHaveTextContent(/^locked in$/), { timeout: 6000 });
 });
 
 it("every effect has its card and a button that plays it", () => {

@@ -1,5 +1,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
+import { motion } from "motion/react";
+import { useRowMotion } from "~/components/board/Shuffle";
 import BoardSearch from "~/components/board/BoardSearch";
 import CategoryFilter from "~/components/board/filters/CategoryFilter";
 import { DonateStandIn } from "~/components/board/InitiativeCard";
@@ -23,6 +25,7 @@ import { lazyPart } from "~/lib/lazy-part";
 import { openPledgeRequest } from "~/lib/support";
 import { cn } from "~/lib/utils";
 import type { JumpUsd } from "~/lib/threat-queue";
+import type { LockInUsd, LockInView } from "~/lib/lock-in-work";
 import { dollars } from "~/lib/vote-results";
 import type { AiSearchResult } from "../../../shared/ai-search";
 import { type Tier, tierName, TIERS } from "../../../shared/vote/ballot";
@@ -41,6 +44,8 @@ export type GiveRow = {
   /** What it asks the pool for on-chain, in dollars (its cost in the tally); absent while
    * the asks are being worked out. */
   askUsd?: number;
+  /** Whole dollars covering the exact ask, before display rounding. */
+  coverUsd?: number;
   /** Below the tier settling now: the donation that moves it up a tier. */
   entry?: NextTierEntry;
   /** In the tier settling now: a checked donation elsewhere that pushes it out, in
@@ -50,10 +55,22 @@ export type GiveRow = {
   now?: Tier;
 };
 
-/** Green rows' order: smallest checked threat first, then none found, then unknown
- * (two unknown: Infinity − Infinity is NaN, read as a tie). */
+/** The list's tabs: every row, those locked in already, by the tier each is in if the vote
+ * ended now (not locked in), and those in none. */
+type GiveTab = "all" | "locked" | Tier | "out";
+
+/** Preserve the prior order while certificates are pending, and break equal-amount ties. */
 const threatRank = (r: GiveRow) =>
   r.threat === undefined ? Infinity : r.threat === null ? Number.MAX_VALUE : r.threat;
+
+/** Use the cheaper way to secure funding, consistently for the figure and its order. */
+function greenFigure(r: GiveRow, lock?: LockInUsd): { kind: "lock" | "fund"; usd?: number } {
+  if (!lock) return { kind: "lock" };
+  const cover = r.coverUsd ?? (r.askUsd !== undefined ? Math.ceil(r.askUsd) : undefined);
+  return lock.kind === "covered" || (cover !== undefined && cover <= lock.usd)
+    ? { kind: "fund", usd: cover ?? lock.usd }
+    : { kind: "lock", usd: lock.usd };
+}
 
 /** The gap in whole dollars; null when no donation alone gets it there. */
 export const gapUsd = (e: NextTierEntry) => (e.gap === null ? null : dollars(e.gap));
@@ -129,14 +146,122 @@ function useCountTo(target: number, ms: number): number {
   return shown;
 }
 
+/** Whole dollars, as the donate form's amounts: "$500", "$12,340". */
+const wholeUsd = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
+
+/** The amount picked in an open row's form, whole dollars; undefined when none is. */
+const pickedUsd = (amount: number | undefined) =>
+  amount !== undefined && Number.isFinite(amount) && amount > 0 ? Math.round(amount) : undefined;
+
+/** A row below the tier settling now, open, with an amount picked other than its first
+ * step: what that amount does. The steps are the donations that get it into each tier
+ * above it, lowest first. */
+function gapSentence(
+  picked: number,
+  steps: { usd: number; tier: Tier }[],
+  cover: number | undefined,
+): React.ReactNode {
+  const amt = (n: number) => <b className="font-semibold text-white">{wholeUsd(n)}</b>;
+  if (cover !== undefined && picked >= cover) {
+    return <>A donation of {amt(picked)} funds it in full, with nothing from the pool.</>;
+  }
+  const reached = steps.filter((x) => x.usd <= picked).at(-1);
+  const next = steps.find((x) => x.usd > picked);
+  const then = next && (
+    <>
+      ; {amt(next.usd)} brings it into{" "}
+      <span className="whitespace-nowrap">{tierName(next.tier)}</span>
+    </>
+  );
+  return reached
+    ? (
+      <>
+        A donation of {amt(picked)} to it brings it into{" "}
+        <span className="whitespace-nowrap">{tierName(reached.tier)}</span>{" "}
+        if the vote ended now{then}.
+      </>
+    )
+    : (
+      <>
+        A donation of {amt(picked)} to it lowers what it asks of the pool
+        {cover !== undefined && <>{" "}to {wholeUsd(cover - picked)}</>}
+        {then}.
+      </>
+    );
+}
+
+/** A row in the tier settling now, open: what the amount picked in its form does (the
+ * figure's amount when none is). Only the certified amount is said to lock it in. */
+function lockSentence(
+  r: GiveRow,
+  amount: number | undefined,
+  { name, figure, lockAmount, cover, suggested }: {
+    /** The tier settling now. */
+    name: string;
+    figure: { kind: "lock" | "fund"; usd?: number };
+    lockAmount?: number;
+    cover?: number;
+    suggested?: Suggestion[];
+  },
+): React.ReactNode {
+  const amt = (n: number) => <b className="font-semibold text-white">{wholeUsd(n)}</b>;
+  const tier = <span className="whitespace-nowrap">{name}</span>;
+  const locks = (n: number) => (
+    <>
+      A donation of {amt(n)} to it locks it into {tier}{" "}
+      against any single donation to another initiative, with the current votes, pool and asks.
+    </>
+  );
+  const picked = pickedUsd(amount);
+  if (picked === undefined) {
+    if (figure.usd === undefined) return <>Working out the donation that locks it into {tier}…</>;
+    if (figure.usd === 0) {
+      return (
+        <>
+          It is locked into{" "}
+          {tier}: no single donation to another initiative moves it out, with the current votes,
+          pool and asks.
+        </>
+      );
+    }
+    return figure.kind === "fund"
+      ? <>A donation of {amt(figure.usd)} funds it in full, with nothing from the pool.</>
+      : locks(figure.usd);
+  }
+  if (cover !== undefined && picked >= cover) {
+    return <>A donation of {amt(picked)} funds it in full, with nothing from the pool.</>;
+  }
+  if (picked === lockAmount) return locks(picked);
+  const chip = suggested?.find((x) => x.usd === picked && !r.entry);
+  const left = cover !== undefined ? cover - picked : undefined;
+  return (
+    <>
+      A donation of {amt(picked)} to it lowers what it asks of the pool
+      {left !== undefined && <>{" "}to {wholeUsd(left)}</>}
+      {chip?.note
+        ? `; ${chip.note}.`
+        : lockAmount !== undefined && picked < lockAmount
+        ? <>; {amt(lockAmount)} locks it into {tier}.</>
+        : "."}
+    </>
+  );
+}
+
+/** Gaps to a tier and lock-in figures: a change between the two flips the pill over. */
+const family = (kind: "gap" | "lock" | "fund") => kind === "gap" ? "gap" : "green";
+
 /**
- * A row's figure: the red gap to the next tier or a checked green threat. Red gaps count
- * to their new value; a closed gap counts down to $0, then flips green. Green figures
- * show a compact checked amount directly, with the exact amount in the title.
+ * A row's figure, money it still misses (negative): the gap to the next tier (red), or in
+ * the tier settling now a certified lock-in amount (grey). The pill is always there and counts
+ * to its new value; a closed gap counts down to $0, then flips over and counts to its
+ * lock-in amount. A lock-in figure not worked out yet reads −$0 until it is; one locked in
+ * already has no pill, only the words. The title and donation button keep the exact
+ * amount that was certified.
  */
 export function RowFigure(
   { kind, usd: value, to, name }: {
-    kind: "gap" | "threat";
+    kind: "gap" | "lock" | "fund";
+    /** Undefined while a green figure is being worked out. */
     usd: number | null | undefined;
     /** The tier the gap is to. */
     to?: string;
@@ -153,7 +278,7 @@ export function RowFigure(
   useEffect(() => {
     const before = was.current;
     was.current = { kind, value };
-    if (before.kind === kind) return setView({ kind, value });
+    if (family(before.kind) === family(kind)) return setView({ kind, value });
     const still = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     if (before.kind === "gap" && !still) {
       // Closed: down to $0 first, then over to green.
@@ -167,54 +292,51 @@ export function RowFigure(
     setFlip((f) => f + 1);
     setView({ kind, value });
   }, [kind, value]);
-  const n = useCountTo(view.value ?? 0, view.kind === "gap" ? COUNT_MS : 0);
-  // A gap is what someone may donate: rounded up, three digits from $100k (#151).
-  const gap = n > 0.5 ? usdGap(n) : "$0";
+  const n = useCountTo(typeof view.value === "number" ? view.value : 0, COUNT_MS);
+  // What someone may donate: rounded up, three digits from $100k (#151).
+  const shown = n > 0.5 ? usdGap(n) : "$0";
+  const known = typeof view.value === "number";
   return (
     <span
       data-figure={view.kind}
-      title={view.kind === "threat" && typeof view.value === "number"
-        ? `${
-          usd(view.value)
-        } donated elsewhere could move it out of ${name}; smaller amounts may also do so.`
-        : undefined}
+      // On hover, a few words with the exact amount.
+      title={!known
+        ? undefined
+        : view.kind === "gap"
+        ? view.value! > 0
+          ? `${wholeUsd(view.value!)} brings it into ${to ?? lastTo.current}`
+          : undefined
+        : view.kind === "fund"
+        ? `${wholeUsd(view.value!)} funds it`
+        : view.value === 0
+        ? `Already in ${name}, locked in`
+        : `Already in ${name}, ${wholeUsd(view.value!)} locks it in`}
       className="flex flex-none items-center gap-1.5 whitespace-nowrap [perspective:400px]"
     >
+      {!(view.kind === "lock" && view.value === 0 && n <= 0.5) && (
+        <b
+          key={flip}
+          className={cn(
+            // At least five characters wide, so counting doesn't jolt the row.
+            "min-w-[calc(5ch+1rem)] rounded-md px-2 py-[3px] text-center font-inter-tight text-[15px] font-bold text-white tnum",
+            // Red: money missing to move up a tier. Grey: in the tier settling now, what
+            // would lock it in there.
+            view.kind === "gap" ? "bg-[#c22d2b]" : "bg-white/[.22]",
+            flip > 0 && "motion-safe:animate-figure-flip",
+          )}
+        >
+          −{shown}
+        </b>
+      )}
+      {
+        // The words after the pill keep one width, so every pill lines up.
+      }
       {view.kind === "gap"
-        ? (
-          <>
-            <b
-              key={flip}
-              className={cn(
-                "rounded-md bg-[#c22d2b] px-2 py-[3px] font-inter-tight text-[15px] font-bold text-white tnum",
-                flip > 0 && "motion-safe:animate-figure-flip",
-              )}
-            >
-              −{gap}
-            </b>
-            <small className="w-[46px] text-[12px] text-white/65">to {to ?? lastTo.current}</small>
-          </>
-        )
+        ? <small className="w-[58px] text-[12px] text-white/65">to {to ?? lastTo.current}</small>
         : (
-          <>
-            {typeof view.value === "number" && (
-              <b
-                key={flip}
-                className={cn(
-                  "rounded-md bg-dao-green px-2 py-[3px] font-inter-tight text-[15px] font-bold text-[#0f2a17] tnum",
-                  flip > 0 && "motion-safe:animate-figure-flip",
-                )}
-              >
-                {usdK(view.value)}
-              </b>
-            )}
-            {
-              // The words after the pill keep one width, so every pill lines up.
-            }
-            <small className="w-[46px] text-[12px] text-[#a7e3a5]">
-              {typeof view.value === "number" ? "ahead" : ""}
-            </small>
-          </>
+          <small className="w-[58px] whitespace-normal text-[12px] text-white/65">
+            {view.kind === "fund" ? "to be funded" : view.value === 0 ? "locked in" : "to lock it in"}
+          </small>
         )}
     </span>
   );
@@ -243,14 +365,14 @@ function KnockOnList(
 }
 
 /**
- * The vote results' call to action: every open initiative. Those in the tier settling now
- * first, smallest checked threat first, with a donation elsewhere that could push each
- * out (green; blank when the search found none). Rows with no amount found stay folded
- * unless the list is filtered, expanded or the row is open. Then the rest,
- * closest first, with what a donation would take to move each up a tier, into B-Tier
- * when it isn't funded (a red number: money missing). Opening one shows the donate form, starting from that amount;
- * what it would change is previewed on TheDAO's ballot beside it. Those no donation alone
- * moves up and the remaining green rows share one expansion link at the end.
+ * The vote results' call to action: every open initiative in one list, each with the money
+ * it still misses as a negative figure, smallest first: below the tier settling now, in
+ * red, what moves it up a tier (into B-Tier when it isn't funded); in it, in grey, what locks it in
+ * against any single donation elsewhere, or funds it in full if that costs less. Tabs pick
+ * all, those locked in already, those in S-Tier, A-Tier or B-Tier if the vote ended now,
+ * or those in none. Rows locked in already and those no donation alone moves up share
+ * one expansion link at the end (an open row stays). Opening one shows the donate form,
+ * starting from that amount; what it would change is previewed on TheDAO's ballot beside it.
  */
 export default function GiveList(
   {
@@ -270,6 +392,9 @@ export default function GiveList(
     steps,
     onGreenOrder,
     jumps,
+    lockIn,
+    locks,
+    shownLocks,
     amount,
   }: {
     /** The tier settling now. */
@@ -306,11 +431,20 @@ export default function GiveList(
      * A green row absent from it is still being worked out; undefined when the page can't
      * work them out (no tally inputs). */
     jumps?: Map<string, JumpUsd[]>;
+    /** A certificate for the open proposal, on the current complete tally inputs. */
+    lockIn?: LockInView;
+    /** Certificates on the same input snapshot: the green rows' donation buttons. */
+    locks?: ReadonlyMap<string, LockInUsd | undefined>;
+    /** The green figures shown, and their order: the last whole batch of certificates,
+     * kept while new inputs are being worked out (as the red gaps are), so they change
+     * all together. */
+    shownLocks?: ReadonlyMap<string, LockInUsd | undefined>;
     /** The open row's amount in its donate form: "Pledge instead" opens the pledge form with it. */
     amount?: number;
   },
 ) {
   const name = tierName(tier);
+  const rowMotion = useRowMotion();
   const [showAll, setShowAll] = useState(false);
   /** The row whose "moves N other initiatives" list is open. */
   const [knock, setKnock] = useState<string>();
@@ -343,22 +477,71 @@ export default function GiveList(
   /** Each group in search order once words are typed; its own order among equals. */
   const searched = (rows: GiveRow[]) =>
     rankBySearch(rows, view.q, (r) => cardSearchRank(view.q, r.card), ai ? of : undefined);
-  // In the tier settling now: smallest checked threat first, then none found, then
-  // (below them) those closest to coming in.
-  const ahead = searched(
-    found.filter((r) => !r.entry).sort((a, b) => ai ? 0 : threatRank(a) - threatRank(b) || 0),
-  );
+  const lockFor = (r: GiveRow) =>
+    stale
+      ? undefined
+      : r.card.initiative.slug === open && lockIn?.status === "ready"
+      ? lockIn.value
+      : locks?.get(r.card.initiative.slug);
+  // A row whose proof couldn't be finished shows what funds it in full: always true.
+  const shownFor = (r: GiveRow): LockInUsd | undefined => {
+    const slug = r.card.initiative.slug;
+    if (!shownLocks?.has(slug)) return undefined;
+    const cover = r.coverUsd ?? (r.askUsd !== undefined ? Math.ceil(r.askUsd) : undefined);
+    return shownLocks.get(slug) ??
+      (cover !== undefined ? { kind: "covered", usd: cover } : undefined);
+  };
+  /** A green row's figure in whole dollars; undefined while it is $0 or not known. */
+  const greenUsd = (r: GiveRow) => {
+    const amount = greenFigure(r, shownFor(r)).usd;
+    return amount !== undefined && amount > 0 ? amount : undefined;
+  };
+  /** Already locked into the tier settling now: no donation keeps it there. */
+  const lockedIn = (r: GiveRow) => {
+    const lock = !r.entry ? shownFor(r) : undefined;
+    return lock?.kind === "tier" && lock.usd === 0;
+  };
+  const tabOf = (r: GiveRow): Exclude<GiveTab, "all"> => lockedIn(r) ? "locked" : r.now ?? "out";
+  /** One list: what each row still misses, smallest first. Then rows in
+   * the tier settling now not worked out yet, those locked in already (or, until worked
+   * out, with no donation elsewhere found that pushes them out), and last those out of
+   * reach. */
+  const group = (r: GiveRow) =>
+    r.entry
+      ? rowGap(r) === null ? 3 : 0
+      : lockedIn(r)
+      ? 2
+      : greenUsd(r) !== undefined
+      ? 0
+      : shownFor(r) === undefined && r.threat === null
+      ? 2
+      : 1;
+  const amountOf = (r: GiveRow) => (r.entry ? rowGap(r) : greenUsd(r)) ?? 0;
+  const compare = (a: GiveRow, b: GiveRow) =>
+    group(a) - group(b) || amountOf(a) - amountOf(b) ||
+    (group(a) === 3 ? a.card.initiative.title.localeCompare(b.card.initiative.title) : 0) ||
+    Number(Boolean(a.entry)) - Number(Boolean(b.entry)) || threatRank(a) - threatRank(b) || 0;
+  const [tab, setTab] = useState<GiveTab>("all");
+  const tabCounts = new Map<GiveTab, number>([["all", found.length]]);
+  for (const r of found) tabCounts.set(tabOf(r), (tabCounts.get(tabOf(r)) ?? 0) + 1);
+  const inTab = found.filter((r) => tab === "all" || tabOf(r) === tab);
+  const sorted = searched([...inTab].sort((a, b) => ai ? 0 : compare(a, b)));
   const searching = filtered || ai || aiAsking;
-  const expanded = showAll || searching;
-  // A completed search with no amount stays folded. Pending figures keep their place
-  // until known; an open row stays visible when the list is collapsed.
-  const keepGreen = (r: GiveRow) => r.threat !== null || r.card.initiative.slug === open;
-  const green = expanded ? ahead : ahead.filter(keepGreen);
-  // The page works out the green rows shown first, then the others, closest first.
-  const greenShown = new Set(green.map((r) => r.card.initiative.slug));
-  const visibleKey = [...greenShown].join("\n");
+  const expanded = showAll || searching || tab !== "all";
+  // Folded until asked for: those locked in already and those out of reach (an open row
+  // stays).
+  const shown = expanded
+    ? sorted
+    : sorted.filter((r) => group(r) < 2 || r.card.initiative.slug === open);
+  // A tab shows all its rows: no link.
+  const moreCount = tab !== "all"
+    ? 0
+    : sorted.filter((r) => group(r) >= 2 && r.card.initiative.slug !== open).length;
+  // The page works out the green rows shown first, then the others, in list order.
+  const greenShown = new Set(shown.filter((r) => !r.entry).map((r) => r.card.initiative.slug));
+  const visibleKey = shown.filter((r) => !r.entry).map((r) => r.card.initiative.slug).join("\n");
   const restKey = all.filter((r) => !r.entry && !greenShown.has(r.card.initiative.slug))
-    .sort((a, b) => threatRank(a) - threatRank(b) || 0)
+    .sort(compare)
     .map((r) => r.card.initiative.slug).join("\n");
   const onGreenOrderRef = useRef(onGreenOrder);
   onGreenOrderRef.current = onGreenOrder;
@@ -366,19 +549,11 @@ export default function GiveList(
     const split = (k: string) => (k ? k.split("\n") : []);
     onGreenOrderRef.current?.(split(visibleKey), split(restKey));
   }, [visibleKey, restKey]);
-  const near = searched(
-    found.filter((r) => rowGap(r) !== null).sort((a, b) => ai ? 0 : rowGap(a)! - rowGap(b)!),
-  );
-  const far = searched(
-    found.filter((r) => r.entry && r.entry.gap === null)
-      .sort((a, b) => ai ? 0 : a.card.initiative.title.localeCompare(b.card.initiative.title)),
-  );
-  const closedFar = far.filter((r) => r.card.initiative.slug !== open);
-  const moreCount = ahead.filter((r) => !keepGreen(r)).length + closedFar.length;
-  const shown = [
-    ...green,
-    ...near,
-    ...far.filter((r) => expanded || r.card.initiative.slug === open),
+  const tabs: { id: GiveTab; label: string }[] = [
+    { id: "all", label: "All" },
+    { id: "locked", label: "Locked in" },
+    ...TIERS.map((t) => ({ id: t, label: tierName(t) })),
+    { id: "out", label: "Not included" },
   ];
 
   return (
@@ -391,9 +566,10 @@ export default function GiveList(
       </h2>
       <p className="m-0 mt-1.5 text-[14px] leading-snug text-white/65">
         {name}{" "}
-        is the tier settling now. Donations count in the next tally: the red number is what each
-        initiative still misses to move up a tier if the vote ended now. The green “ahead” amount is
-        a donation elsewhere that could move it out of {name}.
+        is the tier settling now. Donations count in the next tally: the number is what each
+        initiative still misses to move up a tier if the vote ended now. In{" "}
+        {name}, it is what locks it in against any single donation elsewhere, with the current
+        votes, pool and asks, or funds it in full if that costs less.
       </p>
       {rows !== undefined && rows.length > 0 && (
         <div className="mt-4">
@@ -426,6 +602,29 @@ export default function GiveList(
             onResults={setAiResult}
             onAsking={setAsking}
           />
+          <div
+            role="tablist"
+            aria-label="Which initiatives"
+            className="mt-3 flex flex-wrap gap-1.5"
+          >
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.id}
+                onClick={() => setTab(t.id)}
+                className={cn(
+                  "min-h-8 whitespace-nowrap rounded-full border px-3 text-[12.5px] transition-colors",
+                  tab === t.id
+                    ? "border-white/40 bg-white/10 text-white"
+                    : "border-white/15 text-white/75 hover:border-white/30 hover:text-white",
+                )}
+              >
+                {t.label} <span className="text-white/45 tnum">{tabCounts.get(t.id) ?? 0}</span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
       {stale && rows !== undefined && rows.length > 0 && (
@@ -437,10 +636,14 @@ export default function GiveList(
         ? <p className="mt-5 text-[14px] text-white/55">Working out what each initiative needs…</p>
         : rows.length === 0
         ? <p className="mt-5 text-[14px] text-white/55">No initiative is left open.</p>
-        : found.length === 0
+        : sorted.length === 0
         ? (
           <p className="px-1 py-6 text-center text-[13px] text-white/45">
-            {asking ? "Asking AI for the best matches…" : "No initiatives match"}
+            {asking
+              ? "Asking AI for the best matches…"
+              : found.length > 0
+              ? "No initiatives here"
+              : "No initiatives match"}
           </p>
         )
         : (
@@ -464,9 +667,10 @@ export default function GiveList(
               const cat = i.categories[0];
               const need = r.askUsd;
               // Never more than it still needs: given all of it, it is funded in full.
-              const cap = need !== undefined && need > 0
+              const cover = r.coverUsd ?? (need !== undefined ? Math.ceil(need) : undefined);
+              const cap = cover !== undefined && cover > 0
                 ? {
-                  usd: Math.ceil(need),
+                  usd: cover,
                   note: "all it still needs: funded in full, nothing from the pool",
                   label: "to be funded",
                 }
@@ -474,10 +678,28 @@ export default function GiveList(
               // A green row: the donations at which its number jumps, once worked out (a
               // row with no threat found has none). A red row: what gets it into each tier above it.
               const rowJumps = r.entry ? undefined : jumps?.get(i.slug);
+              const lock = lockFor(r);
+              const lockAmount = lock?.kind === "tier" && lock.usd > 0 &&
+                  cover !== undefined && lock.usd < cover
+                ? lock.usd
+                : undefined;
+              const figure = greenFigure(r, shownFor(r));
+              // In the tier settling now the form starts from what locks it in, or funds it
+              // in full when that is no dearer (none when it is locked in already).
+              const certified = lock && greenFigure(r, lock);
+              // A red row's sentence follows the amount picked in its form too.
+              const redPicked = r.entry && isOpen ? pickedUsd(amount) : undefined;
+              const redSteps = steps?.length
+                ? steps
+                : r.entry && gap !== null
+                ? [{ usd: gap, tier: r.entry.tier }]
+                : [];
+              const greyPick = lockAmount ??
+                (certified?.kind === "fund" && certified.usd ? certified.usd : undefined);
               const working = !r.entry && r.threat !== null && jumps !== undefined &&
                 rowJumps === undefined;
-              const suggested: Suggestion[] | undefined = !r.entry
-                ? rowJumps?.map((j) => ({
+              let suggested: Suggestion[] | undefined = !r.entry
+                ? rowJumps?.filter((j) => j.threat !== null || lock?.kind !== "tier").map((j) => ({
                   usd: j.usd,
                   note: j.threat === null
                     ? `after this donation, none of the donations to other initiatives we checked would move it out of ${name}; other amounts may still do so`
@@ -499,8 +721,22 @@ export default function GiveList(
                 : gap === null
                 ? undefined
                 : [{ usd: gap, note: `brings it into ${to}`, label: `to ${to}` }];
+              if (lockAmount !== undefined) {
+                const certified: Suggestion = {
+                  usd: lockAmount,
+                  label: "to lock it in",
+                  note:
+                    `locks it into ${name} against any single donation elsewhere, with the current votes, pool and asks`,
+                };
+                const other = (suggested ?? []).filter((s) => s.usd < lockAmount);
+                // Keep all three tier entry amounts. When all four suggestions apply,
+                // the form drops the full-funding chip, while retaining its limit.
+                suggested = [...other, certified];
+              }
               return (
-                <li
+                // Rows glide to their new place when the figures reorder them.
+                <motion.li
+                  {...rowMotion}
                   key={i.slug}
                   data-give-row={i.slug}
                   className={cn(
@@ -549,8 +785,8 @@ export default function GiveList(
                       )
                       : (
                         <RowFigure
-                          kind={r.entry ? "gap" : "threat"}
-                          usd={r.entry ? gap ?? 0 : r.threat}
+                          kind={r.entry ? "gap" : figure.kind}
+                          usd={r.entry ? gap ?? 0 : figure.usd}
                           to={to}
                           name={name}
                         />
@@ -569,31 +805,15 @@ export default function GiveList(
                       <p className="m-0 text-[13.5px] leading-snug text-white/75">
                         {!r.entry
                           ? (
-                            r.threat === undefined
-                              ? (
-                                <>
-                                  In {name}{" "}
-                                  if it settled now. A donation lowers what it asks of the pool.
-                                </>
-                              )
-                              : r.threat === null
-                              ? (
-                                <>
-                                  In <span className="whitespace-nowrap">{name}</span>{" "}
-                                  if the vote ended now. None of the donations to other initiatives
-                                  we checked would move it out. Other amounts may still do so. A
-                                  donation lowers what it asks of the pool.
-                                </>
-                              )
-                              : (
-                                <>
-                                  A donation of{" "}
-                                  <b className="font-semibold text-white">{usd(r.threat)}</b>{" "}
-                                  to another initiative could move it out of{" "}
-                                  <span className="whitespace-nowrap">{name}</span>{" "}
-                                  if the vote ended now. A donation lowers what it asks of the pool.
-                                </>
-                              )
+                            // What the amount picked in the form does; none picked: what
+                            // the row's figure says.
+                            lockSentence(r, isOpen ? amount : undefined, {
+                              name,
+                              figure,
+                              lockAmount,
+                              cover,
+                              suggested,
+                            })
                           )
                           : gap === null
                           ? (
@@ -602,12 +822,16 @@ export default function GiveList(
                               now. It still counts toward its goal.
                             </>
                           )
+                          : redPicked !== undefined &&
+                              redPicked !== redSteps[0]?.usd
+                          ? gapSentence(redPicked, redSteps, cover)
                           : (
                             <>
+                              A donation of{" "}
                               <b className="font-semibold text-white">
-                                {usd(steps?.length ? steps[0].usd : gap)}
+                                {wholeUsd(steps?.length ? steps[0].usd : gap!)}
                               </b>{" "}
-                              more brings it into{" "}
+                              to it brings it into{" "}
                               <span className="whitespace-nowrap">
                                 {steps?.length ? tierName(steps[0].tier) : to}
                               </span>{" "}
@@ -657,12 +881,13 @@ export default function GiveList(
                               <TestDonate
                                 slug={i.slug}
                                 suggested={suggested}
-                                preselect={Boolean(r.entry)}
+                                preselect={r.entry ? true : greyPick ?? false}
                                 onAmount={onAmount}
                                 onDonated={(usd) => onDonated?.(i.slug, usd)}
                                 badge={test.badge}
-                                accent={r.entry ? "red" : "green"}
+                                accent={r.entry ? "red" : "grey"}
                                 cap={cap}
+                                lockIn={lockAmount}
                               />
                             </Suspense>
                           )
@@ -678,11 +903,12 @@ export default function GiveList(
                                 onConfirmed={(r) =>
                                   r.amountUsd > 0 && onDonated?.(i.slug, r.amountUsd)}
                                 suggested={suggested}
-                                preselect={Boolean(r.entry)}
+                                preselect={r.entry ? true : greyPick ?? false}
                                 onAmount={onAmount}
                                 example={example}
-                                accent={r.entry ? "red" : "green"}
+                                accent={r.entry ? "red" : "grey"}
                                 cap={cap}
+                                lockIn={lockAmount}
                               />
                             </Suspense>
                           )
@@ -711,7 +937,7 @@ export default function GiveList(
                       {isOpen && effect}
                     </div>
                   </Reveal>
-                </li>
+                </motion.li>
               );
             })}
           </ul>

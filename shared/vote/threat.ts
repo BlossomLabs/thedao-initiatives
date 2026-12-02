@@ -1,18 +1,20 @@
-/** The green number: for each initiative the live tally funds in the tier settling now,
- * a checked single donation to another initiative that pushes it out of that tier
- * (null: none found, not a safety guarantee). Checks exact entry amounts and a $250
- * grid, refining hits to checked $10 amounts. Smaller threats can be missed.
- * Pure; browser and Deno. */
+/** The green number: the smallest $10-grid single donation elsewhere that pushes a
+ * funded initiative out of the settling tier. The normal tally uses certified formula
+ * intervals (threat-formula.ts); null excludes threats on that grid, not between its
+ * points. Custom tallies and explicit coarse steps retain the sampled research path.
+ * Donation suggestion positions remain heuristic; their displayed numbers are exact
+ * on the $10 grid. Pure; browser and Deno. */
 import { type ChainInputs, chainTally, stageLevel } from "./chain.ts";
 import { entries, maxWinningAsk } from "./entry.ts";
 import { drive, driveAsync, FINE, STEP, type Tally, withGift } from "./next-tier.ts";
+import { exactThreatSearch } from "./threat-formula.ts";
 
-/** The grid the number is searched on: $250. */
+/** The coarse sampling grid for the legacy/research path. Default calls use formulas. */
 export const THREAT_STEP = 250_000_000n;
 
-/** Keyed by every initiative the live tally funds in tier `first`: the smallest checked
- * donation found (a multiple of FINE) that pushes it out, or null when none was found.
- * A number is an upper bound on the true minimum; null does not prove safety. */
+/** Keyed by each initiative funded in tier `first`. A number is a displacing donation
+ * on the $10 grid (the minimum on normal calls); null never proves safety against
+ * off-grid donations. Sampled research calls may miss smaller on-grid threats too. */
 export type Threats = Map<number, bigint | null>;
 
 /** What tier `first` funds with `inp`; the later tiers don't change who stays in it. */
@@ -162,28 +164,41 @@ function* narrow(
   return hi * FINE;
 }
 
-/** Keyed by every initiative the live tally funds in tier `first`: a checked donation
- * elsewhere that pushes it out if the tier settled now. Entry probes and the `step`
- * grid are sampled, then hits refined to $10. Null means no threat found in these
- * checks; smaller threats and narrow danger ranges can be missed. */
+/** The smallest displacing donation on the $10 grid, for every funded initiative.
+ * Passing a custom tally or a nondefault coarse step selects the sampled research
+ * implementation instead; its values are checked witnesses, not proven minima. */
 export function threats(
   inp: ChainInputs,
   first: number,
   tally: Tally = chainTally,
   step: bigint = THREAT_STEP,
 ): Threats {
-  return drive(threatsSearch(inp, first, tally, step));
+  return drive(
+    tally === chainTally && step === THREAT_STEP
+      ? exactThreatSearch(inp, first)
+      : threatsSearch(inp, first, tally, step),
+  );
 }
 
-/** `threats`, handing the event loop back between tallies (after `sliceMs` of them). */
+/** The former scan, for reproducible benchmarks and research comparisons only. */
+export function sampledThreats(inp: ChainInputs, first: number): Threats {
+  return drive(threatsSearch(inp, first, chainTally, THREAT_STEP));
+}
+
+/** `threats`, handing the event loop back between certificates or sampled tallies. */
 export function threatsAsync(
   inp: ChainInputs,
   first: number,
   tally: Tally = chainTally,
-  sliceMs = 0,
+  sliceMs = 8,
   step: bigint = THREAT_STEP,
 ): Promise<Threats> {
-  return driveAsync(threatsSearch(inp, first, tally, step), sliceMs);
+  return driveAsync(
+    tally === chainTally && step === THREAT_STEP
+      ? exactThreatSearch(inp, first)
+      : threatsSearch(inp, first, tally, step),
+    sliceMs,
+  );
 }
 
 /** The first checked entry/grid amount (then by rival) given to another initiative
@@ -229,6 +244,9 @@ function* threatOfSearch(
   step: bigint,
 ): Generator<void, bigint | null | undefined> {
   checkStep(step);
+  if (tally === chainTally && step === THREAT_STEP) {
+    return (yield* exactThreatSearch(inp, first, { subject: x })).get(x);
+  }
   const green = inTier(tally, inp, first).has(x);
   yield;
   if (!green) return undefined;
@@ -257,21 +275,20 @@ export function threatOfAsync(
   opts: OneRow & { step?: bigint } = {},
 ): Promise<bigint | null | undefined> {
   const it = threatOfSearch(inp, first, x, opts.tally ?? chainTally, opts.step ?? THREAT_STEP);
-  return driveAsync(it, opts.sliceMs, opts.signal);
+  if (opts.signal?.aborted) return Promise.reject(opts.signal.reason);
+  return driveAsync(it, opts.sliceMs ?? 8, opts.signal);
 }
 
 /** A suggested donation to a green row and a checked threat after it (null: none found). */
 export type Jump = { usd: bigint; threat: bigint | null };
 
-/** Suggestions whose checked threat is higher than now or has no threat found; one when
- * the amounts coincide. Neither a minimum suggestion nor greater safety is guaranteed.
- * The predicates are treated as monotone to generate candidates, so each is a
- * binary search over the $1K grid below its cost, its checks made at $1K steps too:
- * "higher" limits amounts by the current witness; "no threat found" tries them all. Each chip's
- * number is then worked out at THREAT_STEP, as the server's; a chip whose number there
- * doesn't bear it out (a range narrower than $1k) is dropped. Only amounts whose number
- * was worked out are returned. None when no threat was found now, not green, or nothing below
- * its cost reaches either. Yields after every tally. */
+/** Suggestions whose threat is higher than now or has no threat on the $10 grid.
+ * Every normal-tally candidate uses the exact formulas; cache its value across the
+ * two predicates and the displayed result. Custom test tallies use sampled checks.
+ * The outer search still treats the predicates as monotone over $1K self-donations,
+ * which is unproved: these are verified improvements, not guaranteed first useful
+ * donations. None when there is no current threat, the subject is not green, or the
+ * search finds no improvement below its cost. Yields between certificates/tallies. */
 function* jumpsSearch(
   inp: ChainInputs,
   first: number,
@@ -283,6 +300,16 @@ function* jumpsSearch(
   const cap: bigint = now;
   const top = (inp.costs[x] - 1n) / STEP;
   if (top < 1n) return [];
+  const numbers = new Map<bigint, bigint | null | undefined>();
+  function* numberAt(k: bigint): Generator<void, bigint | null | undefined> {
+    if (!numbers.has(k)) {
+      numbers.set(
+        k,
+        yield* threatOfSearch(withGift(inp, x, k * STEP), first, x, tally, THREAT_STEP),
+      );
+    }
+    return numbers.get(k);
+  }
   // Per k (a gift of k × $1k): whether its checked threat is higher than now (or none found).
   // No threat found ranks above a finite witness for choosing suggestions.
   const higherAt = new Map<bigint, boolean>(), noThreatAt = new Map<bigint, boolean>();
@@ -293,6 +320,10 @@ function* jumpsSearch(
     return green ? given : null;
   }
   function* higher(k: bigint): Generator<void, boolean> {
+    if (tally === chainTally) {
+      const v = yield* numberAt(k);
+      return v === null || (v !== undefined && v > cap);
+    }
     if (!higherAt.has(k)) {
       if (noThreatAt.get(k)) higherAt.set(k, true);
       else {
@@ -310,6 +341,7 @@ function* jumpsSearch(
     return higherAt.get(k)!;
   }
   function* noThreat(k: bigint): Generator<void, boolean> {
+    if (tally === chainTally) return (yield* numberAt(k)) === null;
     if (!noThreatAt.has(k)) {
       if (higherAt.get(k) === false) noThreatAt.set(k, false);
       else {
@@ -341,10 +373,10 @@ function* jumpsSearch(
   if (up === null) return [];
   const upNoThreat = yield* noThreat(up);
   const sure = upNoThreat ? null : yield* candidate(up + 1n, noThreat);
-  // Each chip's number at THREAT_STEP.
+  // Reuse each candidate's exact result (the legacy scan for a custom test tally).
   const out: Jump[] = [];
   for (const k of sure === null ? [up] : [up, sure]) {
-    const v = yield* threatOfSearch(withGift(inp, x, k * STEP), first, x, tally, THREAT_STEP);
+    const v = yield* numberAt(k);
     if (v === undefined) continue;
     // Recheck every suggestion: no threat found, or a higher checked witness.
     if (k !== up ? v !== null : !(v === null || v > now)) continue;
@@ -373,9 +405,10 @@ export function jumpsAsync(
   x: number,
   opts: OneRow = {},
 ): Promise<Jump[]> {
+  if (opts.signal?.aborted) return Promise.reject(opts.signal.reason);
   return driveAsync(
     jumpsSearch(inp, first, x, opts.tally ?? chainTally),
-    opts.sliceMs,
+    opts.sliceMs ?? 8,
     opts.signal,
   );
 }

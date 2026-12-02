@@ -1,0 +1,139 @@
+{
+  "date": "Dec 2, 2026",
+  "runtime": "Deno 2.9.8, V8 15.0.245.2-rusty, Linux x86_64",
+  "method": "Sequential fresh processes; calculation time excludes module imports. Peak RSS includes runtime. All-row timings are medians of three runs; interaction timings are single cold runs.",
+  "fixtures": [
+    {
+      "initiatives": 60,
+      "voters": 101,
+      "subject": 13,
+      "scanMs": [
+        1849.084869,
+        2062.406818,
+        1829.721249
+      ],
+      "formulaMs": [
+        164.596971,
+        160.58988100000002,
+        175.530368
+      ],
+      "scanMedianMs": 1849.084869,
+      "formulaMedianMs": 164.596971,
+      "scanPeakRssKiB": 93956,
+      "formulaPeakRssKiB": 68444,
+      "stats": {
+        "windows": 94,
+        "intervals": 475,
+        "splits": 203,
+        "singletons": 15,
+        "payments": 8953,
+        "decisions": 4944,
+        "maxPending": 10,
+        "branches": 671
+      },
+      "interactions": {
+        "row": {
+          "ms": 83.79955499999997,
+          "peakRssKiB": 58420,
+          "maxSliceMs": 0
+        },
+        "typed": {
+          "ms": 79.75606300000001,
+          "peakRssKiB": 60388,
+          "maxSliceMs": 0
+        },
+        "jumps": {
+          "ms": 626.086721,
+          "peakRssKiB": 74744,
+          "maxSliceMs": 0
+        },
+        "slices": {
+          "ms": 157.45495999999997,
+          "peakRssKiB": 67144,
+          "maxSliceMs": 5.048688999999996
+        },
+        "async": {
+          "ms": 218.27879,
+          "peakRssKiB": 71928,
+          "maxSliceMs": 0
+        },
+        "jumpsBeforeExactCandidates": {
+          "ms": 1550.119142,
+          "peakRssKiB": 96084,
+          "maxSliceMs": 0
+        },
+        "jumps-async": {
+          "ms": 656.800503,
+          "peakRssKiB": 80616,
+          "maxSliceMs": 0
+        }
+      }
+    },
+    {
+      "initiatives": 96,
+      "voters": 101,
+      "subject": 81,
+      "scanMs": [
+        2952.503059,
+        3710.7462520000004,
+        2836.097278
+      ],
+      "formulaMs": [
+        240.559599,
+        275.367037,
+        247.466732
+      ],
+      "scanMedianMs": 2952.503059,
+      "formulaMedianMs": 247.466732,
+      "scanPeakRssKiB": 126444,
+      "formulaPeakRssKiB": 69616,
+      "stats": {
+        "windows": 98,
+        "intervals": 590,
+        "splits": 264,
+        "singletons": 12,
+        "payments": 18819,
+        "decisions": 8187,
+        "maxPending": 11,
+        "branches": 1213
+      },
+      "interactions": {
+        "row": {
+          "ms": 92.668046,
+          "peakRssKiB": 64556,
+          "maxSliceMs": 0
+        },
+        "typed": {
+          "ms": 90.13143799999997,
+          "peakRssKiB": 57904,
+          "maxSliceMs": 0
+        },
+        "jumps": {
+          "ms": 808.758138,
+          "peakRssKiB": 87024,
+          "maxSliceMs": 0
+        },
+        "slices": {
+          "ms": 277.124682,
+          "peakRssKiB": 71588,
+          "maxSliceMs": 9.748773999999997
+        },
+        "async": {
+          "ms": 348.10064,
+          "peakRssKiB": 69860,
+          "maxSliceMs": 0
+        },
+        "jumpsBeforeExactCandidates": {
+          "ms": 6293.483888000001,
+          "peakRssKiB": 136500,
+          "maxSliceMs": 0
+        },
+        "jumps-async": {
+          "ms": 1592.693149,
+          "peakRssKiB": 88772,
+          "maxSliceMs": 0
+        }
+      }
+    }
+  ]
+}

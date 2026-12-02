@@ -17,9 +17,11 @@ import StickyAside from "~/components/layout/StickyAside";
 import { Button, LinkButton } from "~/components/ui/Button";
 import { boardKey, useBoard } from "~/hooks/use-board";
 import { useThreatJumps } from "~/hooks/use-threat-jumps";
+import { useLockIn } from "~/hooks/use-lock-in";
 import {
   askOf,
   coveredProjects,
+  coverOf,
   dollars,
   servedAsks,
   splitResults,
@@ -118,17 +120,6 @@ function inputsKey(inputs: LiveInputsJson): string {
   return `${s.length}:${(h >>> 0).toString(36)}`;
 }
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
-
-/** Voters should expect B-Tier may be empty: it only funds what the pool has left. Said
- * once something above it is funded: before that, nothing anywhere is. */
-export const tierBEmpty = (rv: RoundView) => {
-  const live = Object.values(rv.live.tiers ?? {});
-  const fundedAbove = live.length > 0 ||
-    rv.tiers.some((t) => t.status === "settled" && t.funded.length > 0);
-  return fundedAbove && rv.tiers.find((t) => t.tier === "B")?.status !== "settled" &&
-    !live.includes("B");
-};
-const TIER_B_NOTE = " · B-Tier: nothing funded yet, the pool may not reach it.";
 
 /** The vote results. The real vote's are on `/vote`, a test vote's are on `/vote-test`
  * (voters only), and examples of them at `/vote-test/results/<moment>` (`example`: a fictional
@@ -254,7 +245,13 @@ export default function VoteResults(
     const below = Object.entries(give).flatMap(([slug, entry]) => {
       const card = bySlug.get(slug);
       return card && !coveredNow.has(slug)
-        ? [{ card, askUsd: askOf(R, asks, slug), entry, now: result.tiers[slug] }]
+        ? [{
+          card,
+          askUsd: askOf(R, asks, slug),
+          coverUsd: coverOf(R, asks, slug),
+          entry,
+          now: result.tiers[slug],
+        }]
         : [];
     });
     const ahead = [...result.provisional].flatMap((slug) => {
@@ -264,6 +261,7 @@ export default function VoteResults(
       return [{
         card,
         askUsd: askOf(R, asks, slug),
+        coverUsd: coverOf(R, asks, slug),
         threat: t === undefined ? undefined : t === null ? null : dollars(t),
         now: tier,
       }];
@@ -474,6 +472,37 @@ export default function VoteResults(
     slugs.filter(workable).map((s) => R.slugs.indexOf(s)).filter((c) => c >= 0);
   const openGreen = open !== undefined && rowOf(open) !== undefined && !rowOf(open)!.entry;
   const openC = openGreen ? R.slugs.indexOf(open!) : -1;
+  const openCandidate = open !== undefined && rowOf(open) ? R.slugs.indexOf(open) : -1;
+  // The server's lock-ins, worked out on these same inputs unless marked stale.
+  const serverLock = rv?.live.aheadStale ? undefined : rv?.live.lock;
+  const serverLocks = useMemo(
+    () =>
+      serverLock &&
+      new Map(
+        Object.entries(serverLock).flatMap(([slug, v]) => {
+          const c = R.slugs.indexOf(slug);
+          return c < 0 ? [] : [[c, v ?? undefined] as const];
+        }),
+      ),
+    [serverLock, R],
+  );
+  const lockIn = useLockIn({
+    key: figures,
+    inputs: liveInputs,
+    subject: openCandidate >= 0 ? openCandidate : undefined,
+    subjects: [...greenOrder.visible, ...greenOrder.rest]
+      .map((s) => R.slugs.indexOf(s)).filter((c) => c >= 0),
+    enabled: !rv?.live.aheadStale,
+    seed: serverLocks,
+  });
+  const locksBySlug = useMemo(
+    () => new Map([...lockIn.values].map(([c, value]) => [R.slugs[c], value] as const)),
+    [lockIn.values, R],
+  );
+  const shownBySlug = useMemo(
+    () => new Map([...lockIn.shown].map(([c, value]) => [R.slugs[c], value] as const)),
+    [lockIn.shown, R],
+  );
   // The amount in whole dollars, below the row's whole ask (all of it: covered, no number).
   const whole = Math.round(given);
   const typedNow = openGreen && liveRun && openC >= 0 && whole > 0 &&
@@ -648,7 +677,6 @@ export default function VoteResults(
                 </span>
               )
               : `(${usd(pool)})`}
-            {rv && tierBEmpty(rv) && TIER_B_NOTE}
           </>
 
       }
@@ -791,6 +819,9 @@ export default function VoteResults(
             steps={steps}
             onGreenOrder={onGreenOrder}
             jumps={jumpsBySlug}
+            lockIn={lockIn}
+            locks={locksBySlug}
+            shownLocks={shownBySlug}
             amount={given}
           />
         </div>

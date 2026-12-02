@@ -26,6 +26,19 @@ export const askOf = (
   return ask === undefined ? undefined : dollars(ask);
 };
 
+/** Whole dollars covering the exact ask. Round before converting to display cents,
+ * so e.g. $20.000001 is covered by $21, not $20. */
+export const coverOf = (
+  round: { slugs: string[] },
+  asks: string[] | undefined,
+  slug: string,
+): number | undefined => {
+  const ask = asks?.[round.slugs.indexOf(slug)];
+  if (ask === undefined) return undefined;
+  const usd = Number((BigInt(ask) + 999_999n) / 1_000_000n);
+  return Number.isSafeInteger(usd) ? usd : undefined;
+};
+
 export type ResultRow = { card: Card; finalUsd: number; tier?: Tier };
 
 /** Funded = an award in a settled tier: tier order, then the order the tally funded them. */

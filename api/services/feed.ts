@@ -78,6 +78,20 @@ const TOKEN_LIST = [
     .map(([symbol, [address, decimals]]) => ({ symbol, address, decimals })),
 ];
 
+/** What a feed entry takes from its board card: it moves with prices and donations, so a
+ * stored feed takes it from the board at every read (liveFeed). */
+export function liveFields(card: Card) {
+  return {
+    status: (card.funded ? "funded" : card.vote === "ballot" ? "ballot" : "open") as FeedInitiative[
+      "status"
+    ],
+    goalUsd: card.initiative.goalUsd,
+    raisedUsd: Math.round(card.summary.total * 100) / 100,
+    pctFunded: card.pct,
+    backers: card.backers,
+  };
+}
+
 export function feedInitiative(
   origin: string,
   r: Initiative,
@@ -93,12 +107,8 @@ export function feedInitiative(
     title: r.title,
     type: r.type,
     categories: categoriesOf(r).map((s) => ({ slug: s, label: categoryOf(s)!.label })),
-    status: card.funded ? "funded" : card.vote === "ballot" ? "ballot" : "open",
     summary: r.summary,
-    goalUsd: r.goalUsd,
-    raisedUsd: Math.round(card.summary.total * 100) / 100,
-    pctFunded: card.pct,
-    backers: card.backers,
+    ...liveFields(card),
     recipientTeam: r.type === "grant" && r.recipientTeam ? r.recipientTeam : null,
     recipientUrl: r.type === "grant" && r.recipientUrl ? r.recipientUrl : null,
     durationMonths: r.durationMonths ?? null,
@@ -159,9 +169,13 @@ export async function buildFeed(
     const r = byId.get(card.initiative.id);
     return r ? [feedInitiative(origin, r, card, summaries[i].pledges)] : [];
   });
+  return feedOf(initiatives, deps.now());
+}
+
+function feedOf(initiatives: FeedInitiative[], now: number): Feed {
   return {
     schemaVersion: FEED_SCHEMA_VERSION,
-    generatedAt: new Date(deps.now() * 1000).toISOString(),
+    generatedAt: new Date(now * 1000).toISOString(),
     count: initiatives.length,
     totals: {
       goalUsd: initiatives.reduce((n, x) => n + x.goalUsd, 0),
@@ -172,6 +186,23 @@ export async function buildFeed(
     },
     initiatives,
   };
+}
+
+/** A stored feed with the board's numbers, order and donation switch of now; null when a
+ * card has no entry in it (built before that initiative was approved): build it again. */
+export function liveFeed(base: Feed, cards: Card[], now: number): Feed | null {
+  const bySlug = new Map(base.initiatives.map((x) => [x.slug, x]));
+  const initiatives: FeedInitiative[] = [];
+  for (const card of cards) {
+    const x = bySlug.get(card.initiative.slug);
+    if (!x) return null;
+    initiatives.push({
+      ...x,
+      ...liveFields(card),
+      donate: x.donate && { ...x.donate, enabled: card.donationsEnabled },
+    });
+  }
+  return feedOf(initiatives, now);
 }
 
 const typeName = (t: string) => (t === "grant" ? "Grant" : "RFP");

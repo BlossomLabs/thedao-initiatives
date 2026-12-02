@@ -8,7 +8,14 @@ import { type Context, Hono } from "hono";
 import { encodeHex } from "@std/encoding/hex";
 import type { Deps, Vars } from "../middleware/context.ts";
 import { type BoardCache, readBoard } from "./board.ts";
-import { buildFeed, type Feed, filterFeed, llmsFull, llmsIndex } from "../services/feed.ts";
+import {
+  buildFeed,
+  type Feed,
+  filterFeed,
+  liveFeed,
+  llmsFull,
+  llmsIndex,
+} from "../services/feed.ts";
 import { FEED_JSON_SCHEMA } from "../services/feed-schema.ts";
 import { voteLlms } from "../services/vote-llms.ts";
 import { currentVote } from "../services/vote-active.ts";
@@ -25,9 +32,12 @@ export const FEED_PATHS = [
   "/api/initiatives.schema.json",
 ] as const;
 
-/** How long a built feed serves: in an isolate's memory and as the KV copy every
- * isolate shares. Also the HTTP max-age: agents need no finer freshness. */
+/** The HTTP max-age: agents need no finer freshness. */
 export const FEED_TTL_SECS = 300;
+/** How long a built feed's text serves, as the KV copy every isolate shares (each read
+ * checks its head): every write through the API drops it, and its numbers come from the
+ * board at each read (liveFeed). Building it reads every approved row (~240 units). */
+export const FEED_BASE_SECS = 3600;
 
 /**
  * One feed per origin (prod and preview hosts write their own URLs). A read is
@@ -39,43 +49,62 @@ export const FEED_TTL_SECS = 300;
  */
 export function createFeedCache(deps: Deps, board: BoardCache) {
   const { db, now, log } = deps;
-  const saved = new Map<string, { feed: Feed; until: number }>();
+  /** The text this isolate last parsed, by the stored bytes it came from (the snapshot
+   * store hands back the same bytes while the copy's generation holds). Every read checks
+   * the stored copy's head, so a write's drop reaches every isolate at once. `until`: a
+   * build that could not be stored serves here alone, for FEED_TTL_SECS. */
+  const saved = new Map<string, { feed: Feed; bytes?: Uint8Array; until: number }>();
   const inflight = new Map<string, Promise<Feed>>();
-  const load = async (origin: string, key: string): Promise<Feed> => {
-    const stored = await db.snapshots.get("feed", origin).catch((e) => {
+  const load = async (origin: string, key: string, build = false): Promise<Feed> => {
+    const stored = build ? null : await db.snapshots.get("feed", origin).catch((e) => {
       log(`feed snapshot read failed: ${String(e)}`);
       return null;
     });
+    const mine = saved.get(key);
     if (stored) {
+      if (mine?.bytes === stored.bytes) return mine.feed;
       const feed = JSON.parse(new TextDecoder().decode(await gunzip(stored.bytes))) as Feed;
-      saved.set(key, { feed, until: stored.until });
+      saved.set(key, { feed, bytes: stored.bytes, until: 0 });
       return feed;
     }
+    if (!build && mine && !mine.bytes && now() < mine.until) return mine.feed;
+    // Read before building: a write's drop since then refuses this copy, which may hold
+    // the text from before that write.
+    const epoch = await db.snapshots.epoch("feed");
     const feed = await buildFeed(deps, origin, (await readBoard(deps, board)).cards);
-    saved.set(key, { feed, until: now() + FEED_TTL_SECS });
+    let kept = false;
     try {
       const bytes = await gzip(new TextEncoder().encode(JSON.stringify(feed)));
-      if (!await db.snapshots.set("feed", origin, bytes, FEED_TTL_SECS)) {
-        log(`feed snapshot not stored: ${bytes.length} bytes gzipped is over the cap`);
+      kept = await db.snapshots.set("feed", origin, bytes, FEED_BASE_SECS, epoch);
+      if (!kept) {
+        log(`feed snapshot not stored: dropped since, or ${bytes.length} bytes over the cap`);
       }
     } catch (e) {
       log(`feed snapshot write failed: ${String(e)}`);
     }
+    saved.set(key, { feed, until: kept ? 0 : now() + FEED_TTL_SECS });
     return feed;
   };
+  const base = (origin: string, key: string, build = false): Promise<Feed> => {
+    const id = build ? `${key}:build` : key;
+    let p = inflight.get(id);
+    if (!p) {
+      p = load(origin, key, build).finally(() => {
+        if (inflight.get(id) === p) inflight.delete(id);
+      });
+      inflight.set(id, p);
+    }
+    return p;
+  };
   return {
+    /** The feed's text as built, with the board's numbers of now. */
     async get(origin: string): Promise<Feed> {
       const key = `${await datasetGeneration(db.kv)}:${origin}`;
-      const s = saved.get(key);
-      if (s && now() < s.until) return Promise.resolve(s.feed);
-      let p = inflight.get(key);
-      if (!p) {
-        p = load(origin, key).finally(() => {
-          if (inflight.get(key) === p) inflight.delete(key);
-        });
-        inflight.set(key, p);
-      }
-      return p;
+      const [feed, { cards }] = await Promise.all([base(origin, key), readBoard(deps, board)]);
+      return liveFeed(feed, cards, now()) ??
+        // A card the stored text lacks: it was built before that initiative was approved.
+        liveFeed(await base(origin, key, true), cards, now()) ??
+        await buildFeed(deps, origin, cards);
     },
     /** After a write: this isolate's copies and the shared KV copy. */
     async clear(): Promise<void> {

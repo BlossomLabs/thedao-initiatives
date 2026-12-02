@@ -4,6 +4,8 @@ import { createApp } from "../app.ts";
 import { createStaticSite } from "../site.ts";
 import { ADMIN, harness, PLAIN, SAFE_ADDR, testConnection } from "./app-helpers.ts";
 import { minimalSubmission, revisionBody } from "./fixtures.ts";
+import { K } from "../db/keys.ts";
+import type { Initiative } from "../db/types.ts";
 import { FEED_JSON_SCHEMA } from "../services/feed-schema.ts";
 import { parseInitiativeFile } from "../services/content.ts";
 import { NO_ROUND } from "../../shared/vote/manifest.ts";
@@ -217,12 +219,13 @@ Deno.test("markdown file: feed facts in front matter, still syncs back, approved
   }
 });
 
-Deno.test("feed cache: built once and shared through KV, dropped by a write, aged out elsewhere", async () => {
+Deno.test("feed cache: built once and shared through KV, its numbers from the board, dropped by a write", async () => {
   const t = await setup();
   try {
-    const count = async (app = t.app) =>
-      ((await (await app.request(HOST + "/api/initiatives.json", undefined, testConnection()))
-        .json()) as { count: number }).count;
+    const feed = async (app = t.app) =>
+      (await (await app.request(HOST + "/api/initiatives.json", undefined, testConnection()))
+        .json()) as { count: number; initiatives: { slug: string; title: string }[] };
+    const count = async (app = t.app) => (await feed(app)).count;
     const stored = async () => {
       let n = 0;
       for await (const _ of t.h.kv.list({ prefix: ["snapshot", "feed"] })) n++;
@@ -230,8 +233,15 @@ Deno.test("feed cache: built once and shared through KV, dropped by a write, age
     };
     assertEquals(await count(), 2);
     assertEquals(await stored(), 2, "a head and one gzipped chunk");
-    // Another isolate (same KV, empty memory) serves the stored copy, not a build.
+    // Another isolate (same KV, empty memory) serves the stored text, not a build: a row
+    // changed behind the cache keeps its old text there.
     const other = createApp(t.h.deps);
+    const row = (await t.h.kv.get<Initiative>(K.initiative(t.live.id))).value!;
+    await t.h.kv.set(K.initiative(t.live.id), { ...row, title: "Retitled behind the cache" });
+    const title = async (app = t.app) =>
+      (await feed(app)).initiatives.find((x) => x.slug === t.live.slug)?.title;
+    assertEquals(await title(other), row.title);
+    // A card the stored text lacks (approved behind the cache) builds it again.
     await t.h.db.initiatives.insert({
       ...revisionBody(minimalSubmission(10_000)),
       title: "Added behind the cache",
@@ -239,7 +249,9 @@ Deno.test("feed cache: built once and shared through KV, dropped by a write, age
       status: "approved",
       categories: ["opsec"],
     });
-    assertEquals(await count(other), 2);
+    t.h.clock.now += 6; // past the board's own 5 s copy
+    assertEquals(await count(other), 3);
+    assertEquals(await title(other), "Retitled behind the cache");
     // A write through the API drops this isolate's memory and the shared copy.
     const admin = await t.h.mint(ADMIN, true);
     const res = await t.req(`/api/admin/initiatives/${t.live.id}/pledges`, {
@@ -251,10 +263,79 @@ Deno.test("feed cache: built once and shared through KV, dropped by a write, age
     // Only the head goes (no list of the chunks); they expire on their own.
     assertEquals(await t.h.db.snapshots.get("feed", new URL(HOST).origin), null);
     assertEquals(await count(), 3);
-    // The other isolate keeps its memory until its window ends.
-    assertEquals(await count(other), 2);
-    t.h.clock.now += 301;
-    assertEquals(await count(other), 3);
+    // Another isolate sees the drop at once, not after its own window: a text changed
+    // since (an admin's edit, a takedown) never outlives a write there.
+    await t.h.kv.set(K.initiative(t.live.id), { ...row, title: "Edited by an admin" });
+    const edit = await t.req(`/api/admin/initiatives/${t.live.id}/pledges`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${admin}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ company: "Acme Two", amount: 5 }),
+    });
+    assertEquals(edit.status, 201);
+    assertEquals(await title(other), "Edited by an admin");
+  } finally {
+    await t.close();
+  }
+});
+
+Deno.test("feed cache: the stored text takes the board's numbers of now; a comment keeps it", async () => {
+  const t = await setup();
+  try {
+    type Item = { slug: string; title: string; raisedUsd: number; pctFunded: number };
+    const item = async () =>
+      ((await (await t.req("/api/initiatives.json")).json()) as { initiatives: Item[] })
+        .initiatives.find((x) => x.slug === t.live.slug)!;
+    const before = await item();
+    // Behind the cache: the text stays as stored, the numbers move with the board.
+    const row = (await t.h.kv.get<Initiative>(K.initiative(t.live.id))).value!;
+    await t.h.kv.set(K.initiative(t.live.id), { ...row, title: "Retitled behind the cache" });
+    await t.h.db.pledges.add(t.live.id, {
+      company: "Late Labs",
+      amountUsd: 10_000,
+      status: "pledged",
+      note: "",
+      url: "",
+      logoCid: "",
+    });
+    t.h.clock.now += 6; // past the board's own 5 s copy
+    const after = await item();
+    assertEquals(after.title, before.title);
+    assert(after.raisedUsd > before.raisedUsd, `${before.raisedUsd} -> ${after.raisedUsd}`);
+    assert(after.pctFunded > before.pctFunded);
+    // A comment shows on neither the board nor the feeds: the stored copy stays.
+    const posted = await t.req(`/api/initiatives/${t.live.slug}/comments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ initiativeId: t.live.id, body: "A question", name: "Reader" }),
+    });
+    assert(posted.ok, String(posted.status));
+    assert(await t.h.db.snapshots.get("feed", new URL(HOST).origin));
+  } finally {
+    await t.close();
+  }
+});
+
+Deno.test("feed cache: a build a write overtook is not stored", async () => {
+  const t = await setup();
+  try {
+    const origin = new URL(HOST).origin;
+    // A write lands (and drops the copy) while a build is reading the rows.
+    const list = t.h.db.initiatives.list;
+    let wrote = false;
+    t.h.db.initiatives.list = async (...a: Parameters<typeof list>) => {
+      const rows = await list(...a);
+      if (!wrote) {
+        wrote = true;
+        await t.h.db.snapshots.drop("feed", origin);
+      }
+      return rows;
+    };
+    assertEquals(
+      (await (await t.req("/api/initiatives.json")).json() as { count: number }).count,
+      2,
+    );
+    assertEquals(await t.h.db.snapshots.get("feed", origin), null);
+    t.h.db.initiatives.list = list;
   } finally {
     await t.close();
   }

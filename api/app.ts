@@ -60,6 +60,9 @@ const NO_CARD_WRITES = [
   "/api/vote-test/",
 ];
 
+/** Comments show on neither the board nor the feeds: writing one drops neither copy. */
+const COMMENT_WRITES = /^\/api\/(?:initiatives\/[^/]+\/comments$|comments\/)/;
+
 /** Whether an initiative's page is for search engines, kept a minute per isolate: the page
  * shell's only use of KV. A write clears it, like the board's copy. */
 function robotsCache(deps: Deps, ttlMs = 60_000) {
@@ -198,7 +201,8 @@ export function createApp(
       const refused = !failed && c.res.status >= 400 && c.res.status < 500;
       if (
         !["GET", "HEAD", "OPTIONS"].includes(c.req.method) && !refused &&
-        !NO_CARD_WRITES.some((p) => c.req.path.startsWith(p))
+        !NO_CARD_WRITES.some((p) => c.req.path.startsWith(p)) &&
+        !COMMENT_WRITES.test(c.req.path)
       ) {
         boardCache.clear();
         robots.clear();

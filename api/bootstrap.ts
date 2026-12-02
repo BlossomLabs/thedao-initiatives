@@ -100,9 +100,11 @@ export async function createServer(siteOptions?: SiteOptions) {
   // The change log's job shares no read with the requests: a memo joins reads in flight.
   const jobMemo = memos(() => ({ ...stateSourceMemo(), blockTimes: new Map() }));
   await migrateVoteSettings(db);
-  const activeVote = (environment: "production" | "test", memoFor = siteMemo) =>
+  const activeVote = (environment: "production" | "test", memoFor = siteMemo, strict = false) =>
     createActiveVote({
       environment,
+      strict,
+      log,
       read: () => db.meta.get<VoteRoundSetting>(voteSettingKey(environment)),
       refresh: async (m) => {
         const next = await refreshVoteManifest(m, voteRpcUrl(m), {
@@ -169,8 +171,8 @@ export async function createServer(siteOptions?: SiteOptions) {
     voteRound: activeVote("production"),
     testVoteRound: activeVote("test"),
     changesRounds: {
-      production: activeVote("production", jobMemo),
-      test: activeVote("test", jobMemo),
+      production: activeVote("production", jobMemo, true),
+      test: activeVote("test", jobMemo, true),
     },
   };
   // Load the image decoder before the first upload asks for it.

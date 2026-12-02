@@ -1,4 +1,5 @@
 import { transientVoteKey } from "../db/dataset.ts";
+import { HttpError } from "../lib/errors.ts";
 import { type VoteEnvironment, voteEnvironment } from "../../shared/vote/environment.ts";
 import { roundKey } from "../../shared/vote/keys.ts";
 import type { Db } from "../db/mod.ts";
@@ -52,11 +53,38 @@ export const roundOf = (s: VoteRoundSetting | null | undefined): SetRound | unde
 
 /** How long an isolate trusts its copy of the setting (admins on another isolate). */
 const FRESH_MS = 5_000;
+/** How long a request waits for the chain's copy of the manifest: past it, the request
+ * fails at once (an RPC that hangs mustn't hang every vote request). */
+export const REFRESH_WAIT_MS = 2_000;
+
+/** What a request asks of the round it reads. */
+export type ActiveVoteOptions = {
+  /** Never wait for the chain: the last manifest read from it, else the stored one. Only
+   * for reads a stale manifest can't mislead (the change log: its key and slugs). */
+  stale?: boolean;
+};
+
+/** The round's manifest can't be read from the chain now: failed, or slower than the wait. */
+const unavailable = () =>
+  new HttpError(503, "The vote can't be read from the chain right now; try again in a moment.", {
+    code: "chain_unavailable",
+  });
+
+/** A refresh that failed (not the read of the stored setting). */
+class RefreshFailed extends Error {}
+
+/** Same round at the same config revision: the last manifest read from the chain stands for it. */
+const sameRound = (a: VoteManifest, b: VoteManifest) =>
+  a.chainId === b.chainId && a.contract.toLowerCase() === b.contract.toLowerCase() &&
+  a.configRevision === b.configRevision && a.configAnchor?.hash === b.configAnchor?.hash;
 
 /**
  * The round the site runs now, as admins set it (none: no vote), with their pool note.
  * One VoteRound is built per manifest and kept, so its caches outlive requests; the
- * setting is re-read at most every few seconds.
+ * setting is re-read at most every few seconds, and its manifest refreshed from the
+ * chain. It fails closed: a refresh that fails or outlasts the wait is a 503 (the
+ * requests on the same refresh after it don't wait again). `stale` reads don't wait;
+ * `strict` (the change log's job) waits as long as the refresh takes.
  */
 export function createActiveVote(o: {
   environment?: VoteEnvironment;
@@ -64,9 +92,26 @@ export function createActiveVote(o: {
   build: (m: VoteManifest) => VoteRound;
   refresh?: (m: VoteManifest) => Promise<VoteManifest>;
   clock?: () => number;
+  strict?: boolean;
+  waitMs?: number;
+  log?: (msg: string) => void;
 }) {
   const clock = o.clock ?? Date.now;
-  let setting: { at: number; value: Promise<VoteRoundSetting | null> } | null = null;
+  const waitMs = o.waitMs ?? REFRESH_WAIT_MS;
+  type Setting = {
+    at: number;
+    /** The admins' setting as stored. */
+    stored: Promise<VoteRoundSetting | null>;
+    /** The same, its manifest read from the chain. */
+    value: Promise<VoteRoundSetting | null>;
+    /** `value` settled. */
+    done: boolean;
+    /** A request gave up waiting for `value`: the next ones don't wait for it again. */
+    late: boolean;
+  };
+  let setting: Setting | null = null;
+  /** The last manifest read from the chain. */
+  let good: VoteManifest | undefined;
   const built = new Map<string, VoteRound>();
   const roundFor = (m: VoteManifest) => {
     const key = JSON.stringify(m);
@@ -78,17 +123,60 @@ export function createActiveVote(o: {
     }
     return r;
   };
-  const active = async (): Promise<VoteRound | undefined> => {
-    if (!setting || clock() - setting.at >= FRESH_MS) {
-      const value = o.read().then(async (s) => {
-        const set = roundOf(s);
-        if (!s || !set || !o.refresh) return s;
-        const manifest = await o.refresh(set.manifest);
-        return { ...s, round: { ...set, manifest } };
+  const start = (): Setting => {
+    const stored = o.read();
+    const value = stored.then(async (s) => {
+      const set = roundOf(s);
+      if (!s || !set || !o.refresh) return s;
+      const manifest = await o.refresh(set.manifest).catch((e) => {
+        throw new RefreshFailed("vote manifest refresh failed", { cause: e });
       });
-      setting = { at: clock(), value };
-    }
-    const s = await setting.value;
+      good = manifest;
+      return { ...s, round: { ...set, manifest } };
+    });
+    const next: Setting = { at: clock(), stored, value, done: false, late: false };
+    value.then(
+      () => (next.done = true),
+      (e) => {
+        next.done = true;
+        if (!(e instanceof RefreshFailed)) return;
+        const c = e.cause;
+        // One line, no URL (an RPC's carries its key).
+        const why = (c instanceof Error ? c.message.split("\n")[0] : String(c))
+          .replace(/\bhttps?:\/\/\S+/g, "<url>");
+        o.log?.(`vote round: the chain's manifest can't be read (${why})`);
+      },
+    );
+    return next;
+  };
+  /** The stored setting with the last manifest read from the chain for its round. */
+  const fallback = async (s: Setting) => {
+    const stored = await s.stored;
+    const set = roundOf(stored);
+    if (!stored || !set || !good || !sameRound(good, set.manifest)) return stored;
+    return { ...stored, round: { ...set, manifest: good } };
+  };
+  const closed = (e: unknown): never => {
+    throw e instanceof RefreshFailed ? unavailable() : e;
+  };
+  const settingNow = async (s: Setting, opts: ActiveVoteOptions) => {
+    if (o.strict || !o.refresh) return s.value;
+    if (opts.stale) return s.done ? s.value.catch(() => fallback(s)) : fallback(s);
+    if (s.done) return s.value.catch(closed);
+    if (s.late) throw unavailable();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = Symbol();
+    const first = await Promise.race([
+      s.value.catch(closed),
+      new Promise<typeof late>((ok) => (timer = setTimeout(() => ok(late), waitMs))),
+    ]).finally(() => clearTimeout(timer));
+    if (first !== late) return first as VoteRoundSetting | null;
+    s.late = true;
+    throw unavailable();
+  };
+  const active = async (opts: ActiveVoteOptions = {}): Promise<VoteRound | undefined> => {
+    if (!setting || clock() - setting.at >= FRESH_MS) setting = start();
+    const s = await settingNow(setting, opts);
     const m = roundOf(s)?.manifest;
     if (!m) return undefined;
     if (o.environment && voteEnvironment(m) !== o.environment) {
@@ -105,8 +193,11 @@ export function createActiveVote(o: {
 }
 
 /** The vote round now, or undefined when none is deployed. */
-export const currentVote = async (deps: Pick<Deps, "vote" | "voteRound" | "voteEnvironment">) => {
-  const round = deps.voteRound ? await deps.voteRound() : deps.vote;
+export const currentVote = async (
+  deps: Pick<Deps, "vote" | "voteRound" | "voteEnvironment">,
+  opts?: ActiveVoteOptions,
+) => {
+  const round = deps.voteRound ? await deps.voteRound(opts) : deps.vote;
   if (round && deps.voteEnvironment && voteEnvironment(round.manifest) !== deps.voteEnvironment) {
     return undefined;
   }

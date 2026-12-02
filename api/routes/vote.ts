@@ -12,7 +12,7 @@ import { kvStateCache, type VoteRound } from "../services/vote-chain.ts";
 import { roundPrefix } from "../services/vote-checkpoint.ts";
 import { RelayBudgetError } from "../services/vote-relay-policy.ts";
 import { changeJson, changeLog, LogBusy } from "../services/vote-change-log.ts";
-import { currentVote } from "../services/vote-active.ts";
+import { type ActiveVoteOptions, currentVote } from "../services/vote-active.ts";
 import { etagOf, matchesEtag } from "./feeds.ts";
 import { chainStates, type StateSource } from "../../shared/vote/chain-states.ts";
 import {
@@ -271,8 +271,8 @@ type KnownFinal = { key: string; at: number; final: FinalJson };
 
 export function voteRoutes(deps: Deps) {
   const r = new Hono<Vars>();
-  const dc = async (): Promise<VoteRound> => {
-    const d = await currentVote(deps);
+  const dc = async (opts?: ActiveVoteOptions): Promise<VoteRound> => {
+    const d = await currentVote(deps, opts);
     if (!d) throw fail(503, "off", "No vote is deployed right now.");
     return d;
   };
@@ -906,7 +906,8 @@ export function voteRoutes(deps: Deps) {
     if (after === null || size === null || size < 1 || size > 500) {
       throw fail(400, "bad_query", "after is a moment (0 or more), limit is 1 to 500.");
     }
-    const d = await dc();
+    // The log is in KV: it never waits for the chain's copy of the manifest.
+    const d = await dc({ stale: true });
     const page = await recentChanges(d, after, size).catch((e) => {
       if (!(e instanceof LogBusy)) throw e;
       throw fail(503, "busy", "The log is being written; try again in a moment.");

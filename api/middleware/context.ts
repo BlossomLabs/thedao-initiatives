@@ -10,6 +10,12 @@ import type { Funding } from "../services/funding.ts";
 import type { Admins } from "../services/admins.ts";
 import type { Maintenance } from "../services/maintenance.ts";
 import type { VoteRound } from "../services/vote-chain.ts";
+import type { ActiveVoteOptions } from "../services/vote-active.ts";
+
+/** The round admins set, re-read every few seconds (services/vote-active.ts). */
+export type VoteRoundResolver =
+  & ((opts?: ActiveVoteOptions) => Promise<VoteRound | undefined>)
+  & { forget?: () => void };
 
 export interface Deps {
   db: Db;
@@ -32,7 +38,7 @@ export interface Deps {
   /** A fixed vote round (tests); absent until a contract is deployed (routes answer 503). */
   vote?: VoteRound;
   voteEnvironment?: import("../../shared/vote/environment.ts").VoteEnvironment;
-  testVoteRound?: (() => Promise<VoteRound | undefined>) & { forget?: () => void };
+  testVoteRound?: VoteRoundResolver;
   /** The rounds as the change log's job reads them (services/vote-changes-job.ts): through
    * reads of its own, so that no request waits for its reads or fails with them. */
   changesRounds?: Record<
@@ -41,7 +47,7 @@ export interface Deps {
   >;
   /** Production resolver, or the environment resolver in a scoped request.
    * Wins over the fixed test dependency `vote`; use `currentVote(deps)`. */
-  voteRound?: (() => Promise<VoteRound | undefined>) & { forget?: () => void };
+  voteRound?: VoteRoundResolver;
   /** Handed work a request starts but doesn't wait for (the vote's gap to the next
    * tier). Absent, it just runs; tests collect it so they can wait for it. */
   background?: (work: Promise<unknown>) => void;

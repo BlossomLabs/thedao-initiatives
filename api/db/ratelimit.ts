@@ -21,6 +21,54 @@ export async function bumpCounter(
   return Number.MAX_SAFE_INTEGER;
 }
 
+/**
+ * `bumpCounter` for many callers at once: bumps of a key that arrive while one is in flight
+ * wait and go together as the next, one read and one write for all of them. A page that
+ * asks for a dozen names at once sent a dozen bumps of one bucket, which conflicted and
+ * re-read up to eight times each (and past that read as over the limit). Each caller still
+ * gets its own count, so a cap holds exactly as before.
+ */
+export function batchedCounter(kv: Deno.Kv, maxAttempts = 8) {
+  type Batch = { waiting: ((count: number) => void)[]; expireInMs: number };
+  /** Per key: the batch whose bump is in flight finishes before the next one starts. */
+  const queued = new Map<string, { next: Batch | null }>();
+  const run = async (id: string, key: Deno.KvKey) => {
+    const q = queued.get(id)!;
+    while (q.next) {
+      const batch = q.next;
+      q.next = null;
+      const n = batch.waiting.length;
+      let base = Number.MAX_SAFE_INTEGER - n;
+      for (let i = 0; i < maxAttempts; i++) {
+        const cur = await kv.get<number>(key).catch(() => null);
+        if (!cur) break;
+        const was = cur.value ?? 0;
+        const ok = await kv.atomic().check(cur)
+          .set(key, was + n, { expireIn: batch.expireInMs }).commit()
+          .then((r) => r.ok, () => false);
+        if (ok) {
+          base = was;
+          break;
+        }
+      }
+      // Contended past the attempts (or KV failed): over the limit rather than fail open.
+      batch.waiting.forEach((done, i) => done(base + i + 1));
+    }
+    queued.delete(id);
+  };
+  return (key: Deno.KvKey, expireInMs: number): Promise<number> => {
+    const id = JSON.stringify(key);
+    let q = queued.get(id);
+    const fresh = !q;
+    if (!q) queued.set(id, q = { next: null });
+    q.next ??= { waiting: [], expireInMs };
+    const batch = q.next;
+    const count = new Promise<number>((done) => batch.waiting.push(done));
+    if (fresh) void run(id, key);
+    return count;
+  };
+}
+
 export interface RateLimiterOptions {
   /** `enforce` (default) refuses over the cap; `observe` allows but reports; `off` skips counting. */
   mode?: RateLimitMode;
@@ -76,10 +124,11 @@ export function rateLimiter(kv: Deno.Kv, now: () => number, opts: RateLimiterOpt
   const mode = opts.mode ?? "enforce";
   const log = opts.log ?? (() => {});
   const alwaysEnforce = opts.alwaysEnforce ?? [];
+  const bump = batchedCounter(kv);
   return async (bucket: string, max: number, windowSecs: number): Promise<boolean> => {
     if (mode === "off") return true;
     const start = Math.floor(now() / windowSecs) * windowSecs;
-    const count = await bumpCounter(kv, K.rl(bucket, start), (windowSecs + 5) * 1000);
+    const count = await bump(K.rl(bucket, start), (windowSecs + 5) * 1000);
     if (count <= max) return true;
     const enforced = mode === "enforce" || alwaysEnforce.some((p) => bucket.startsWith(p));
     if (reportable(count, max)) {

@@ -44,6 +44,7 @@ const DURABLE = new Set([
   "terms_accept_history",
   "rfp_by_status",
   "card_version",
+  "comment_version",
   "card_summary",
   "page_rows",
   "claim",

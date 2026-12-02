@@ -19,7 +19,46 @@ export type CommentInput = Omit<
   | "createdAt"
 >;
 
+/** Initiatives whose comments (and viewers' votes) an isolate keeps. */
+const KEPT = 200;
+
 export function commentsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions = undefined) {
+  /** Every write to an initiative's comments or votes goes with a new version. */
+  const bump = (op: Deno.AtomicOperation, rfpId: string) =>
+    op.set(K.commentsVersion(rfpId), crypto.randomUUID());
+  /** What this isolate last read, by version: while the version holds, a read is that one
+   * key instead of a unit per comment (and per comment again for a viewer's votes). A
+   * missing version (never written, or before a restore) is never kept. */
+  const kept = new Map<string, { version: string; value: unknown }>();
+  /** The comments' version; one an initiative has not had yet (none of its comments
+   * written since versions began) is set first, and only while still missing, before
+   * anything is read under it: a write meanwhile sets its own. */
+  const version = async (rfpId: string): Promise<string> => {
+    const key = K.commentsVersion(rfpId);
+    const v = (await kv.get<string>(key, read)).value;
+    if (v) return v;
+    const fresh = crypto.randomUUID();
+    try {
+      const ok = (await kv.atomic().check({ key, versionstamp: null }).set(key, fresh).commit())
+        .ok;
+      return ok ? fresh : "";
+    } catch {
+      // A read-only moment (a staged dataset change): read without keeping.
+      return "";
+    }
+  };
+  async function keptOr<T>(id: string, v: string, load: () => Promise<T>): Promise<T> {
+    const mine = kept.get(id);
+    if (v && mine?.version === v) return mine.value as T;
+    const value = await load();
+    if (v) {
+      kept.delete(id);
+      if (kept.size >= KEPT) kept.delete(kept.keys().next().value!);
+      kept.set(id, { version: v, value });
+    }
+    return value;
+  }
+
   /**
    * Insert an entry or reply. `startVote`: the author is vote-eligible, so the
    * entry starts at 1 vote (their own, so the toggle works).
@@ -39,7 +78,7 @@ export function commentsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions =
       claimExpiresAt: now() + CLAIM_TTL_SECS,
       createdAt: now(),
     };
-    const op = kv.atomic().set(K.comment(c.rfpId, c.id), c).set(
+    const op = bump(kv.atomic(), c.rfpId).set(K.comment(c.rfpId, c.id), c).set(
       K.commentRef(c.id),
       c.rfpId,
     );
@@ -62,9 +101,14 @@ export function commentsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions =
   }
 
   /** Published entries + replies for an initiative, oldest first. */
-  async function forInitiative(rfpId: string): Promise<Comment[]> {
-    const all = await collect(kv.list<Comment>({ prefix: K.comments(rfpId) }, read));
-    return all.filter((c) => c.status === "published").sort((a, b) => a.createdAt - b.createdAt);
+  async function forInitiative(rfpId: string, v?: string): Promise<Comment[]> {
+    return [
+      ...await keptOr(rfpId, v ?? await version(rfpId), async () => {
+        const all = await collect(kv.list<Comment>({ prefix: K.comments(rfpId) }, read));
+        return all.filter((c) => c.status === "published")
+          .sort((a, b) => a.createdAt - b.createdAt);
+      }),
+    ];
   }
 
   /** Author-only view: each token unlocks exactly its own held entry. */
@@ -95,7 +139,7 @@ export function commentsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions =
       (c.claimExpiresAt ?? c.createdAt + CLAIM_TTL_SECS) <= now()
     ) return null;
     const next = { ...c, claimToken: randomHex(16), claimExpiresAt: now() + CLAIM_TTL_SECS };
-    const result = await kv.atomic().check(index, row).delete(index.key)
+    const result = await bump(kv.atomic(), c.rfpId).check(index, row).delete(index.key)
       .set(K.claim(next.claimToken), c.id, { expireIn: CLAIM_TTL_SECS * 1000 })
       .set(row.key, next).commit();
     return result.ok ? next : null;
@@ -122,7 +166,7 @@ export function commentsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions =
       const row = await kv.get<Comment>(K.comment(cur.rfpId, id));
       if (!row.value) return null;
       const next = { ...row.value, ...patch };
-      const op = kv.atomic().check(row).set(row.key, next);
+      const op = bump(kv.atomic(), cur.rfpId).check(row).set(row.key, next);
       if (next.status !== "held") op.delete(K.claim(row.value.claimToken));
       if ((await op.commit()).ok) return next;
     }
@@ -153,7 +197,10 @@ export function commentsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions =
     const votes = await collect(kv.list<Vote>({ prefix: K.votes(id) }));
     const score = votes.reduce((s, v) => s + v.value, 0);
     const fresh = await get(id);
-    if (fresh) await kv.set(K.comment(fresh.rfpId, fresh.id), { ...fresh, votes: score });
+    // After the vote itself: a reader that kept the old votes sees a new version.
+    const op = bump(kv.atomic(), c.rfpId);
+    if (fresh) op.set(K.comment(fresh.rfpId, fresh.id), { ...fresh, votes: score });
+    await op.commit();
     return { myvote, score };
   }
 
@@ -162,18 +209,31 @@ export function commentsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions =
     rfpId: string,
     address: string,
   ): Promise<Record<string, number>> {
-    const out: Record<string, number> = {};
-    for (const c of await forInitiative(rfpId)) {
-      const v = (await kv.get<Vote>(K.vote(c.id, address))).value;
-      if (v) out[c.id] = v.value;
-    }
-    return out;
+    const v = await version(rfpId);
+    const out = await keptOr(`${rfpId}:${address.toLowerCase()}`, v, async () => {
+      const out: Record<string, number> = {};
+      const rows = await forInitiative(rfpId, v);
+      for (let i = 0; i < rows.length; i += 10) {
+        const got = await kv.getMany<Vote[]>(
+          rows.slice(i, i + 10).map((c) => K.vote(c.id, address)),
+        );
+        got.forEach((g, n) => {
+          if (g.value) out[rows[i + n].id] = g.value.value;
+        });
+      }
+      return out;
+    });
+    return { ...out };
   }
 
   async function addReport(id: string): Promise<void> {
     const c = await get(id);
     if (c && c.status === "published") {
-      await kv.set(K.comment(c.rfpId, c.id), { ...c, reports: c.reports + 1 });
+      await bump(kv.atomic(), c.rfpId).set(K.comment(c.rfpId, c.id), {
+        ...c,
+        reports: c.reports + 1,
+      })
+        .commit();
     }
   }
 

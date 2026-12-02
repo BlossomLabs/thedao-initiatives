@@ -67,6 +67,8 @@ export const K = {
   /** Bumped by every pledge or donation write; a card summary carries the one it was built from. */
   cardVersion: (rfpId: string) => ["card_version", rfpId] as const,
   cardSummary: (rfpId: string) => ["card_summary", rfpId] as const,
+  /** Bumped by every write to an initiative's comments or their votes (db/comments.ts). */
+  commentsVersion: (rfpId: string) => ["comment_version", rfpId] as const,
   /** The initiative page's rows (pledges, donations, revision list) in one value, by the
    * card version it was built from (db/cards.ts pageRows). Derived. */
   pageRows: (rfpId: string) => ["page_rows", rfpId] as const,

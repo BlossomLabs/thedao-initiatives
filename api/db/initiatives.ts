@@ -98,8 +98,11 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
   const get = async (id: string): Promise<Initiative | null> =>
     (await kv.get<Initiative>(K.initiative(id), read)).value;
 
+  const idBySlug = async (slug: string): Promise<string | null> =>
+    (await kv.get<string>(K.initiativeBySlug(slug), read)).value;
+
   const bySlug = async (slug: string): Promise<Initiative | null> => {
-    const id = (await kv.get<string>(K.initiativeBySlug(slug), read)).value;
+    const id = await idBySlug(slug);
     return id ? get(id) : null;
   };
 
@@ -222,6 +225,7 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
           .check({ key: K.revision(id, 1), versionstamp: null })
           .set(K.initiativeBySlug(s), id)
           .set(K.initiative(id), initiative)
+          .set(K.cardVersion(id), crypto.randomUUID())
           .set(
             K.revision(id, 1),
             revisionOf(initiative, 1, initiative, initiative.categories ?? [], origin, t),
@@ -494,7 +498,9 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
         .check(cur)
         .check({ key: K.revision(id, n), versionstamp: null })
         .set(K.initiative(id), next)
-        .set(K.revision(id, n), revision);
+        .set(K.revision(id, n), revision)
+        // The page's copy of the revision list (db/cards.ts pageRows) goes with it.
+        .set(K.cardVersion(id), crypto.randomUUID());
       if (waiting?.value) {
         op.check(waiting).set(waiting.key, { ...waiting.value, state: "superseded" });
       }
@@ -620,7 +626,8 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
       }
       // Both verdicts clear pendingRevision, which the card carries for the to-do list.
       indexRow(op, initiative, next);
-      const res = await op.set(K.initiative(id), next).commit();
+      const res = await op.set(K.initiative(id), next)
+        .set(K.cardVersion(id), crypto.randomUUID()).commit();
       if (res.ok) return { initiative: next, revision };
     }
     throw new Error("update conflict");
@@ -696,6 +703,7 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
   return {
     get,
     bySlug,
+    idBySlug,
     bySourceSlug,
     isReusedSlug,
     bySafe,

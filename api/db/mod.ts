@@ -30,6 +30,7 @@ export function createDb(
   const read: ReadOptions = undefined; // The dataset head and records are always read strongly.
   const pledges = pledgesRepo(kv, now, read);
   const donations = donationsRepo(kv, now, read);
+  const revisions = revisionsRepo(kv, read);
   return {
     kv,
     now,
@@ -37,10 +38,10 @@ export function createDb(
     read,
     initiatives: initiativesRepo(kv, now, read),
     logos: logosRepo(kv, now),
-    revisions: revisionsRepo(kv, read),
+    revisions,
     pledges,
     donations,
-    cards: cardsRepo(kv, read, pledges, donations),
+    cards: cardsRepo(kv, read, pledges, donations, revisions),
     comments: commentsRepo(kv, now, read),
     profiles: profilesRepo(kv, now),
     watchlists: watchlistsRepo(kv, now),

@@ -271,7 +271,25 @@ async function restoreStaged(
   // index is rebuilt on the next board read, and every card summary from its rows.
   await kv.delete(K.meta(STATUS_INDEX_MARK));
   await deleteAll(kv, ["card_summary"]);
+  await deleteAll(kv, ["page_rows"]);
+  // An isolate keeps an initiative's page rows and comments while their version holds:
+  // the rows came in under the versions already here, so every one is new.
+  await renewAll(kv, ["card_version"]);
+  await renewAll(kv, ["comment_version"]);
   return result;
+}
+
+async function renewAll(kv: Deno.Kv, prefix: Deno.KvKey): Promise<void> {
+  let op = kv.atomic();
+  let n = 0;
+  for await (const e of kv.list({ prefix })) {
+    op.set(e.key, crypto.randomUUID());
+    if (++n % 500 === 0) {
+      await op.commit();
+      op = kv.atomic();
+    }
+  }
+  if (n % 500) await op.commit();
 }
 
 async function deleteAll(kv: Deno.Kv, prefix: Deno.KvKey): Promise<void> {

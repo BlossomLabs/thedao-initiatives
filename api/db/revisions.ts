@@ -14,8 +14,11 @@ export function revisionsRepo(kv: Deno.Kv, read: ReadOptions = undefined) {
     rfpId: string,
     includeArchived = false,
     includeUnpublished = false,
+    strong = false,
   ): Promise<Revision[]> => {
-    const all = await collect(kv.list<Revision>({ prefix: K.revisions(rfpId) }, read));
+    const all = await collect(
+      kv.list<Revision>({ prefix: K.revisions(rfpId) }, strong ? undefined : read),
+    );
     return all
       .filter((r) => (includeArchived || !r.archived) && (includeUnpublished || isLive(r)))
       .sort((a, b) => a.n - b.n);
@@ -30,7 +33,9 @@ export function revisionsRepo(kv: Deno.Kv, read: ReadOptions = undefined) {
       const cur = await kv.get<Revision>(K.revision(rfpId, n));
       if (!cur.value) return null;
       const next = { ...cur.value, archived };
-      const res = await kv.atomic().check(cur).set(K.revision(rfpId, n), next).commit();
+      // The page's copy of the revision list (db/cards.ts pageRows) goes with it.
+      const res = await kv.atomic().check(cur).set(K.revision(rfpId, n), next)
+        .set(K.cardVersion(rfpId), crypto.randomUUID()).commit();
       if (res.ok) return next;
     }
     throw new Error("update conflict");

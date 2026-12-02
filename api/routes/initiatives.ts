@@ -122,12 +122,28 @@ export function initiativeRoutes(deps: Deps) {
    * and the page is served noindex. A rejected one is for its proposer and
    * admins, so it can be read again.
    */
+  /** Slug → id as this isolate last read them (the page polls every 15 s). */
+  const slugIds = new Map<string, string>();
+  const rememberSlug = (slug: string, id: string) => {
+    if (slugIds.get(slug) === id) return;
+    if (slugIds.size >= 500) slugIds.delete(slugIds.keys().next().value!);
+    slugIds.set(slug, id);
+  };
+
   const visibleOr404 = async (
     slug: string,
     user: Session | null,
     mutation?: Record<string, unknown>,
+    /** The slug's id, when the caller already read it. */
+    knownId?: string | null,
+    /** Its row, when the caller already read that too. */
+    knownRow?: Initiative | null,
   ): Promise<Initiative> => {
-    const initiative = await db.initiatives.bySlug(slug);
+    const initiative = knownId === undefined
+      ? await db.initiatives.bySlug(slug)
+      : knownId
+      ? knownRow !== undefined ? knownRow : await db.initiatives.get(knownId)
+      : null;
     if (initiative && mutation) {
       await assertInitiativeIdentity(db, slug, initiative, mutation.initiativeId);
     }
@@ -197,23 +213,41 @@ export function initiativeRoutes(deps: Deps) {
 
   r.get("/:slug", async (c) => {
     const user = c.var.user;
-    let initiative = await visibleOr404(c.req.param("slug"), user);
+    const slug = c.req.param("slug");
+    // The page's rows need only the id: read them alongside the row, not after it. The
+    // id this isolate last found for the slug saves the index read on a poll; the row
+    // must still carry the slug, or the index is read (a moved or reused slug).
+    const knownId = slugIds.get(slug);
+    let id = knownId ?? await db.initiatives.idBySlug(slug);
+    let rowsRead = id ? db.cards.pageRows(id) : null;
+    rowsRead?.catch(() => {});
+    let row = id ? await db.initiatives.get(id) : null;
+    if (knownId && row?.slug !== slug) {
+      slugIds.delete(slug);
+      id = await db.initiatives.idBySlug(slug);
+      rowsRead = id ? db.cards.pageRows(id) : null;
+      rowsRead?.catch(() => {});
+      row = id ? await db.initiatives.get(id) : null;
+    }
+    let initiative = await visibleOr404(slug, user, undefined, id, row);
+    rememberSlug(slug, initiative.id);
     // A pending row has no Safe and takes no money: its link (#73) reads, and
     // never starts a ledger or chain refresh.
     const asked = c.req.query("refresh") === "1" && isPublished(initiative);
     const paused = asked && await deps.maintenance.on();
     const refresh = asked && !paused;
     if (refresh) await refreshLedger(deps, initiative);
-    const [pledges, rows, chainState, revisions, ledger, pausedUntil, ballot] = await Promise
-      .all([
-        db.pledges.list(initiative.id),
-        db.donations.list(initiative.id, false),
-        sharedChainState(deps, refresh),
-        db.revisions.list(initiative.id, Boolean(user?.isAdmin)),
-        ledgerStatus(deps, initiative),
-        safeApiPausedUntil(deps),
-        ballotFor(db, initiative),
-      ]);
+    // Pledges, donations and the revision list come as one value (db/cards.ts pageRows).
+    const [page, chainState, ledger, pausedUntil, ballot] = await Promise.all([
+      // A refresh may have saved donations since the early read.
+      refresh ? db.cards.pageRows(initiative.id) : rowsRead!,
+      sharedChainState(deps, refresh),
+      ledgerStatus(deps, initiative),
+      safeApiPausedUntil(deps),
+      ballotFor(db, initiative, { recent: true }),
+    ]);
+    const { pledges, donations: rows } = page;
+    const revisions = page.revisions.filter((v) => user?.isAdmin || !v.archived);
     const donations = rows.filter((d) => d.status === "confirmed");
     // A goal the round has now: the page takes it (#149).
     const settled = await settleOnRead(

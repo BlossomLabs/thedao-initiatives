@@ -71,11 +71,29 @@ export async function goalRequests(db: Db, m: VoteManifest): Promise<GoalRequest
 
 /** For a page read: the production round, the row's slot on it (-1 off the ballot), and
  * its waiting request, read in one round trip. */
-export async function ballotFor(db: Db, row: Initiative) {
-  const [manifest, r] = await Promise.all([
-    productionManifest(db),
+/** Each isolate's recent copy of the stored production manifest, for page reads. */
+const recentManifest = new WeakMap<
+  Db,
+  { at: number; value: Promise<VoteManifest | undefined> }
+>();
+const RECENT_MANIFEST_MS = 10_000;
+
+/** Where the row stands on the production ballot. `recent`: a page read, which may take
+ * this isolate's copy of the manifest up to 10 s old (a multi-KB read on every poll),
+ * except when a goal request waits to be settled from it. */
+export async function ballotFor(db: Db, row: Initiative, opts: { recent?: boolean } = {}) {
+  const fresh = () => productionManifest(db);
+  let held = opts.recent ? recentManifest.get(db) : undefined;
+  if (opts.recent && (!held || Date.now() - held.at >= RECENT_MANIFEST_MS)) {
+    held = { at: Date.now(), value: fresh() };
+    held.value.catch(() => recentManifest.delete(db));
+    recentManifest.set(db, held);
+  }
+  const [copy, r] = await Promise.all([
+    held ? held.value : fresh(),
     db.kv.get<GoalRequest>(key(row.id)),
   ]);
+  const manifest = held && r.value ? await fresh() : copy;
   const slot = ballotSlot(manifest, row);
   return {
     manifest,

@@ -96,7 +96,20 @@ function structuredJson(r: Pick<Initiative, "sections" | "milestones" | "links">
 }
 
 /** History entry: who wrote it and when, without the text. */
-export function revisionMeta(v: Revision) {
+export function revisionMeta(
+  v: Pick<
+    Revision,
+    | "n"
+    | "author"
+    | "source"
+    | "archived"
+    | "state"
+    | "reviewedBy"
+    | "reviewedAt"
+    | "note"
+    | "createdAt"
+  >,
+) {
   return {
     n: v.n,
     author: v.author,

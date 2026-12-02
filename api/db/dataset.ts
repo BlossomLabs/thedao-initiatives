@@ -45,6 +45,7 @@ const DURABLE = new Set([
   "rfp_by_status",
   "card_version",
   "card_summary",
+  "page_rows",
   "claim",
   "snapshot",
 ]);
@@ -64,7 +65,8 @@ export function datasetKey(key: Deno.KvKey): boolean {
     !(key[0] === "meta" && key[1] === "maintenance") && !transientVoteKey(key);
 }
 const disposable = (key: Deno.KvKey) =>
-  key[0] === "claim" || key[0] === "snapshot" || key[0] === "card_summary";
+  key[0] === "claim" || key[0] === "snapshot" || key[0] === "card_summary" ||
+  key[0] === "page_rows";
 interface Scope {
   /** Read on the scope's first KV operation (`lazy` until then): a request that touches no
    * KV (a static file, a page) reads nothing. */

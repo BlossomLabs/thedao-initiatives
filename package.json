@@ -8,16 +8,16 @@
   },
   "overrides": {
     "x402": {
-      "wagmi": "^3.7.11"
+      "wagmi": "^3.7.12"
     },
     "@privy-io/react-auth": {
-      "@walletconnect/ethereum-provider": "2.26.0",
-      "@walletconnect/universal-provider": "2.26.0",
-      "lucide-react": "1.80.0",
-      "viem": "^2.58.6"
+      "@walletconnect/ethereum-provider": "2.26.1",
+      "@walletconnect/universal-provider": "2.26.1",
+      "lucide-react": "1.85.0",
+      "viem": "^2.58.8"
     },
     "viem": {
-      "ws": "^8.23.0"
+      "ws": "^8.23.1"
     },
     "zod": "^4.6.6"
   },
@@ -36,13 +36,13 @@
     "@privy-io/react-auth": "^3.52.1",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.108.4",
-    "@walletconnect/ethereum-provider": "2.26.0",
+    "@walletconnect/ethereum-provider": "2.26.1",
     "clsx": "^2.1.1",
     "diff": "^9.0.0",
-    "html2canvas-pro": "^2.6.4",
+    "html2canvas-pro": "^2.6.6",
     "input-otp": "^1.5.0",
-    "isbot": "^5.2.4",
-    "lucide-react": "^1.80.0",
+    "isbot": "^5.2.5",
+    "lucide-react": "^1.85.0",
     "motion": "^14.14.0",
     "ogl": "^1.0.11",
     "qrcode.react": "4.2.0",
@@ -52,23 +52,23 @@
     "react-router": "^8.5.3",
     "rehype-sanitize": "^6.0.0",
     "remark-gfm": "^4.0.1",
-    "tailwind-merge": "^3.7.1",
+    "tailwind-merge": "^3.7.2",
     "tailwindcss": "^4.3.5",
-    "viem": "^2.58.6",
-    "wagmi": "^3.7.11",
+    "viem": "^2.58.8",
+    "wagmi": "^3.7.12",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@react-router/dev": "^8.5.3",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
-    "@types/node": "^26.6.10",
-    "@types/react": "^19.3.2",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "jsdom": "^31.0.1",
     "tw-animate-css": "^1.4.0",
     "typescript": "~7.0.2",
-    "vite": "^8.3.8",
-    "vitest": "^5.1.1"
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   }
 }

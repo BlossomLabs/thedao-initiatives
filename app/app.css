@@ -1,4 +1,6 @@
-@import "tailwindcss";
+/* Only app/ has class names. Without this Tailwind reads the whole repository: docs,
+   contracts, scripts and anything untracked. */
+@import "tailwindcss" source(".");
 @import "tw-animate-css";
 /* Self-hosted variable fonts (one file per script covers every weight); Vite bundles
    them into /assets, so no third-party stylesheet blocks the first paint. */

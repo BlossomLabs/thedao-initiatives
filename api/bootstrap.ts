@@ -3,6 +3,7 @@ import { createApp, siteLockFor } from "./app.ts";
 import { loadConfig } from "./config.ts";
 import { createDb } from "./db/mod.ts";
 import { prefixedKv } from "./db/prefix.ts";
+import { meteredKv } from "./db/metered.ts";
 import { createChain } from "./chain/mod.ts";
 import { createAi } from "./services/ai.ts";
 import { createEns, onchainEns } from "./services/ens.ts";
@@ -56,8 +57,9 @@ export async function createServer(siteOptions?: SiteOptions) {
     );
   }
 
-  // DB_PREFIX namespaces the keys so deployments can share one KV database.
-  const kv = prefixedKv(await Deno.openKv(config.kvPath), config.dbPrefix);
+  // DB_PREFIX namespaces the keys so deployments can share one KV database. Every read and
+  // write is counted on its span (kv.read_units, kv.write_units), as Deploy bills them.
+  const kv = prefixedKv(meteredKv(await Deno.openKv(config.kvPath)), config.dbPrefix);
   if (config.dbPrefix) log(`kv keys namespaced under DB_PREFIX=${JSON.stringify(config.dbPrefix)}`);
   const db = createDb(kv, now, {
     mode: config.rateLimitMode,

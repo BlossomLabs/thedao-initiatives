@@ -3,6 +3,7 @@ import { createApp } from "../app.ts";
 import { loadConfig } from "../config.ts";
 import * as config from "../config.ts";
 import { createDb } from "../db/mod.ts";
+import { type KvMeter, meteredKv } from "../db/metered.ts";
 import { createChain } from "../chain/mod.ts";
 import { createAi } from "../services/ai.ts";
 import { createEns } from "../services/ens.ts";
@@ -263,6 +264,8 @@ export async function deploySafe(h: Harness, admin: string, id: string): Promise
 export interface HarnessOptions {
   env?: Record<string, string>;
   fetch?: (url: string, init?: RequestInit) => Promise<Response> | Response;
+  /** Counts every KV read and write, as Deno Deploy bills them. */
+  kvMeter?: KvMeter;
 }
 
 /** A harness on DONATION_DISCOVERY=safe-api, for tests of the Safe API path (the default is logs). */
@@ -279,7 +282,8 @@ export async function harness(opts: HarnessOptions = {}): Promise<Harness> {
     SITE_COOKIE_KEY: "12".repeat(32), // Fixture only; production must provision its own random key.
     ...opts.env,
   });
-  const kv = await Deno.openKv(":memory:");
+  const raw = await Deno.openKv(":memory:");
+  const kv = opts.kvMeter ? meteredKv(raw, opts.kvMeter) : raw;
   const db = createDb(kv, now, {
     mode: cfg.rateLimitMode,
     log: (line) => deps.log(line), // tests swap deps.log after construction

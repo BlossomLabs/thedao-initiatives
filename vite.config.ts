@@ -2,6 +2,7 @@
 import { reactRouter } from "@react-router/dev/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
+import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
 // Editors save files atomically via short-lived `<file>.tmp.*` files. Deno's
@@ -31,6 +32,31 @@ if (process.argv.includes("build")) {
   AbortSignal.timeout = (ms) => timeout(ms === 10_000 ? PRERENDER_TIMEOUT_MS : ms);
 }
 
+// Around prerendering, React Router saves this variable and puts it back; unset, that
+// writes `undefined` to process.env, which Node deprecates (DEP0104). It only ever
+// compares it with "yes", so any other string reads as unset.
+if (process.argv.includes("build")) process.env.IS_RR_BUILD_REQUEST ??= "no";
+
+// ox (through viem) has a salt miner that imports Node's worker threads, behind an
+// isNode check. The browser never runs it, so the client build gets an empty module.
+const NODE_WORKERS = "\0node-worker-threads";
+const noNodeWorkers: Plugin = {
+  name: "no-node-workers",
+  apply: "build",
+  enforce: "pre",
+  applyToEnvironment: (environment) => environment.name === "client",
+  resolveId: {
+    filter: { id: /^node:worker_threads$/ },
+    handler(_id, importer) {
+      return importer?.includes("/ox/_esm/tempo/") ? NODE_WORKERS : undefined;
+    },
+  },
+  load: {
+    filter: { id: /^\0node-worker-threads$/ },
+    handler: () => "export {};",
+  },
+};
+
 // The API the dev server forwards to. Only `dev:prod` (API_PROXY): its requests carry
 // production's own origin, or its cross-site guard refuses every POST from localhost.
 // Dev server only; the build never reads `server.proxy`.
@@ -44,7 +70,7 @@ const api = process.env.API_PROXY
   : apiTarget;
 
 export default defineConfig({
-  plugins: [tailwindcss(), !process.env.VITEST && reactRouter()],
+  plugins: [noNodeWorkers, tailwindcss(), !process.env.VITEST && reactRouter()],
   server: {
     port: 5173,
     strictPort: true,
@@ -72,6 +98,22 @@ export default defineConfig({
     // Privy's SDK is one lazily loaded chunk (see app/lib/privy.ts) of ~540 kB
     // minified; it is already code-split, so only warn above that.
     chunkSizeWarningLimit: 600,
+    // Under Deno the plugin timings are mostly time spent waiting on the bridge between
+    // Rolldown and JavaScript (the same build takes 12 s in Node and 2 min in Deno), so
+    // they name plugins that aren't slow. Node keeps the check.
+    rolldownOptions: { checks: { bundlerTimings: !g.Deno } },
+  },
+  // Web workers (vote/threat.worker.ts) are a build of their own.
+  worker: { rolldownOptions: { checks: { bundlerTimings: !g.Deno } } },
+  environments: {
+    ssr: {
+      build: {
+        // The server build only prerenders the shells, in one bundle, so a lazy import
+        // that another route also makes statically splits nothing there. The client
+        // build keeps the check: there it would mean a bigger first load.
+        rolldownOptions: { checks: { ineffectiveDynamicImport: false } },
+      },
+    },
   },
   test: {
     environment: "jsdom",

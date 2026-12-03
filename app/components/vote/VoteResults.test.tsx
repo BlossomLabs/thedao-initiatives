@@ -1553,7 +1553,7 @@ it("TheDAO's ballot says what caused its last change, and each move on hover (#1
   });
   const note = screen.getByTestId("last-change");
   expect(note).toHaveTextContent(
-    /^Last change, Nov 17, \d\d:\d\d: a voter changed their ballot, which moved 2 initiatives\.$/,
+    /^Last change, Nov 17, \d\d:\d\d \S+: a voter changed their ballot, which moved 2 initiatives\.$/,
   );
   expect(note).toHaveAttribute(
     "title",

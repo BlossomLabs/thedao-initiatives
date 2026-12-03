@@ -3,6 +3,7 @@ import {
   clock,
   dayTime,
   dt,
+  nearTime,
   pct,
   shortAddr,
   shortDay,
@@ -13,6 +14,7 @@ import {
   usdK,
   usdShort,
   usdShortUp,
+  zoneName,
 } from "./format";
 import { parseUsd, toBaseUnits, tokenQty, transferCalldata } from "./donate";
 import { avatarSrc, pfpDefaultIndex, presetUri } from "./avatar";
@@ -111,6 +113,49 @@ describe("dates near now", () => {
     expect(shortDay(at, true)).toBe("Nov 1");
     expect(clock(Date.UTC(2026, 10, 1, 23, 0) / 1000, true)).toBe("23:00");
     expect(dayTime(at)).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2}$/);
+  });
+});
+
+describe("the reader's time zone", () => {
+  const winter = Date.UTC(2026, 11, 3, 16, 0) / 1000;
+  const summer = Date.UTC(2026, 6, 3, 16, 0) / 1000;
+  it("US zones by their generic name: ET, CT, MT, PT", () => {
+    expect(zoneName(winter, "America/New_York")).toBe("ET");
+    expect(zoneName(summer, "America/New_York")).toBe("ET");
+    expect(zoneName(winter, "America/Chicago")).toBe("CT");
+    expect(zoneName(winter, "America/Los_Angeles")).toBe("PT");
+  });
+  it("Europe's with summer time: CET/CEST, GMT/BST, WET/WEST, EET/EEST", () => {
+    expect(zoneName(winter, "Europe/Madrid")).toBe("CET");
+    expect(zoneName(summer, "Europe/Madrid")).toBe("CEST");
+    expect(zoneName(winter, "Europe/London")).toBe("GMT");
+    expect(zoneName(summer, "Europe/London")).toBe("BST");
+    expect(zoneName(summer, "Europe/Lisbon")).toBe("WEST");
+    expect(zoneName(winter, "Europe/Athens")).toBe("EET");
+  });
+  it("elsewhere, or where a name means two places, the offset", () => {
+    expect(zoneName(winter, "Asia/Tokyo")).toBe("UTC+9");
+    expect(zoneName(winter, "Asia/Kolkata")).toBe("UTC+5:30");
+    expect(zoneName(winter, "America/Sao_Paulo")).toBe("UTC-3");
+    expect(zoneName(winter, "America/Mexico_City")).toBe("UTC-6"); // not "CST"
+    expect(zoneName(winter, "Asia/Dubai")).toBe("UTC+4"); // not "GST"
+    expect(zoneName(winter, "UTC")).toBe("UTC");
+  });
+});
+
+describe("a time near now", () => {
+  const now = Date.UTC(2026, 11, 3, 12, 0) / 1000;
+  const tail = / at \d{2}:\d{2} (UTC|[A-Z]{2,4})[+-]?[\d:]*$/;
+  it("today, tomorrow and yesterday by name, lower case", () => {
+    expect(nearTime(now, now)).toMatch(new RegExp("^today" + tail.source));
+    expect(nearTime(now + 86_400, now)).toMatch(new RegExp("^tomorrow" + tail.source));
+    expect(nearTime(now - 86_400, now)).toMatch(new RegExp("^yesterday" + tail.source));
+  });
+  it("further off, the date", () => {
+    expect(nearTime(now + 3 * 86_400, now)).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2} \S+$/);
+  });
+  it("with seconds, for a short window", () => {
+    expect(nearTime(now + 52, now, true)).toMatch(/^today at \d{2}:\d{2}:52 /);
   });
 });
 

@@ -7,7 +7,7 @@ import { Button } from "~/components/ui/Button";
 import Status from "~/components/ui/Status";
 import { useAdminApi } from "~/hooks/use-admin-api";
 import { errorMessage } from "~/lib/api";
-import { dayTime, usdShort } from "~/lib/format";
+import { dayTimeZone, usdShort } from "~/lib/format";
 import { cn } from "~/lib/utils";
 import { PledgeForm } from "~/components/admin/initiative/Pledges";
 import InitiativeCombobox from "~/components/ui/InitiativeCombobox";
@@ -61,7 +61,7 @@ function RoundLine({ b }: { b: Brief }) {
     <span className="mt-1 block text-[12px] text-muted">
       {b.kind === "real" ? "Real vote" : "Test vote"} on {chainName(b.chainId)} · {b.projects}{" "}
       initiatives · {usdShort(Number(BigInt(b.poolUsd) / 1_000_000n))} pool · opens{" "}
-      {dayTime(b.opensAt)} · S-Tier first tally {dayTime(b.firstTallyAt)}
+      {dayTimeZone(b.opensAt)} · S-Tier first tally {dayTimeZone(b.firstTallyAt)}
       <span className="block break-all font-mono">{b.contract}</span>
     </span>
   );
@@ -289,8 +289,8 @@ export default function VoteRound() {
             <b className={TITLE}>Sold for dollars</b>
             <small className={HINT}>
               Once the ETH is sold, set the pool's dollars on-chain (below) before{" "}
-              {tierName("S")}'s first tally{set ? ` (${dayTime(set.firstTallyAt)})` : ""}, then turn
-              this on.
+              {tierName("S")}'s first tally{set ? ` (${dayTimeZone(set.firstTallyAt)})` : ""}, then
+              turn this on.
             </small>
           </div>
           <div className="flex flex-none items-center gap-2.5 font-inter-tight text-[13px]">
@@ -385,7 +385,7 @@ function PoolOnChain({ eth }: { eth: number | null }) {
         downloads a batch for the round's admin to sign; this updates once it is executed.
         {data && !closed && !onlyUp &&
           ` It can go up or down until ${tierName("S")}'s first tally (${
-            dayTime(data.lowerUntil)
+            dayTimeZone(data.lowerUntil)
           }), only up after that.`}
       </small>
       {data && (

@@ -10,7 +10,7 @@ import { chainName } from "~/components/admin/initiative/Pledges";
 import { useRoundAdmin } from "~/hooks/use-round-admin";
 import type { ReadyJson } from "~/lib/api-types";
 import { type BallotPhase, blockerText } from "~/lib/ballot-add";
-import { clock, plural, shortAddr, usd } from "~/lib/format";
+import { clockZone, plural, shortAddr, usd } from "~/lib/format";
 import { useWallet } from "~/context/wallet";
 import { useRound } from "~/lib/vote-round";
 import { cn } from "~/lib/utils";
@@ -159,7 +159,7 @@ export function PutOnBallotAction(
   const claim = ready.claim;
   const claimedBy = !run && claim &&
       claim.by.toLowerCase() !== (wallet.address ?? "").toLowerCase()
-    ? `${shortAddr(claim.by)} is putting it on the ballot (since ${clock(claim.at)}).`
+    ? `${shortAddr(claim.by)} is putting it on the ballot (since ${clockZone(claim.at)}).`
     : null;
   return (
     <div>

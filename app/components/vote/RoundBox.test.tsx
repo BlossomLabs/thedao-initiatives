@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { RoundTier, RoundView } from "~/hooks/use-vote";
 import RoundBox, { badgeLine, length, windowSegments } from "./RoundBox";
 import { roundSteps } from "./round-steps";
+import { zoneName } from "~/lib/format";
 
 afterEach(cleanup);
 
@@ -54,7 +55,9 @@ describe("RoundBox", () => {
     const box = screen.getByRole("region", { name: "Where the round is" });
     expect(box).toHaveClass("bg-dao-green/[.09]");
     expect(within(box).getByRole("heading", { name: "S-Tier is settling" })).toBeInTheDocument();
-    expect(box).toHaveTextContent(/This window ends at \d{2}:\d{2}\s*in (5h 59m|6h 00m)/);
+    expect(box).toHaveTextContent(
+      /This window ends (today|tomorrow) at \d{2}:\d{2} \S+?\s*in (5h 59m|6h 00m)/,
+    );
     expect(within(box).getAllByRole("listitem")).toHaveLength(5);
     expect(box.querySelectorAll("[data-window]")).toHaveLength(4);
     expect(within(box).getByRole("status")).toHaveTextContent("Your ballot counts.");
@@ -75,7 +78,10 @@ describe("RoundBox", () => {
     ]);
     expect([...box.querySelectorAll("[data-window]")].map((b) => b.getAttribute("data-window")))
       .toEqual(["past", "current", "maybe", "maybe"]);
-    expect(box).toHaveTextContent(/If nothing changes, S-Tier settles at \d{2}:\d{2}\./);
+    // "today at 16:00 ET" (or tomorrow's), with the reader's zone.
+    expect(box).toHaveTextContent(
+      /If nothing changes, S-Tier settles (today|tomorrow) at \d{2}:\d{2} (UTC|[A-Z]{2,4})[+-]?[\d:]*\./,
+    );
   });
 
   it("each window has its own popup: its length, times and what it means", async () => {
@@ -315,7 +321,9 @@ describe("RoundBox, the deadline to qualify for the ballot", () => {
     render(<RoundBox schedule={open} rv={rv} qualifyBy={day + 14 * H} />);
     const box = screen.getByRole("region", { name: "Where the round is" });
     expect(box).toHaveTextContent(
-      `Initiatives need to qualify for the ballot before ${dayText}, 14:00.`,
+      `Initiatives need to qualify for the ballot before ${dayText}, 14:00 ${
+        zoneName(day + 14 * H)
+      }.`,
     );
   });
 

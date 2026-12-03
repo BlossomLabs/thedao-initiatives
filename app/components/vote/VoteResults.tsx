@@ -55,7 +55,7 @@ function LastChangeNote(
       title={changeMoves(change, titleOf) || undefined}
       data-testid="last-change"
     >
-      Last change, <When at={change.at} />: {changeCause(change, titleOf)}
+      Last change, <When at={change.at} day="near" />: {changeCause(change, titleOf)}
       {effect && `, which ${effect}`}.
     </p>
   );

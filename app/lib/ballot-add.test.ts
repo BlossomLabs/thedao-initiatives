@@ -10,7 +10,7 @@ import {
   remapGroups,
 } from "./ballot-add";
 import type { ReadyJson } from "./api-types";
-import { dayTime } from "./format";
+import { dayTimeZone } from "./format";
 import { ApiError } from "./api";
 
 const HASH = ("0x" + "ab".repeat(32)) as Hex;
@@ -344,7 +344,7 @@ describe("blockerText", () => {
     );
     expect(blockerText({ kind: "rfp-affiliations" })).toBe("An RFP can't have affiliations.");
     expect(blockerText({ kind: "closed", opensAt: 1_800_000_000 })).toBe(
-      `Opens again ${dayTime(1_800_000_000)}.`,
+      `Opens again ${dayTimeZone(1_800_000_000)}.`,
     );
     expect(blockerText({ kind: "closed", opensAt: null })).toBe("The vote is over.");
     expect(blockerText({ kind: "already" })).toBeNull();

@@ -77,7 +77,8 @@ export function dt(ts: number | null | undefined): string {
 }
 
 /* Dates near now, in the reader's time zone: "Nov 1, 14:00". No weekday, no year,
- * no time zone name, 24-hour clock. `utc: true` reads the same instant in UTC. */
+ * 24-hour clock. `utc: true` reads the same instant in UTC. These are the bare parts:
+ * a time the reader reads takes its zone too (`zoneName`, `dayTimeZone`, `nearTime`). */
 const fmt = (opts: Intl.DateTimeFormatOptions) => ({
   local: new Intl.DateTimeFormat("en-US", { ...opts, hourCycle: "h23" }),
   utc: new Intl.DateTimeFormat("en-US", { ...opts, hourCycle: "h23", timeZone: "UTC" }),
@@ -92,6 +93,69 @@ export const clock = (secs: number, utc = false) =>
   CLOCK[utc ? "utc" : "local"].format(secs * 1000);
 /** "Nov 1, 14:00". */
 export const dayTime = (secs: number, utc = false) => `${shortDay(secs, utc)}, ${clock(secs, utc)}`;
+
+/* The reader's time zone, said after a time. Browsers name a zone only where the
+ * abbreviation is clear in that locale (US zones in en-US, Europe's in en-GB), so these
+ * are tried in turn, kept to a list that means one place each (no "CST", which is also
+ * China's, no "IST"), and anywhere else the offset says it: "UTC+9", "UTC+5:30". */
+const US_NAMES = new Set(["ET", "CT", "MT", "MST", "PT", "AKT", "HST", "AT"]);
+const EU_NAMES = new Set(["GMT", "BST", "WET", "WEST", "CET", "CEST", "EET", "EEST", "UTC"]);
+type ZoneFmts = { us: Intl.DateTimeFormat; eu: Intl.DateTimeFormat; off: Intl.DateTimeFormat };
+const zoneFmts = new Map<string, ZoneFmts>();
+function fmtsFor(timeZone?: string): ZoneFmts {
+  const key = timeZone ?? "";
+  let f = zoneFmts.get(key);
+  if (!f) {
+    f = {
+      us: new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "shortGeneric" }),
+      eu: new Intl.DateTimeFormat("en-GB", { timeZone, timeZoneName: "short" }),
+      off: new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "shortOffset" }),
+    };
+    zoneFmts.set(key, f);
+  }
+  return f;
+}
+const zonePart = (f: Intl.DateTimeFormat, ms: number) =>
+  f.formatToParts(ms).find((p) => p.type === "timeZoneName")?.value ?? "";
+/** "ET", "PT", "CET", "CEST", "BST"…, else "UTC+9" or "UTC": the reader's zone at that
+ * instant (summer time included). `timeZone` is for tests. */
+export function zoneName(secs: number, timeZone?: string): string {
+  const ms = secs * 1000;
+  const f = fmtsFor(timeZone);
+  const us = zonePart(f.us, ms);
+  if (US_NAMES.has(us)) return us;
+  const eu = zonePart(f.eu, ms);
+  if (EU_NAMES.has(eu)) return eu;
+  const off = zonePart(f.off, ms).replace(/^GMT/, "");
+  return off && off !== "+0" && off !== "-0" ? `UTC${off}` : "UTC";
+}
+
+/** "Nov 1, 14:00 CET". */
+export const dayTimeZone = (secs: number) => `${dayTime(secs)} ${zoneName(secs)}`;
+/** "14:00 CET". */
+export const clockZone = (secs: number) => `${clock(secs)} ${zoneName(secs)}`;
+
+/** Days from `now`'s local day to `secs`'s: 0 today, 1 tomorrow, -1 yesterday. */
+function dayOffset(secs: number, nowSecs: number): number {
+  const midnight = (s: number) => {
+    const d = new Date(s * 1000);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  };
+  // Rounded: a day with a clock change is 23 or 25 hours long.
+  return Math.round((midnight(secs) - midnight(nowSecs)) / 86_400_000);
+}
+const NEAR_DAYS: Record<number, string> = { [-1]: "yesterday", 0: "today", 1: "tomorrow" };
+
+/** A time in running text, near now: "today at 16:00 ET", "tomorrow at 01:00 ET",
+ * "yesterday at 09:12 ET", else "Nov 4, 16:00 ET". Lower case: it goes mid-sentence.
+ * `seconds` adds them, for windows under two minutes ("today at 20:59:52 ET"). */
+export function nearTime(secs: number, nowSecs: number, seconds = false): string {
+  const t = seconds
+    ? `${clock(secs)}:${String(Math.floor(secs) % 60).padStart(2, "0")}`
+    : clock(secs);
+  const word = NEAR_DAYS[dayOffset(secs, nowSecs)];
+  return `${word ? `${word} at` : `${shortDay(secs)},`} ${t} ${zoneName(secs)}`;
+}
 
 /** "just now", "4 min ago", "3 h ago", or the date for anything older than a day. */
 export function ago(ts: number, now: number = Date.now() / 1000): string {

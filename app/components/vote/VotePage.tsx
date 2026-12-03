@@ -66,7 +66,7 @@ const microUsd = (v: string) => Number(BigInt(v) / 10_000n) / 100;
 const NUDGE = "motion-safe:animate-reason-nudge";
 /** Why Send waits while the round came without the chain's asks. */
 const ASKS_PENDING = "The asks are being worked out; try again in a minute.";
-const closeTextOf = (m: VoteManifest) => <When at={m.closesAt} />;
+const closeTextOf = (m: VoteManifest) => <When at={m.closesAt} day="near" />;
 
 const tiersKey = (n: number, m: VoteManifest) => ballotStorageKey("tiers", m, n);
 function loadTiers(n: number, m: VoteManifest): Partial<Record<string, Tier>> {

@@ -6,7 +6,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { signTypedData, writeContract } from "wagmi/actions";
 import type { RoundAdminQueueJson, ToSignJson } from "~/lib/api-types";
 import { primeRound } from "~/lib/vote-round";
-import { clock } from "~/lib/format";
+import { clockZone } from "~/lib/format";
 import { NO_ROUND } from "../../../../shared/vote/manifest";
 import RoundAdminQueue, { changeText } from "./RoundAdminQueue";
 import { api as apiFn, ApiError } from "~/lib/api";
@@ -503,7 +503,7 @@ it("RoundAdminQueue: an initiative another admin is putting on the ballot says w
   render(<RoundAdminQueue env="production" title="Waiting for a round admin" />);
   expect(
     await screen.findByText(
-      `0x2222…2222 is putting it on the ballot (since ${clock(1_800_000_000)}).`,
+      `0x2222…2222 is putting it on the ballot (since ${clockZone(1_800_000_000)}).`,
     ),
   ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Put on the ballot" })).toBeDisabled();

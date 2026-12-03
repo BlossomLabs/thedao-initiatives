@@ -60,7 +60,7 @@ export default function AiBudget() {
                 </span>{" "}
                 calls used (support messages: {data.supportUsed} of {data.supportCap}).{" "}
                 {full ? "Search is resting. " : ""}The count starts again at{" "}
-                <When at={nextDay(data.day)} withDay={false} />.
+                <When at={nextDay(data.day)} day="near" />.
               </>
             )
             : "Search, suggestions, comment screens and vote briefs share one daily cap."}

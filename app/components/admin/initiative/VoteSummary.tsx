@@ -55,12 +55,12 @@ export default function VoteSummary(
         {!brief ? "Not written yet." : current
           ? (
             <>
-              Current: written <When at={at!} /> from the live text.
+              Current: written <When at={at!} day="near" /> from the live text.
             </>
           )
           : (
             <>
-              Out of date: written <When at={at!} />, and the text has changed since.
+              Out of date: written <When at={at!} day="near" />, and the text has changed since.
             </>
           )}
       </p>

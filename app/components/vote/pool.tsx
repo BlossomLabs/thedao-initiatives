@@ -1,4 +1,4 @@
-import { dayTime, usdShort } from "~/lib/format";
+import { dayTimeZone, usdShort } from "~/lib/format";
 import type { VoteManifest } from "../../../shared/vote/manifest";
 
 /** True while the pool is ETH waiting to be sold: its dollars are an estimate. */
@@ -23,7 +23,7 @@ export function poolName(
 export function poolNoteText(R: VoteManifest): string | null {
   if (!poolEstimated(R)) return null;
   return `The pool is ${eth(R.pool!.eth)}, sold for dollars before the S-Tier first tally ` +
-    `(${dayTime(R.schedule.firstTallyAt[0])}). Until then its dollar value is an estimate, ` +
+    `(${dayTimeZone(R.schedule.firstTallyAt[0])}). Until then its dollar value is an estimate, ` +
     `and so is what a ballot must ask for.`;
 }
 

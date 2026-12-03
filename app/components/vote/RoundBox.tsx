@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
 import type { RoundView } from "~/hooks/use-vote";
-import { clock, dayTime, shortDay, usd, usdShort } from "~/lib/format";
+import { clock, dayTime, dayTimeZone, shortDay, usd, usdShort } from "~/lib/format";
 import { cn } from "~/lib/utils";
 import { type Tier, tierName } from "../../../shared/vote/ballot";
 import type { Schedule } from "../../../shared/vote/quiet-ending";
 import { chainNow, dueAt, type Phase, roundSteps, type Step, type Win } from "./round-steps";
-import { Countdown, useNow, utcTime, When } from "./When";
+import { Countdown, nearLocal, useNow, utcTime, When } from "./When";
 
 /** Where the round is: a stepper (Voting → S-Tier → A-Tier → B-Tier → Result), the
  * current step in detail (a settling tier's windows in a bar, each with its own popup),
@@ -108,7 +108,7 @@ function windowText(
   const name = tierName(p.tier);
   const w = p.windows[i];
   const n = p.windows.length;
-  const at = endAt(p.endsAt, w.to - w.from);
+  const at = nearLocal(p.endsAt, w.to - w.from < 120);
   if (w.kind === "past") {
     return {
       tag: "done",
@@ -119,10 +119,10 @@ function windowText(
   }
   if (w.kind === "current") {
     if (p.last) {
-      return { tag: "now", note: `The last window: ${name} settles at ${at} whatever happens.` };
+      return { tag: "now", note: `The last window: ${name} settles ${at} whatever happens.` };
     }
     return p.quiet
-      ? { tag: "now", note: `No change so far. If it stays that way, ${name} settles at ${at}.` }
+      ? { tag: "now", note: `No change so far. If it stays that way, ${name} settles ${at}.` }
       : { tag: "now", note: `${name} changed in it, so window ${i + 2} will follow.` };
   }
   if (w.kind === "coming") {
@@ -297,7 +297,7 @@ function WindowBar(
                       )}
                     </p>
                     <p className="m-0 pl-[18px] text-white/85 tnum">
-                      {dayTime(ws[0].from)} → {group ? dayTime(ws.at(-1)!.to) : dayTime(ws[0].to)}
+                      {dayTime(ws[0].from)} → {dayTimeZone(group ? ws.at(-1)!.to : ws[0].to)}
                     </p>
                     {group && (
                       <ol className="m-0 max-h-[200px] list-none space-y-px overflow-y-auto p-0 pl-[18px] tnum">
@@ -427,7 +427,7 @@ function Stepper({ steps, at, large }: { steps: Step[]; at: number; large?: bool
 function WaitingLine({ phase }: { phase: Phase }) {
   const due = dueAt(phase);
   if (due === undefined) return null;
-  const t = <When at={due} withDay={phase.kind === "before"} />;
+  const t = <When at={due} day="near" />;
   const what = phase.kind === "before"
     ? <>voting opens</>
     : phase.kind === "open"
@@ -451,7 +451,7 @@ function QualifyLine({ at, now }: { at: number; now: number }) {
     <>
       Initiatives need to qualify for the ballot before{" "}
       <time dateTime={new Date(at * 1000).toISOString()} title={utcTime(at)}>
-        {clock(at) === "00:00" ? shortDay(at) : dayTime(at)}
+        {clock(at) === "00:00" ? shortDay(at) : dayTimeZone(at)}
       </time>.
     </>
   );
@@ -495,7 +495,7 @@ export default function RoundBox(
             {phase.kind === "before"
               ? (
                 <>
-                  Voting opens <When at={phase.opensAt} />.
+                  Voting opens <When at={phase.opensAt} day="near" />.
                 </>
               )
               : "Voting stays open."}{" "}
@@ -528,14 +528,14 @@ export default function RoundBox(
     case "before":
       title = (
         <>
-          Voting opens <When at={phase.opensAt} />
+          Voting opens <When at={phase.opensAt} day="near" />
         </>
       );
       to = phase.opensAt;
       toWhat = "Opens";
       when = (
         <>
-          S-Tier starts settling <When at={phase.sStarts} />.
+          S-Tier starts settling <When at={phase.sStarts} day="near" />.
         </>
       );
       break;
@@ -545,7 +545,7 @@ export default function RoundBox(
       toWhat = "S-Tier starts settling";
       when = (
         <>
-          S-Tier starts settling <When at={phase.sStarts} />.
+          S-Tier starts settling <When at={phase.sStarts} day="near" />.
         </>
       );
       status =
@@ -556,12 +556,12 @@ export default function RoundBox(
       title = `${name} is settling`;
       to = phase.endsAt;
       toWhat = phase.last ? `${name} settles` : "This window ends";
-      const ends = <When at={phase.endsAt} withDay={false} />;
+      const ends = <When at={phase.endsAt} day="near" />;
       status = phase.last
-        ? <>The last window: {name} settles at {ends} whatever happens.</>
+        ? <>The last window: {name} settles {ends} whatever happens.</>
         : phase.quiet
-        ? <>If nothing changes, {name} settles at {ends}.</>
-        : <>{name} changed in this window: a shorter window follows at {ends}.</>;
+        ? <>If nothing changes, {name} settles {ends}.</>
+        : <>{name} changed in this window: a shorter window follows {ends}.</>;
       break;
     }
     case "between":
@@ -572,7 +572,7 @@ export default function RoundBox(
       toWhat = `${tierName(phase.next)} starts settling`;
       when = (
         <>
-          {tierName(phase.next)} starts settling <When at={phase.nextStarts} />.
+          {tierName(phase.next)} starts settling <When at={phase.nextStarts} day="near" />.
         </>
       );
       if (mine) {
@@ -626,8 +626,7 @@ export default function RoundBox(
         ? (
           // Alone over the stepper, the chip says what it counts to, as the editor's does.
           <span className="flex-none rounded-full border border-white/20 px-2.5 py-0.5 text-[12px] text-white/70 tnum">
-            {toWhat} {phase.kind === "settling" && "at "}
-            <When at={to} withDay={phase.kind !== "settling"} />
+            {toWhat} <When at={to} day="near" />
             <Countdown
               to={to}
               className="ml-1.5 font-semibold text-white tnum"
@@ -666,11 +665,7 @@ export default function RoundBox(
           </h2>
           {to !== undefined && (
             <span className="text-[13px] text-white/70 tnum">
-              {
-                // A time alone takes "at" ("This window ends at 14:30"); a day doesn't.
-              }
-              {toWhat} {phase.kind === "settling" && "at "}
-              <When at={to} withDay={phase.kind !== "settling"} />
+              {toWhat} <When at={to} day="near" />
               <Countdown
                 to={to}
                 className="ml-2 font-semibold text-white tnum"
@@ -749,7 +744,7 @@ export function RoundDeadline(
         Awaiting funding · {phase.kind === "before"
           ? (
             <>
-              voting opens <When at={phase.opensAt} />
+              voting opens <When at={phase.opensAt} day="near" />
             </>
           )
           : "voting stays open"}
@@ -794,11 +789,11 @@ export function RoundDeadline(
         {to !== undefined && (
           <span
             className={cn(
-              "block truncate text-[12px] tnum",
+              "block truncate text-[12px] tnum first-letter:uppercase",
               todo ? "text-amber-200" : "text-white/60",
             )}
           >
-            <When at={to} withDay={phase.kind !== "settling"} />
+            <When at={to} day="near" />
             <Countdown
               to={to}
               className="ml-1 tnum before:content-['·_']"

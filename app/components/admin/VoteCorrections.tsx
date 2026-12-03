@@ -6,7 +6,7 @@ import { Button } from "~/components/ui/Button";
 import Status from "~/components/ui/Status";
 import { useAdminApi } from "~/hooks/use-admin-api";
 import { errorMessage } from "~/lib/api";
-import { dayTime } from "~/lib/format";
+import { dayTimeZone } from "~/lib/format";
 import { addingOpen, type CorrectionView } from "../../../shared/vote/corrections";
 
 const FIELD =
@@ -217,7 +217,7 @@ function Editor({ view: v }: { view: CorrectionView }) {
         >
           <p className="text-[12px] text-muted">
             Opening:{" "}
-            {dayTime(m.opensAt)}. Window lengths freeze at opening; only future tally dates can
+            {dayTimeZone(m.opensAt)}. Window lengths freeze at opening; only future tally dates can
             change afterwards.
           </p>
           <Field label="Voting opens">

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
 import VoteSettings from "./VoteSettings";
+import { zoneName } from "~/lib/format";
 
 const saved: {
   show: boolean;
@@ -94,7 +95,13 @@ it("a saved deadline shows in the field and in words, and clearing it saves none
   saved.qualifyBy = new Date(2026, 10, 23, 14, 0).getTime() / 1000;
   mount();
   await waitFor(() => expect(deadline()).toHaveValue("2026-11-23T14:00"));
-  expect(screen.getByText("No more initiatives join the ballot after Nov 23, 14:00."))
+  expect(
+    screen.getByText(
+      `No more initiatives join the ballot after Nov 23, 14:00 ${
+        zoneName(new Date(2026, 10, 23, 14, 0).getTime() / 1000)
+      }.`,
+    ),
+  )
     .toBeInTheDocument();
   fireEvent.change(deadline(), { target: { value: "" } });
   fireEvent.click(saveBtn());

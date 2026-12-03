@@ -22,7 +22,7 @@ describe("the pool's copy", () => {
       "400 ETH demo pool (about $913,244)",
     );
     expect(poolNoteText(eth)).toMatch(
-      /^The pool is 400 ETH, sold for dollars before the S-Tier first tally \(\w{3} \d{1,2}, \d{2}:\d{2}\)\./,
+      /^The pool is 400 ETH, sold for dollars before the S-Tier first tally \(\w{3} \d{1,2}, \d{2}:\d{2} [^)]+\)\./,
     );
   });
 

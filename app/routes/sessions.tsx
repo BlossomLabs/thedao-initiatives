@@ -7,6 +7,7 @@ import { Field, Input } from "~/components/ui/Field";
 import ConnectInline from "~/components/wallet/ConnectInline";
 import { sessionKey, useSession } from "~/context/session";
 import { api, errorMessage } from "~/lib/api";
+import { dayTimeZone } from "~/lib/format";
 import { generateMeta } from "~/utils/meta";
 
 interface ManagedSession {
@@ -22,7 +23,7 @@ export function meta() {
   return generateMeta({ title: "Sessions", url: "/sessions", noIndex: true });
 }
 
-const date = (time: number) => new Date(time * 1000).toLocaleString();
+const date = (time: number) => dayTimeZone(time);
 
 export default function Sessions() {
   const { session, signIn, signOut } = useSession();

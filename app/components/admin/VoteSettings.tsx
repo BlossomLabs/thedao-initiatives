@@ -10,7 +10,7 @@ import { api, errorMessage } from "~/lib/api";
 import { boardKey } from "~/hooks/use-board";
 import { siteSettingsKey } from "~/hooks/use-site-settings";
 import { cn } from "~/lib/utils";
-import { dayTime } from "~/lib/format";
+import { dayTimeZone } from "~/lib/format";
 
 export const voteSettingsKey = ["admin", "vote-settings"] as const;
 
@@ -231,7 +231,7 @@ export default function VoteSettings() {
             <small id={`${ids}-deadline-hint`} className={HINT}>
               <span>
                 {data?.qualifyBy
-                  ? `No more initiatives join the ballot after ${dayTime(data.qualifyBy)}.`
+                  ? `No more initiatives join the ballot after ${dayTimeZone(data.qualifyBy)}.`
                   : "No deadline: initiatives can join the ballot until the vote ends."}
               </span>{" "}
               <span>In your own time zone; leave it empty for none.</span>

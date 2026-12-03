@@ -9,7 +9,7 @@
 import type { Hex } from "viem";
 import type { AddBlocker } from "../../shared/vote/add-plan";
 import type { ReadyJson } from "./api-types";
-import { dayTime } from "./format";
+import { dayTimeZone } from "./format";
 
 export type BallotCall = {
   fn: "addGroup" | "addInitiative";
@@ -259,7 +259,7 @@ export function blockerText(b: AddBlocker | null): string | null {
     case "rfp-affiliations":
       return "An RFP can't have affiliations.";
     case "closed":
-      return b.opensAt === null ? "The vote is over." : `Opens again ${dayTime(b.opensAt)}.`;
+      return b.opensAt === null ? "The vote is over." : `Opens again ${dayTimeZone(b.opensAt)}.`;
     case "already":
       return null;
   }

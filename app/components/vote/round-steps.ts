@@ -1,5 +1,5 @@
 import type { RoundTier } from "~/hooks/use-vote";
-import { dayTime, shortDay, usdShort } from "~/lib/format";
+import { dayTimeZone, shortDay, usdShort } from "~/lib/format";
 import { tierName } from "../../../shared/vote/ballot";
 import type { Tier } from "../../../shared/vote/ballot";
 import { type Schedule, windowEnds } from "../../../shared/vote/quiet-ending";
@@ -125,7 +125,7 @@ export function roundSteps(
     name: "Voting",
     kind: phase.kind === "before" || phase.kind === "open" ? "current" : "done",
     sub: phase.kind === "before"
-      ? dayTime(schedule.opensAt)
+      ? dayTimeZone(schedule.opensAt)
       : phase.kind === "open"
       ? `Open since ${shortDay(schedule.opensAt)}`
       : `Opened ${shortDay(schedule.opensAt)}`,

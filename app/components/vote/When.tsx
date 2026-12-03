@@ -1,12 +1,25 @@
 import { useEffect, useState } from "react";
-import { clock, dayTime } from "~/lib/format";
+import { clock, dayTime, nearTime, zoneName } from "~/lib/format";
 import { cn } from "~/lib/utils";
 
 /** The vote's dates: in the reader's own time zone, with UTC in the hover title, and a
  * live countdown where a deadline matters. Times are unix seconds. */
 
-/** "Nov 16, 18:00" (or just "18:00"), in the reader's time zone. */
-export const localTime = (secs: number, withDay = true) => withDay ? dayTime(secs) : clock(secs);
+/** How a date reads: "date" is "Nov 16, 18:00 CET", for a label on its own; "near" is
+ * "today at 18:00 CET" (or tomorrow, yesterday, else the date), for running text; "none"
+ * is "18:00 CET", where a heading already says the day. */
+export type DayMode = "date" | "near" | "none";
+
+/** A time in the reader's zone, read as `day` says, with its zone unless `zone` is false
+ * (rows in a list of times, where it would repeat on each). */
+export function localTime(secs: number, day: DayMode = "date", zone = true): string {
+  if (day === "near") return zone ? nearTime(secs, voteNow() / 1000) : clock(secs);
+  const t = day === "date" ? dayTime(secs) : clock(secs);
+  return zone ? `${t} ${zoneName(secs)}` : t;
+}
+/** "today at 18:00 CET", by the vote page's clock (a mock's moment on its pages). */
+export const nearLocal = (secs: number, seconds = false) =>
+  nearTime(secs, voteNow() / 1000, seconds);
 /** "Nov 16, 18:00 UTC": only in the hover title. */
 export const utcTime = (secs: number) => `${dayTime(secs, true)} UTC`;
 
@@ -43,10 +56,12 @@ export function timeLeft(secs: number): string | null {
 }
 
 /** A date in local time, as a <time> with UTC in its title. */
-export function When({ at, withDay = true }: { at: number; withDay?: boolean }) {
+export function When(
+  { at, day = "date", zone = true }: { at: number; day?: DayMode; zone?: boolean },
+) {
   return (
     <time dateTime={new Date(at * 1000).toISOString()} title={utcTime(at)}>
-      {localTime(at, withDay)}
+      {localTime(at, day, zone)}
     </time>
   );
 }
@@ -80,12 +95,12 @@ export function Countdown(
 export const SOON_SECS = 5 * 60;
 
 /** A deadline: its local date, then "(in 2d 4h)" while it's ahead. */
-export function Deadline({ at, withDay = true }: { at: number; withDay?: boolean }) {
+export function Deadline({ at, day = "date" }: { at: number; day?: DayMode }) {
   const now = useNow();
   const left = timeLeft(at - Math.floor(now / 1000));
   return (
     <>
-      <When at={at} withDay={withDay} />
+      <When at={at} day={day} />
       {left && (
         <>
           {" "}

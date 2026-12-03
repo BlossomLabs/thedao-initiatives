@@ -19,7 +19,7 @@ import { useEnsureVoteChain } from "~/hooks/use-vote-chain";
 import { voteClient } from "~/hooks/use-vote-send";
 import { api, errorMessage } from "~/lib/api";
 import type { GoalToSignJson } from "~/lib/api-types";
-import { dayTime, shortAddr, usd } from "~/lib/format";
+import { dayTime, dayTimeZone, shortAddr, usd } from "~/lib/format";
 import { useRound } from "~/lib/vote-round";
 import { liveConnector } from "~/lib/wallet-store";
 import { SIGNED_BALLOTS_ABI } from "../../../../shared/vote/abi";
@@ -44,7 +44,7 @@ export function blockedReason(g: GoalToSignJson): string | null {
     case "settling":
       return b.until === null
         ? "The vote has ended: the round takes no more changes."
-        : `A tier is settling: the round takes changes again at ${dayTime(b.until)}.`;
+        : `A tier is settling: the round takes changes again ${dayTimeZone(b.until)}.`;
     case "unknown":
       return "The round's state couldn't be read. Try again shortly.";
   }

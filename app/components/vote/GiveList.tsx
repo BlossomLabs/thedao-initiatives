@@ -20,7 +20,7 @@ import Reveal from "~/components/ui/Reveal";
 import InitiativeVideo from "~/components/ui/InitiativeVideo";
 import type { NextTierEntry } from "~/hooks/use-vote";
 import type { Card } from "~/lib/api-types";
-import { usd, usdGap, usdK, usdShortUp } from "~/lib/format";
+import { usd, usdGap, usdShortUp } from "~/lib/format";
 import { lazyPart } from "~/lib/lazy-part";
 import { openPledgeRequest } from "~/lib/support";
 import { cn } from "~/lib/utils";
@@ -335,7 +335,11 @@ export function RowFigure(
         ? <small className="w-[58px] text-[12px] text-white/65">to {to ?? lastTo.current}</small>
         : (
           <small className="w-[58px] whitespace-normal text-[12px] text-white/65">
-            {view.kind === "fund" ? "to be funded" : view.value === 0 ? "locked in" : "to lock it in"}
+            {view.kind === "fund"
+              ? "to be funded"
+              : view.value === 0
+              ? "locked in"
+              : "to lock it in"}
           </small>
         )}
     </span>
@@ -699,19 +703,16 @@ export default function GiveList(
               const working = !r.entry && r.threat !== null && jumps !== undefined &&
                 rowJumps === undefined;
               let suggested: Suggestion[] | undefined = !r.entry
-                ? rowJumps?.filter((j) => j.threat !== null || lock?.kind !== "tier").map((j) => ({
-                  usd: j.usd,
-                  note: j.threat === null
-                    ? `after this donation, none of the donations to other initiatives we checked would move it out of ${name}; other amounts may still do so`
-                    : `then a donation of ${
+                // A jump with no threat found is left out: it isn't proved, and only
+                // the lock-in (or funding in full) says a row is safe.
+                ? rowJumps?.flatMap((j) =>
+                  j.threat === null ? [] : [{
+                    usd: j.usd,
+                    note: `then a donation of ${
                       usd(j.threat)
                     } elsewhere could move it out of ${name}; smaller donations may also do so`,
-                  label: j.threat === null
-                    ? "to stay ahead"
-                    : typeof r.threat === "number" && j.threat > r.threat
-                    ? `+${usdK(j.threat - r.threat).slice(1)} ahead`
-                    : undefined,
-                }))
+                  }]
+                )
                 : steps?.length
                 ? steps.map((x) => ({
                   usd: x.usd,
@@ -802,8 +803,10 @@ export default function GiveList(
                   <Reveal show={isOpen} id={`give-${i.slug}`}>
                     <div className="flex flex-col gap-3 px-3.5 pb-4">
                       <InitiativeVideo r={i} className="rounded-xl" />
-                      {/* Its page, to read about it before giving: a new tab, so the
-                        amount picked here and the preview stay. */}
+                      {
+                        /* Its page, to read about it before giving: a new tab, so the
+                        amount picked here and the preview stay. */
+                      }
                       <a
                         href={`/initiative/${i.slug}`}
                         target="_blank"

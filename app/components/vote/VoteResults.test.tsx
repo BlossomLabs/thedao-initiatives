@@ -4,7 +4,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { bytesToHex } from "viem";
 import { api } from "~/lib/api";
-import { usdK } from "~/lib/format";
 import { confettiBurst } from "~/components/donate/Celebration";
 import { encodeBallot } from "../../../shared/vote/ballot";
 import { useRound } from "~/lib/vote-round";
@@ -1807,29 +1806,30 @@ describe("an open green row's jumps (worked out on the page from the tally's inp
     );
     return { ...view, live: { ...view.live, inputs } };
   }
-  /** Gamma's chips as the page should label them, from `jumps()` on the same inputs. */
+  /** Gamma's chips as the page should label them, from `jumps()` on the same inputs: a
+   * jump that still leaves a threat shows its amount alone; one with no threat found isn't
+   * shown (only a lock-in says a row is safe). */
   const expectedChips = (inputs: ReturnType<typeof greenInputs>) => {
     const { inp, first } = liveInputsFrom(inputs);
-    return jumps(inp, first, 2).map((j) => {
-      const usd = Number(j.usd / 1_000_000n);
-      const t = j.threat === null ? null : Number(j.threat / 1_000_000n);
-      return `$${usd} ${t === null ? "to stay ahead" : `+${usdK(t - 10_000).slice(1)} ahead`}`;
-    });
+    return jumps(inp, first, 2).filter((j) => j.threat !== null).map((j) =>
+      `$${Number(j.usd / 1_000_000n)} `
+    );
   };
-  const chips = () =>
-    within(screen.getByRole("list", { name: "Suggested amounts" })).queryAllByRole("listitem")
-      .map((li) => li.textContent);
+  const chips = () => {
+    const list = screen.queryByRole("list", { name: "Suggested amounts" });
+    return list ? within(list).queryAllByRole("listitem").map((li) => li.textContent) : [];
+  };
   const WORKING = "Working out what a donation does…";
   const TYPED_WORKING = "Working out what it does…";
   const gammaRow = () => list().findByRole("button", { name: /Gamma outside/ });
   const pause = (ms: number) => act(() => new Promise((r) => setTimeout(r, ms)));
 
-  it("replaces a no-threat chip with a certified lock-in donation", async () => {
+  it("a certified lock-in donation follows the jump amounts", async () => {
     lockInState.view = { status: "ready", value: { kind: "tier", usd: 10_000 } };
     lockInState.values.set(2, { kind: "tier", usd: 10_000 });
     await showOpen(greenRound());
     fireEvent.click(await gammaRow());
-    await waitFor(() => expect(chips()).toEqual(["$1000 +1k ahead", "$10000 to lock it in"]));
+    await waitFor(() => expect(chips()).toEqual(["$1000 ", "$10000 to lock it in"]));
     expect(await gammaRow()).toHaveTextContent("$10kto lock it in");
     expect(screen.queryByText(/Give .* to lock it in/)).toBeNull();
     expect(vi.mocked(useLockIn).mock.lastCall?.[0]).toMatchObject({
@@ -1951,7 +1951,8 @@ describe("an open green row's jumps (worked out on the page from the tally's inp
 
   it("an open green row suggests the donations at which its number jumps", async () => {
     const want = expectedChips(greenInputs());
-    expect(want).toEqual(["$1000 +1k ahead", "$10000 to stay ahead"]);
+    // The $10,000 jump with no threat found is left out: it was never proved.
+    expect(want).toEqual(["$1000 "]);
     jumpsGate.hold();
     await showOpen(greenRound());
     fireEvent.click(await gammaRow());
@@ -1996,8 +1997,8 @@ describe("an open green row's jumps (worked out on the page from the tally's inp
     );
     fireEvent.click(await gammaRow());
     await waitFor(() => expect(chips()).toEqual(expectedChips(greenInputs())));
-    // Somebody voted: new figures, new chips.
-    const next = greenInputs([30, 30], 25);
+    // New figures: Delta asks more, nothing threatens Gamma any more, and its jump goes.
+    const next = greenInputs([25, 25], 25);
     const want = expectedChips(next);
     expect(want).not.toEqual(expectedChips(greenInputs()));
     vi.mocked(api).mockResolvedValue(greenRound(next));

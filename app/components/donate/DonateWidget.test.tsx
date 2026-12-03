@@ -239,7 +239,7 @@ it.each([false, true])(
           suggested={[
             { usd: 1000, note: "adds $1,000 to its checked amount", label: "+1k ahead" },
             ...(matching
-              ? [{ usd: 80_000, note: "supports its place", label: "to stay ahead" }]
+              ? [{ usd: 80_000, note: "supports its place", label: "to lock it in" }]
               : []),
           ]}
           cap={{ usd: 80_000, note: "all it still needs", label: "to be funded" }}
@@ -317,7 +317,7 @@ it("preselect false: the field starts empty and suggestions don't fill it", () =
         suggested={usds.map((usd) => ({
           usd,
           note: "in S-Tier in the scenarios checked",
-          label: "to stay ahead",
+          label: "to lock it in",
         }))}
         preselect={false}
       />

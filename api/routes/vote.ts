@@ -10,7 +10,7 @@ import { voteTypedData } from "../../shared/vote/typed-data.ts";
 import { contractOwner, recordCall } from "../../shared/vote/record.ts";
 import { memoStateCache, type StateMemo, type VoteRound } from "../services/vote-chain.ts";
 import { roundPrefix } from "../services/vote-checkpoint.ts";
-import { RelayBudgetError } from "../services/vote-relay-policy.ts";
+import { BALLOT_RELAY_FEE, RelayBudgetError, waitsForGas } from "../services/vote-relay-policy.ts";
 import { changeJson, changeLog, LogBusy } from "../services/vote-change-log.ts";
 import { type ActiveVoteOptions, currentVote } from "../services/vote-active.ts";
 import { etagOf, matchesEtag } from "./feeds.ts";
@@ -92,6 +92,14 @@ const fail = (status: number, code: string, message: string, extra?: Record<stri
 
 const relayBudgetFailure = () =>
   fail(503, "relay_budget", "The relay can't cover this ballot. Use “Send it yourself”.");
+/** Gas is over the relay's limit for this ballot now (`cap`, wei: 7 gwei, less for a heavy
+ * ballot): the page waits, polling /relay-fee, and sends again once the price is under. */
+const gasWait = (cap: bigint) =>
+  fail(503, "relay_gas", "Gas is above the relay's limit for this ballot right now.", {
+    cap: cap.toString(),
+  });
+/** How long one isolate reuses its gas price read for /relay-fee. */
+const RELAY_FEE_CACHE_SECS = 10;
 
 type Call = Parameters<VoteRound["chain"]["send"]>[0];
 
@@ -643,6 +651,26 @@ export function voteRoutes(deps: Deps) {
     return c.json({ address, balanceWei, chainId: d.manifest.chainId });
   });
 
+  /** The gas price a relayed ballot would pay now, against the relay's limit: a page
+   * holding a ballot back (relay_gas) polls it and sends once `fee` is at most `cap`. */
+  const fees = new Map<string, { at: number; fee: Promise<bigint> }>();
+  r.get("/relay-fee", async (c) => {
+    const d = await dc();
+    const key = configurationKey(d);
+    const now = deps.now();
+    let hit = fees.get(key);
+    if (!hit || now - hit.at >= RELAY_FEE_CACHE_SECS) {
+      hit = { at: now, fee: d.chain.relayFee() };
+      fees.set(key, hit);
+      hit.fee.catch(() => fees.get(key) === hit && fees.delete(key));
+    }
+    const fee = await hit.fee.catch(() => {
+      throw fail(503, "fee_unavailable", "The gas price can't be read right now.");
+    });
+    c.header("Cache-Control", "no-store");
+    return c.json({ fee: fee.toString(), cap: BALLOT_RELAY_FEE.toString() });
+  });
+
   r.post("/ballot", async (c) => {
     const d = await dc();
     await limit("ballot", c.var.ip);
@@ -796,6 +824,7 @@ export function voteRoutes(deps: Deps) {
           ) ?? [],
         }, isContract),
       ).catch((e) => {
+        if (waitsForGas(e)) throw gasWait(e.cap);
         if (e instanceof RelayBudgetError) throw relayBudgetFailure();
         // The contract enforced a rule this check passed: the pool rose meanwhile (the
         // check uses a replay up to a few seconds old). Say so, not "internal error".

@@ -18,6 +18,7 @@ import {
   ballotRelayBudget,
   CONTRACT_SIGNATURE_GAS,
   RelayBudgetError,
+  waitsForGas,
 } from "../services/vote-relay-policy.ts";
 import { harness } from "./app-helpers.ts";
 import { SIGNED_BALLOTS_ABI } from "../../shared/vote/abi.ts";
@@ -185,7 +186,8 @@ Deno.test("ballot sponsorship rejects costly estimates, costly fees, costly tota
     const patch of [
       { estimate: 10_200_000n },
       { baseFee: BALLOT_RELAY_FEE },
-      { estimate: 8_000_000n },
+      // 9.6M padded gas at 3.4 gwei: 0.033 ETH, over the 0.015 ETH limit.
+      { estimate: 8_000_000n, baseFee: 2_000_000_000n },
       { estimateError: true },
     ]
   ) {
@@ -262,7 +264,8 @@ Deno.test("public ballot relay offers self-send for an expensive owner without c
         method: "POST",
         json: { tokenId: "1", nonce: "1", ballot: "0x010101", signature: "0x1234" },
       });
-    state.estimate = 8_200_000n;
+    // Over the 10M gas the relay sponsors: no gas price makes it affordable.
+    state.estimate = 10_200_000n;
     const expensive = await submit();
     assertEquals(expensive.status, 503);
     assertEquals((await expensive.json()).code, "relay_budget");
@@ -273,6 +276,92 @@ Deno.test("public ballot relay offers self-send for an expensive owner without c
     assertEquals((await preflight.json()).code, "relay_budget");
     state.signatureError = false;
     state.estimate = 150_000n;
+    state.baseFee = 1_000_000_000n;
+    assertEquals((await submit()).status, 200);
+    assertEquals(state.sent.length, 1);
+  } finally {
+    h.close();
+  }
+});
+
+Deno.test("gas over 7 gwei, or a ballot over 0.015 ETH, is a wait for its own limit; too much gas stays final", () => {
+  const refusal = (gas: bigint, fee: bigint) => {
+    try {
+      ballotRelayBudget(gas, { maxFeePerGas: fee, maxPriorityFeePerGas: 1n });
+    } catch (e) {
+      return e;
+    }
+    throw new Error("not refused");
+  };
+  // A light ballot over 7 gwei waits for 7 gwei.
+  const dear = refusal(150_000n, BALLOT_RELAY_FEE + 1n);
+  assert(waitsForGas(dear));
+  assertEquals(dear.cap, BALLOT_RELAY_FEE);
+  // A heavy one (3.6M padded gas) at 5 gwei is 0.018 ETH: it waits for 0.015 ETH / 3.6M.
+  const heavy = refusal(3_000_000n, 5_000_000_000n);
+  assert(waitsForGas(heavy));
+  assertEquals((heavy as RelayBudgetError).reason, "cost");
+  assertEquals(heavy.cap, BALLOT_RELAY_COST / 3_600_000n);
+  assertEquals(
+    ballotRelayBudget(3_000_000n, { maxFeePerGas: heavy.cap, maxPriorityFeePerGas: 1n }).gas,
+    3_600_000n,
+  );
+  // Over the gas the relay sponsors: final.
+  const huge = refusal(BALLOT_RELAY_GAS + 1n, 1n);
+  assert(huge instanceof RelayBudgetError && !waitsForGas(huge));
+  assertEquals(
+    ballotRelayBudget(150_000n, { maxFeePerGas: BALLOT_RELAY_FEE, maxPriorityFeePerGas: 1n })
+      .maxFeePerGas,
+    BALLOT_RELAY_FEE,
+  );
+});
+
+Deno.test("public ballot relay asks the page to wait for gas, sends nothing and keeps the quota; /relay-fee says when", async () => {
+  const h = await harness();
+  try {
+    const { manifest, chain, state } = rpc(h.clock.now);
+    h.deps.vote = {
+      manifest,
+      chain: {
+        ...chain,
+        ballots: () => Promise.resolve({ events: [], block: 100n }),
+        committed: () => Promise.resolve({ transcript: zeroHash, recordCount: 0n, hashes: [] }),
+        rulesHistory: () => Promise.resolve({ addedAt: [], pool: [] }),
+      },
+      states: () =>
+        Promise.resolve([{
+          block: 100,
+          timestamp: h.clock.now - 1,
+          asks: [1_000_000n, 1_000_000n, 1_000_000n],
+          poolUsd: 0n,
+          poolInitialized: true,
+          withdrawn: [],
+          event: false,
+        }]),
+    };
+    const submit = () =>
+      h.req(voteRequestPath(h.deps, "/api/vote/ballot"), {
+        method: "POST",
+        json: { tokenId: "1", nonce: "1", ballot: "0x010101", signature: "0x1234" },
+      });
+    const fee = async () =>
+      await (await h.req(voteRequestPath(h.deps, "/api/vote/relay-fee"))).json();
+    state.baseFee = 8_000_000_000n;
+    for (let i = 0; i < 6; i++) {
+      const res = await submit();
+      assertEquals(res.status, 503);
+      const body = await res.json();
+      assertEquals(body.code, "relay_gas");
+      assertEquals(body.cap, "7000000000");
+    }
+    assertEquals(state.sent.length, 0);
+    assertEquals(await fee(), { fee: "10600000000", cap: "7000000000" });
+    state.baseFee = 1_000_000_000n;
+    // The isolate reuses its read for a few seconds; after them it reads again.
+    assertEquals((await fee()).fee, "10600000000");
+    h.clock.now += 10;
+    assertEquals(await fee(), { fee: "2200000000", cap: "7000000000" });
+    // Six refusals used none of the badge's five relayed ballots.
     assertEquals((await submit()).status, 200);
     assertEquals(state.sent.length, 1);
   } finally {

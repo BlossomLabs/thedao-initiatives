@@ -4,8 +4,10 @@ import type { VoteManifest } from "../../shared/vote/manifest";
 import {
   type BallotPhase,
   type FlowDeps,
+  GasWait,
   retryBallot,
   selfSendBallot,
+  Stopped,
   submitBallot,
 } from "./vote-flow";
 
@@ -32,6 +34,7 @@ const SIG: Hex = `0x${"ab".repeat(65)}`;
 const HASH: Hex = `0x${"cd".repeat(32)}`;
 const OWN: Hex = `0x${"ef".repeat(32)}`;
 const GAS: Hex = `0x${"99".repeat(32)}`;
+const CAP = 7_000_000_000n;
 
 function deps(over: Partial<FlowDeps> = {}) {
   const d: FlowDeps = {
@@ -46,6 +49,8 @@ function deps(over: Partial<FlowDeps> = {}) {
     requestGas: vi.fn(() => Promise.resolve(null)),
     waitTx: vi.fn(() => Promise.resolve()),
     sendOwn: vi.fn(() => Promise.resolve(OWN)),
+    relayFee: vi.fn(() => Promise.resolve({ fee: 1n, cap: CAP })),
+    pause: vi.fn(() => Promise.resolve()),
     ...over,
   };
   return d;
@@ -289,4 +294,87 @@ it("a contract owner declining the chain switch never submits the direct vote", 
   await selfSendBallot(d, m, 7n, VOTER, BALLOT, null, record().set);
   expect(d.sendDirect).not.toHaveBeenCalled();
   expect(d.requestGas).not.toHaveBeenCalled();
+});
+
+describe("waiting for gas", () => {
+  it("holds a ballot back while gas is over the limit, then sends it once it falls", async () => {
+    const fees = [9_400_000_000n, 8_000_000_000n, 6_200_000_000n];
+    const relay = vi.fn()
+      .mockRejectedValueOnce(new GasWait(CAP))
+      .mockResolvedValueOnce(HASH);
+    const d = deps({
+      relay,
+      relayFee: vi.fn(() => Promise.resolve({ fee: fees.shift()!, cap: CAP })),
+    });
+    const { phases, set } = record();
+    const signed = await submitBallot(d, m, 7n, VOTER, BALLOT, set);
+    expect(relay).toHaveBeenCalledTimes(2);
+    expect(d.signVote).toHaveBeenCalledTimes(1);
+    expect(phases.filter((p) => p.kind === "gas").map((p) => p.kind === "gas" && p.fee))
+      .toEqual([9_400_000_000n, 8_000_000_000n, 6_200_000_000n]);
+    expect(phases.at(-1)?.kind).toBe("recorded");
+    expect(signed?.hash).toBe(HASH);
+  });
+
+  it("a heavy ballot waits for its own, lower limit, not the relay's 7 gwei", async () => {
+    const own = 4_166_666_666n;
+    const fees = [5_000_000_000n, 4_000_000_000n];
+    const relay = vi.fn().mockRejectedValueOnce(new GasWait(own)).mockResolvedValueOnce(HASH);
+    const d = deps({
+      relay,
+      relayFee: vi.fn(() => Promise.resolve({ fee: fees.shift()!, cap: CAP })),
+    });
+    const { phases, set } = record();
+    await submitBallot(d, m, 7n, VOTER, BALLOT, set);
+    expect(phases.filter((p) => p.kind === "gas")).toEqual([
+      { kind: "gas", fee: 5_000_000_000n, cap: own },
+      { kind: "gas", fee: 4_000_000_000n, cap: own },
+    ]);
+    expect(relay).toHaveBeenCalledTimes(2);
+  });
+
+  it("an unreadable price keeps waiting, it never sends on a guess", async () => {
+    const relay = vi.fn().mockRejectedValueOnce(new GasWait(CAP)).mockResolvedValueOnce(HASH);
+    const relayFee = vi.fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ fee: 1n, cap: CAP });
+    const d = deps({ relay, relayFee });
+    const { phases, set } = record();
+    await submitBallot(d, m, 7n, VOTER, BALLOT, set);
+    expect(phases.find((p) => p.kind === "gas")).toEqual({ kind: "gas", fee: null, cap: CAP });
+    expect(relay).toHaveBeenCalledTimes(2);
+  });
+
+  it("refused again right after a low reading, it waits a poll before reading again", async () => {
+    const relay = vi.fn()
+      .mockRejectedValueOnce(new GasWait(CAP))
+      .mockRejectedValueOnce(new GasWait(CAP))
+      .mockResolvedValueOnce(HASH);
+    const pause = vi.fn(() => Promise.resolve());
+    const d = deps({ relay, pause });
+    await submitBallot(d, m, 7n, VOTER, BALLOT, record().set);
+    expect(relay).toHaveBeenCalledTimes(3);
+    expect(pause).toHaveBeenCalledWith(12_000);
+  });
+
+  it("stopped while waiting: nothing is sent and nothing more is shown", async () => {
+    const relay = vi.fn().mockRejectedValue(new GasWait(CAP));
+    const d = deps({
+      relay,
+      relayFee: vi.fn(() => Promise.resolve({ fee: 9_000_000_000n, cap: CAP })),
+      pause: vi.fn(() => Promise.reject(new Stopped())),
+    });
+    const { phases, set } = record();
+    const signed = await submitBallot(d, m, 7n, VOTER, BALLOT, set);
+    expect(relay).toHaveBeenCalledTimes(1);
+    expect(phases.map((p) => p.kind)).toEqual(["signing", "relaying", "gas"]);
+    expect(signed?.hash).toBeUndefined();
+  });
+
+  it("stopped between a low reading and the send: it isn't sent", async () => {
+    const relay = vi.fn().mockRejectedValueOnce(new GasWait(CAP)).mockResolvedValue(HASH);
+    const d = deps({ relay, pause: vi.fn(() => Promise.reject(new Stopped())) });
+    await submitBallot(d, m, 7n, VOTER, BALLOT, record().set);
+    expect(relay).toHaveBeenCalledTimes(1);
+  });
 });

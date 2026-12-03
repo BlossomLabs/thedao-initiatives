@@ -10,12 +10,32 @@ export type BallotPhase =
   | { kind: "idle"; note?: string }
   | { kind: "signing" }
   | { kind: "relaying" }
+  /** Held back: gas is over the relay's limit (`cap`, wei). The page polls the gas price
+   * (`fee`, wei; null when it can't be read) and sends once it is at most `cap`. */
+  | { kind: "gas"; fee: bigint | null; cap: bigint }
   | { kind: "waiting"; hash: Hex }
   | { kind: "recorded"; hash: Hex }
   | { kind: "rejected"; hash: Hex; reason: "rejected" | "superseded" }
   | { kind: "counted"; hash: Hex }
   | { kind: "late"; hash: Hex }
   | { kind: "failed"; reason: string; hash?: Hex };
+
+/** The relay answered relay_gas: gas is over this ballot's limit (`cap`, wei) right now. */
+export class GasWait extends Error {
+  constructor(readonly cap: bigint) {
+    super("Gas is above the relay's limit right now.");
+    this.name = "GasWait";
+  }
+}
+/** The voter stopped waiting, or started another send: the wait ends quietly. */
+export class Stopped extends Error {
+  constructor() {
+    super("Stopped");
+    this.name = "Stopped";
+  }
+}
+/** How often a held-back ballot reads the gas price. */
+export const GAS_POLL_MS = 12_000;
 
 export type Expected = { tokenId: bigint; nonce: bigint; ballot: Hex };
 export type Signed = Expected & { signature: Hex; hash?: Hex; direct?: true };
@@ -25,8 +45,13 @@ export interface FlowDeps {
   isContractOwner(owner: Hex): Promise<boolean>;
   sendDirect(ballot: Expected, proof: number[]): Promise<Hex>;
   signVote(typed: ReturnType<typeof voteTypedData>): Promise<Hex>;
-  /** POST /api/vote/ballot; a 409 "pending" resolves to the hash already on its way. */
+  /** POST /api/vote/ballot; a 409 "pending" resolves to the hash already on its way, and a
+   * 503 relay_gas rejects with GasWait. */
   relay(body: Signed): Promise<Hex>;
+  /** GET /api/vote/relay-fee: the gas price a relayed ballot would pay now, and the limit. */
+  relayFee(): Promise<{ fee: bigint; cap: bigint }>;
+  /** Waits `ms`; rejects with Stopped once this send is no longer the page's. */
+  pause(ms: number): Promise<void>;
   nonceOf(tokenId: bigint): Promise<bigint>;
   ballotHashOf(tokenId: bigint): Promise<Hex>;
   /** Waits for the receipt, then checkBallotTx. Rejects on timeout. */
@@ -54,15 +79,53 @@ async function sendAndCheck(
   set({ kind: "relaying" });
   let hash: Hex;
   try {
-    const { tokenId, nonce, ballot, signature } = signed;
-    hash = await d.relay({ tokenId, nonce, ballot, signature });
+    hash = await relayWhenCheap(d, signed, set);
   } catch (e) {
+    if (e instanceof Stopped) return signed;
     set({ kind: "failed", reason: message(e) });
     return signed;
   }
   const withHash = { ...signed, hash };
   await check(d, withHash, hash, set);
   return withHash;
+}
+
+/** Relay it; while gas is over the relay's limit, show the gas price and send again once
+ * it has fallen. Only this page can send it: closed, nothing is sent. */
+async function relayWhenCheap(
+  d: FlowDeps,
+  signed: Signed,
+  set: (p: BallotPhase) => void,
+): Promise<Hex> {
+  const { tokenId, nonce, ballot, signature } = signed;
+  for (let tries = 0;; tries++) {
+    // This ballot's limit: 7 gwei, or less for a heavy one (the relay's 0.015 ETH a ballot).
+    let cap: bigint;
+    try {
+      return await d.relay({ tokenId, nonce, ballot, signature });
+    } catch (e) {
+      if (!(e instanceof GasWait)) throw e;
+      cap = e.cap;
+    }
+    // Refused again just after the price read under the limit: the price moved. Wait a
+    // poll before reading it again, so a stale read never sends in a loop.
+    if (tries > 0) await d.pause(GAS_POLL_MS);
+    let fee: bigint | null = null;
+    for (;;) {
+      try {
+        const now = await d.relayFee();
+        fee = now.fee;
+        if (now.cap < cap) cap = now.cap;
+      } catch {
+        fee = null;
+      }
+      set({ kind: "gas", fee, cap });
+      if (fee !== null && fee <= cap) break;
+      await d.pause(GAS_POLL_MS);
+    }
+    // Still this page's send (no Stop waiting, no newer send while the price was read)?
+    await d.pause(0);
+  }
 }
 
 /** Wait for a hash already sent (by the relay or by the voter) and judge it. */

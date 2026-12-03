@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import Stamp from "~/components/ui/Stamp";
-import { Check, ExternalLink } from "lucide-react";
+import { Check, Clock, ExternalLink, Info } from "lucide-react";
 import { Link } from "react-router";
 import type { BallotPhase } from "~/lib/vote-flow";
 import { cn } from "~/lib/utils";
+import { timeLeft, useNow, When } from "~/components/vote/When";
 
 /** The chain the round's ballots are recorded on: the real vote's, or a test vote's. */
 export type VoteChain = "Ethereum" | "Sepolia";
@@ -32,6 +33,8 @@ export default function BallotStatus(
     onRetry,
     onSeeBallot,
     onBlocked,
+    onStopWaiting,
+    firstBallotBy,
   }: {
     phase: BallotPhase;
     /** The route of the send in progress (or the last one). */
@@ -52,6 +55,11 @@ export default function BallotStatus(
     /** The send button, while the ballot can't be sent, hovered (`scroll` false) or
      * tapped (`scroll` true): show why. */
     onBlocked?: (scroll: boolean) => void;
+    /** Waiting for gas: stop, nothing is sent. */
+    onStopWaiting?: () => void;
+    /** This badge has no ballot that counts yet: the earliest S-Tier can settle, after
+     * which first ballots are refused (unix seconds). */
+    firstBallotBy?: number;
   },
 ) {
   // Which step was running when it failed: a failure without a transaction was at Sign or
@@ -102,8 +110,10 @@ export default function BallotStatus(
     text: sendLabel,
   };
   let foot: React.ReactNode = null;
+  /** Under the message: the gas price while a ballot waits for it. */
+  let extra: React.ReactNode = null;
   /** Signing, or waiting for the send to land. */
-  const busy = ["signing", "relaying", "waiting"].includes(phase.kind);
+  const busy = ["signing", "relaying", "waiting", "gas"].includes(phase.kind);
 
   const ready = () => {
     button = { text: sendLabel, on: canSend ? onSend : undefined, blocked: !canSend };
@@ -142,6 +152,68 @@ export default function BallotStatus(
         </>
       );
       break;
+    case "gas": {
+      const cap = gweiText(phase.cap, false);
+      const low = phase.fee !== null && phase.fee <= phase.cap;
+      if (low) {
+        title = "Gas is low enough: sending your ballot";
+        body = "TheDAO’s relayer is sending it now.";
+        button = { text: "Sending…", busy: true };
+      } else {
+        title = "Waiting for gas to be cheaper";
+        body =
+          `TheDAO pays the gas for your ballot when ${chain} costs ${cap} gwei or less. It sends it the moment gas drops.`;
+        button = { text: `Waiting for gas below ${cap} gwei…`, busy: true };
+        foot = (
+          <>
+            {onStopWaiting && (
+              <button
+                type="button"
+                onClick={onStopWaiting}
+                className="text-white/72 underline underline-offset-2 hover:text-white"
+              >
+                Stop waiting
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onSelfSend}
+              className="ml-auto text-dao-green underline-offset-2 hover:underline"
+            >
+              Send it now from your wallet (you pay the gas)
+            </button>
+          </>
+        );
+      }
+      extra = (
+        <div className="mt-3 space-y-3">
+          <GasGauge fee={phase.fee} cap={phase.cap} />
+          <p className="m-0 flex items-start gap-2.5 rounded-xl border border-dao-sky/45 bg-dao-sky/[.08] px-3.5 py-3 text-[13.5px] leading-normal text-[#c7ecfd]">
+            <Info className="mt-px size-[18px] flex-none text-dao-sky" aria-hidden="true" />
+            {low
+              ? (
+                <span>
+                  <strong className="font-semibold text-white">
+                    Keep this page open a few more seconds,
+                  </strong>{" "}
+                  until it’s sent.
+                </span>
+              )
+              : (
+                <span>
+                  <strong className="font-semibold text-white">
+                    Keep this page open while it waits.
+                  </strong>{" "}
+                  If you close it, your ballot isn’t sent. You can come back later and send it
+                  again.{firstBallotBy === undefined && " Your earlier ballot keeps counting."}
+                </span>
+              )}
+          </p>
+          {!low && firstBallotBy !== undefined && <FirstBallotDeadline at={firstBallotBy} />}
+        </div>
+      );
+      break;
+    }
     case "recorded":
       title = `Recorded on ${chain}`;
       body =
@@ -303,6 +375,7 @@ export default function BallotStatus(
               <p className="m-0 font-inter-tight text-[16px] font-semibold text-white">{title}</p>
               <p className="m-0 text-[13.5px] leading-relaxed text-white/72">{body}</p>
               {txLink && !txInText && <p className="m-0 text-[13px]">{txLink}</p>}
+              {extra}
             </div>
           </div>
         )}
@@ -341,6 +414,115 @@ export default function BallotStatus(
           {foot}
         </div>
       )}
+    </div>
+  );
+}
+
+/** "7", "9.4": gwei with one decimal. Rounded away from the limit (`up` above it), so
+ * a price just over it never reads as the limit itself. */
+export function gweiText(wei: bigint, up: boolean): string {
+  const tenths = Number(wei) / 1e8;
+  const n = (up ? Math.ceil(tenths) : Math.floor(tenths)) / 10;
+  return Number.isInteger(n) ? String(n) : n.toFixed(1);
+}
+
+/** The gas price now against the relay's limit: big, with a bar that marks the limit. */
+function GasGauge({ fee, cap }: { fee: bigint | null; cap: bigint }) {
+  const low = fee !== null && fee <= cap;
+  const scale = Math.max(Number(cap) * 2, fee === null ? 0 : Number(fee) * 1.1);
+  const pct = (v: bigint) => `${Math.min(100, (Number(v) / scale) * 100)}%`;
+  const capText = gweiText(cap, false);
+  return (
+    <div
+      className={cn(
+        "space-y-3.5 rounded-2xl border p-4 sm:p-5",
+        low ? "border-dao-green/40 bg-dao-green/[.08]" : "border-white/[.08] bg-black/[.16]",
+      )}
+    >
+      <div className="flex items-end justify-between gap-4">
+        <div>
+          <span className="block text-[12px] uppercase tracking-[.04em] text-white/62">
+            Gas now
+          </span>
+          <span className="flex items-baseline gap-2">
+            <span
+              className={cn(
+                "font-inter-tight text-[64px] font-bold leading-[.95] tracking-[-.03em] tnum sm:text-[76px]",
+                low ? "text-dao-green" : "text-white",
+              )}
+            >
+              {fee === null ? "–" : gweiText(fee, !low)}
+            </span>
+            <span className="text-[20px] font-medium text-white/72">gwei</span>
+          </span>
+        </div>
+        <div className="pb-1.5 text-right">
+          <span className="block text-[12px] uppercase tracking-[.04em] text-white/62">
+            Sends at
+          </span>
+          <span className="font-inter-tight text-[22px] font-semibold text-dao-green tnum sm:text-[26px]">
+            ≤ {capText} gwei
+          </span>
+        </div>
+      </div>
+      <div className="relative h-2 rounded-full bg-white/10" aria-hidden="true">
+        <div
+          className="absolute inset-y-0 left-0 rounded-full bg-dao-green/35"
+          style={{ width: pct(cap) }}
+        />
+        {fee !== null && (
+          <div
+            className={cn(
+              "absolute inset-y-0 left-0 rounded-full",
+              low ? "bg-dao-green" : "bg-white/85",
+            )}
+            style={{ width: pct(fee) }}
+          />
+        )}
+        <div
+          className="absolute -top-[5px] h-[18px] w-0.5 rounded-[1px] bg-dao-green"
+          style={{ left: pct(cap) }}
+        />
+      </div>
+      <div className="flex justify-between gap-3 text-[12.5px] text-white/62">
+        <span className="flex items-center gap-1.5">
+          <span className="size-1.5 rounded-full bg-dao-sky motion-safe:animate-pulse" />
+          {fee === null ? "Can’t read the gas price; trying again" : "Checked every 12 seconds"}
+        </span>
+        {fee !== null && (
+          <span className={cn(low && "text-dao-green")}>
+            {low ? "Under the limit" : `${gweiText(fee - cap, true)} gwei to go`}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A badge's first ballot is refused once S-Tier settles: how long is left, at the least. */
+function FirstBallotDeadline({ at }: { at: number }) {
+  const now = useNow();
+  const left = timeLeft(at - Math.floor(now / 1000));
+  if (!left) return null;
+  return (
+    <div className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[.04] px-3.5 py-3">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <Clock className="size-[18px] flex-none text-white/72" aria-hidden="true" />
+        <div className="min-w-0">
+          <span className="block text-[13.5px] font-semibold text-white">
+            First ballots close when S-Tier settles
+          </span>
+          <span className="block text-[12.5px] text-white/62">
+            <When at={at} /> at the earliest
+          </span>
+        </div>
+      </div>
+      <span
+        className="flex-none font-inter-tight text-[20px] font-semibold tnum text-white sm:text-[24px]"
+        role="timer"
+      >
+        {left}
+      </span>
     </div>
   );
 }

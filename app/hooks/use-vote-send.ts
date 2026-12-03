@@ -14,9 +14,11 @@ import {
   type BallotPhase,
   check,
   type FlowDeps,
+  GasWait,
   retryBallot,
   selfSendBallot,
   type Signed,
+  Stopped,
   submitBallot,
 } from "~/lib/vote-flow";
 import { SIGNED_BALLOTS_ABI } from "../../shared/vote/abi";
@@ -173,9 +175,19 @@ export function useBallotSubmit(tokenId: bigint | null) {
         if (apiCode(e) === "pending" && e instanceof ApiError) {
           return (e.body as { hash: Hex }).hash;
         }
+        if (apiCode(e) === "relay_gas" && e instanceof ApiError) {
+          throw new GasWait(BigInt((e.body as { cap: string }).cap));
+        }
         throw e;
       }
     },
+    relayFee: async () => {
+      const r = await api<{ fee: string; cap: string }>("/api/vote/relay-fee", {
+        passive: true,
+      });
+      return { fee: BigInt(r.fee), cap: BigInt(r.cap) };
+    },
+    pause: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     nonceOf: async (id) => BigInt(await read<bigint>(m, "nonceOf", [id])),
     ballotHashOf: (id) => read<Hex>(m, "ballotHashOf", [id]),
     waitResult: (hash, expect) => waitResult(hash, expect, m),
@@ -205,6 +217,55 @@ export function useBallotSubmit(tokenId: bigint | null) {
     },
   }), [ensureChain, wallet, m, assertCurrent]);
 
+  /** Each send is a generation: a newer one, or Stop waiting, ends an older one's wait for
+   * gas quietly, and nothing the older one does after shows. */
+  const generation = useRef(0);
+  const begin = useCallback(() => {
+    const mine = ++generation.current;
+    const live = () => generation.current === mine && active.current === identity;
+    const set = (p: BallotPhase) => {
+      if (live()) setCurrentPhase(p);
+    };
+    const d: FlowDeps = {
+      ...deps,
+      // A hidden tab's timers slow to about once a minute, and a locked phone's stop:
+      // back on the page, the wait ends at once and the price is read again.
+      pause: (ms) =>
+        new Promise<void>((resolve, reject) => {
+          const done = () => {
+            clearTimeout(t);
+            document.removeEventListener("visibilitychange", seen);
+            if (live()) resolve();
+            else reject(new Stopped());
+          };
+          const seen = () => {
+            if (document.visibilityState === "visible") done();
+          };
+          const t = setTimeout(done, ms);
+          document.addEventListener("visibilitychange", seen);
+        }),
+    };
+    return { d, set };
+  }, [deps, identity, setCurrentPhase]);
+
+  /** Stop waiting for gas: nothing is sent, the ballot can be changed. */
+  const stopWaiting = useCallback(() => {
+    generation.current++;
+    setCurrentPhase({ kind: "idle", note: "You stopped waiting, so nothing was sent." });
+  }, [setCurrentPhase]);
+
+  // Waiting for gas, only this page can send it: ask before the tab closes.
+  const waitingForGas = phase.kind === "gas";
+  useEffect(() => {
+    if (!waitingForGas) return;
+    const ask = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    addEventListener("beforeunload", ask);
+    return () => removeEventListener("beforeunload", ask);
+  }, [waitingForGas]);
+
   const keep = useCallback((s: Signed | null) => {
     if (!s) return;
     if (active.current === identity) setLast(s);
@@ -213,24 +274,28 @@ export function useBallotSubmit(tokenId: bigint | null) {
 
   const submit = useCallback(async (id: bigint, ballot: Hex) => {
     if (!wallet.address) return;
-    keep(await submitBallot(deps, m, id, wallet.address, ballot, setCurrentPhase));
-  }, [deps, keep, wallet.address, m, setCurrentPhase]);
+    const { d, set } = begin();
+    keep(await submitBallot(d, m, id, wallet.address, ballot, set));
+  }, [begin, keep, wallet.address, m]);
 
   const retry = useCallback(async () => {
     if (!last || !wallet.address) return;
-    keep(await retryBallot(deps, m, wallet.address, last, setCurrentPhase));
-  }, [deps, keep, last, wallet.address, m, setCurrentPhase]);
+    const { d, set } = begin();
+    keep(await retryBallot(d, m, wallet.address, last, set));
+  }, [begin, keep, last, wallet.address, m]);
 
   /** A hash the voter sent themselves goes through the same check. */
   const track = useCallback(async (hash: Hex, signed: Signed) => {
     keep({ ...signed, hash });
-    await check(deps, signed, hash, setCurrentPhase);
-  }, [deps, keep, setCurrentPhase]);
+    const { d, set } = begin();
+    await check(d, signed, hash, set);
+  }, [begin, keep]);
 
   const selfSend = useCallback(async (id: bigint, ballot: Hex) => {
     if (!wallet.address) return;
-    keep(await selfSendBallot(deps, m, id, wallet.address, ballot, last, setCurrentPhase));
-  }, [deps, keep, last, wallet.address, m, setCurrentPhase]);
+    const { d, set } = begin();
+    keep(await selfSendBallot(d, m, id, wallet.address, ballot, last, set));
+  }, [begin, keep, last, wallet.address, m]);
 
   const confirm = useCallback((view: RoundView) => {
     if (
@@ -243,5 +308,5 @@ export function useBallotSubmit(tokenId: bigint | null) {
       setCurrentPhase({ kind: "rejected", hash: phase.hash, reason: result });
     }
   }, [phase, last, setCurrentPhase]);
-  return { phase, submit, retry, selfSend, track, last, deps, confirm };
+  return { phase, submit, retry, selfSend, track, last, deps, confirm, stopWaiting };
 }

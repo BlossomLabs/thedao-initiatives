@@ -118,6 +118,7 @@ function fakeChain(chainManifest: VoteManifest = manifest) {
     txStatus: new Map<string, "pending" | "success" | "reverted" | "unknown">(),
     /** What the RPC says the relayer's pending nonce is (may lag). */
     chainNonce: 0,
+    relayFee: 1_000_000_000n,
     nonces_used: [] as number[],
     /** Voting-badge ids per lowercase address (the real round's index lookup). */
     badges: new Map<string, number[]>(),
@@ -164,6 +165,7 @@ function fakeChain(chainManifest: VoteManifest = manifest) {
     txStatus: (hash) => Promise.resolve(state.txStatus.get(hash) ?? "pending"),
     estimateRecordFor: () => Promise.resolve(100_000n * 2_000_000_000n),
     relayerNonce: () => Promise.resolve(state.chainNonce),
+    relayFee: () => Promise.resolve(state.relayFee),
     async send(call, nonce) {
       if (state.slowSend) await state.slowSend;
       if (state.sendError) throw state.sendError;

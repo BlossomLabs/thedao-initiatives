@@ -143,6 +143,7 @@ export function fakeChain(m: VoteManifest) {
     nonceOf: unused,
     balance: unused,
     estimateRecordFor: unused,
+    relayFee: unused,
     ballots: unused,
     committed: unused,
     rulesHistory: unused,

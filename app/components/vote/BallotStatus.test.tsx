@@ -223,3 +223,54 @@ it("a replay rejection sends the current edited draft as a new revision instead 
   expect(p.onSend).toHaveBeenCalledOnce();
   expect(p.onRetry).not.toHaveBeenCalled();
 });
+
+it("waiting for gas: the price big, keep the page open, stop or send it yourself", () => {
+  const onStopWaiting = vi.fn();
+  const onSelfSend = vi.fn();
+  const at = Math.floor(Date.now() / 1000) + 36 * 3600;
+  render(
+    <MemoryRouter>
+      <BallotStatus
+        phase={{ kind: "gas", fee: 9_400_000_000n, cap: 7_000_000_000n }}
+        route="relay"
+        chain="Ethereum"
+        upToDate={false}
+        canSend={false}
+        sendLabel="Submit ballot"
+        resultsHref="/"
+        onSend={vi.fn()}
+        onSelfSend={onSelfSend}
+        onRetry={vi.fn()}
+        onStopWaiting={onStopWaiting}
+        firstBallotBy={at}
+      />
+    </MemoryRouter>,
+  );
+  expect(screen.getByText("Waiting for gas to be cheaper")).toBeInTheDocument();
+  expect(screen.getByText("9.4")).toBeInTheDocument();
+  expect(screen.getByText("2.4 gwei to go")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Waiting for gas below 7 gwei…" })).toBeDisabled();
+  expect(screen.getByText(/If you close it, your ballot isn’t sent/)).toBeInTheDocument();
+  expect(screen.getByText("First ballots close when S-Tier settles")).toBeInTheDocument();
+  expect(screen.getByRole("timer")).toHaveTextContent("1d 12h");
+  fireEvent.click(screen.getByRole("button", { name: "Stop waiting" }));
+  expect(onStopWaiting).toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /send it now from your wallet/i }));
+  expect(onSelfSend).toHaveBeenCalled();
+});
+
+it("waiting for gas with a ballot that counts: no deadline, the earlier one keeps counting", () => {
+  panel({ kind: "gas", fee: 9_000_000_000n, cap: 7_000_000_000n });
+  expect(screen.queryByText("First ballots close when S-Tier settles")).toBeNull();
+  expect(screen.getByText(/Your earlier ballot keeps counting/)).toBeInTheDocument();
+});
+
+it("gas under the limit: sending, a price just over it never reads as the limit", () => {
+  panel({ kind: "gas", fee: 6_200_000_000n, cap: 7_000_000_000n });
+  expect(screen.getByText("Gas is low enough: sending your ballot")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Sending…" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Stop waiting" })).toBeNull();
+  cleanup();
+  panel({ kind: "gas", fee: 7_010_000_000n, cap: 7_000_000_000n });
+  expect(screen.getByText("7.1")).toBeInTheDocument();
+});

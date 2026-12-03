@@ -571,7 +571,7 @@ export default function VotePage(
     );
   } else if (data && mine && n !== null) {
     wide = true;
-    const busy = ["signing", "relaying", "waiting"].includes(ballotFlow.phase.kind);
+    const busy = ["signing", "relaying", "waiting", "gas"].includes(ballotFlow.phase.kind);
     const placed = Object.keys(tiers).length;
     const sendYourself = () => {
       // The contract would refuse it: never open the wallet for a ballot breaking a rule.
@@ -580,6 +580,16 @@ export default function VotePage(
       void ballotFlow.selfSend(BigInt(n), bytesToHex(encodeBallotForSend(R.slugs, toSend)));
     };
     const counted = rv ? Boolean(rv.accepted[String(n)]) : true;
+    // No ballot counts for this badge yet: first ballots are refused once S-Tier settles,
+    // at the end of its current window at the earliest.
+    const sNow = rv?.tiers.find((t) => t.tier === "S");
+    const firstBallotBy = counted || !sNow || sNow.status === "settled"
+      ? undefined
+      : sNow.status === "settling"
+      ? sNow.windowEndsAt
+      : R.schedule
+      ? R.schedule.firstTallyAt[0] + R.schedule.initialWindow
+      : undefined;
     // The round as of the newest block the server judged it at, not this browser's clock.
     const at = chainNow(voteNow() / 1000, rv?.head);
     const registrationOver = rv?.registrationClosesAt != null && at >= rv.registrationClosesAt;
@@ -835,7 +845,9 @@ export default function VotePage(
         </>
       ),
       send: early ? undefined : {
-        label: busy
+        label: phaseKind === "gas"
+          ? "Waiting for gas…"
+          : busy
           ? "Sending…"
           : phaseKind === "recorded"
           ? "Awaiting tally…"
@@ -1016,6 +1028,8 @@ export default function VotePage(
                   );
                 }}
                 onSelfSend={sendYourself}
+                onStopWaiting={mock ? undefined : realFlow.stopWaiting}
+                firstBallotBy={firstBallotBy}
                 onRetry={() => {
                   if (!broken) void ballotFlow.retry();
                 }}

@@ -100,6 +100,9 @@ export interface VoteChain {
   txStatus(hash: Hex): Promise<"pending" | "success" | "reverted" | "unknown">;
   /** Gas cost (wei) of one self-sent ballot at the current gas price. */
   estimateRecordFor(): Promise<bigint>;
+  /** The max fee per gas (wei) a relayed ballot would be signed with now: what the
+   * relay's 7 gwei limit (BALLOT_RELAY_FEE) is checked against. */
+  relayFee(): Promise<bigint>;
   /** The relayer account's pending transaction count, as the RPC sees it. */
   relayerNonce(): Promise<number>;
   send(
@@ -342,6 +345,9 @@ export function createVoteChain(
       // A record() reads every initiative's ask: mainnet ballots used 1.3M-2.65M gas
       // (Nov 2026), so price a heavy one at 3M.
       return 3_000_000n * (await pub.getGasPrice());
+    },
+    async relayFee() {
+      return (await pub.estimateFeesPerGas()).maxFeePerGas;
     },
     async relayerNonce() {
       if (!account) throw new Error("VOTE_RELAYER_KEY is not configured");

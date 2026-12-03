@@ -29,6 +29,25 @@ it("with a mouse, the controls show only while it is over the video", () => {
   expect(mark()).not.toBeNull();
 });
 
+it("while it plays, the controls show with the mouse down where their bar is", () => {
+  const video = show();
+  vi.spyOn(video, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 640, 360));
+  fireEvent.pointerEnter(video, { pointerType: "mouse" });
+  fireEvent.play(video);
+  fireEvent.pointerMove(video, { pointerType: "mouse", clientY: 180 });
+  expect(video.controls).toBe(false);
+  fireEvent.pointerMove(video, { pointerType: "mouse", clientY: 340 });
+  expect(video.controls).toBe(true);
+  // A drag along the bar keeps them, up over the picture too.
+  fireEvent.pointerMove(video, { pointerType: "mouse", clientY: 200, buttons: 1 });
+  expect(video.controls).toBe(true);
+  fireEvent.pointerMove(video, { pointerType: "mouse", clientY: 200 });
+  expect(video.controls).toBe(false);
+  fireEvent.pointerMove(video, { pointerType: "mouse", clientY: 340 });
+  fireEvent.pointerLeave(video, { pointerType: "mouse" });
+  expect(video.controls).toBe(false);
+});
+
 it("a drag on the controls keeps them until it ends", () => {
   const video = show();
   fireEvent.pointerEnter(video, { pointerType: "mouse" });

@@ -4,6 +4,9 @@ import { videoSources } from "../../../shared/videos";
 import type { Video } from "../../../shared/videos";
 import { cn } from "~/lib/utils";
 
+/** How far up from the bottom the browser's control bar reaches, in CSS pixels. */
+const BAR = 64;
+
 type Props = {
   videos: readonly Video[];
   poster?: string;
@@ -12,9 +15,10 @@ type Props = {
 };
 
 /** A video in one or more formats, with the browser's own controls. Only its poster loads
- * until it is played; without a poster, its first frame. While it plays there
- * are no controls over it: a click, a tap or the space bar pauses it. Paused, they show while
- * the mouse or the keyboard is on it, or from a tap on it, and go with a press anywhere else. */
+ * until it is played; without a poster, its first frame. While it plays the picture stays
+ * clear: a click, a tap or the space bar pauses it, and the controls show only while the mouse
+ * is down where their bar is. Paused, they show while the mouse or the keyboard is on it, or
+ * from a tap on it, and go with a press anywhere else. */
 export default function VideoPlayer(props: Props) {
   // A <video> keeps its first sources: other ones are another player.
   const key = props.videos.map((v) => v.cid).join(" ");
@@ -28,7 +32,9 @@ function Player({ videos, poster, label, className }: Props) {
   const [over, setOver] = useState(false);
   const [keyboard, setKeyboard] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const controls = !playing && (over || keyboard);
+  /** The mouse is over the bottom of it, where the browser draws its bar. */
+  const [onBar, setOnBar] = useState(false);
+  const controls = playing ? over && onBar : over || keyboard;
 
   useEffect(() => {
     // Back from full screen, or at the end of a drag on the controls (which keeps them),
@@ -73,10 +79,19 @@ function Player({ videos, poster, label, className }: Props) {
           finger.current = e.pointerType !== "mouse";
           if (!finger.current) setOver(true);
         }}
+        onPointerMove={(e) => {
+          // A drag along the bar may stray above it.
+          if (e.pointerType !== "mouse" || e.buttons !== 0) return;
+          const box = e.currentTarget.getBoundingClientRect();
+          setOnBar(e.clientY >= box.bottom - BAR);
+        }}
         onPointerLeave={(e) => {
           // A finger leaves as it lifts: its tap's controls stay.
           if (finger.current || e.buttons !== 0) return;
-          if (document.fullscreenElement !== e.currentTarget) setOver(false);
+          if (document.fullscreenElement !== e.currentTarget) {
+            setOver(false);
+            setOnBar(false);
+          }
         }}
         // Not a finger's: controls that come up under it would swallow its tap.
         onPointerDown={() => !finger.current && setOver(true)}

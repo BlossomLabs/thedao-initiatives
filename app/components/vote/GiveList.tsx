@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, ExternalLink } from "lucide-react";
 import { motion } from "motion/react";
 import { useRowMotion } from "~/components/board/Shuffle";
 import BoardSearch from "~/components/board/BoardSearch";
@@ -802,6 +802,17 @@ export default function GiveList(
                   <Reveal show={isOpen} id={`give-${i.slug}`}>
                     <div className="flex flex-col gap-3 px-3.5 pb-4">
                       <InitiativeVideo r={i} className="rounded-xl" />
+                      {/* Its page, to read about it before giving: a new tab, so the
+                        amount picked here and the preview stay. */}
+                      <a
+                        href={`/initiative/${i.slug}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="-mt-1 inline-flex items-center gap-1.5 self-start text-[12.5px] text-white/70 underline decoration-white/30 underline-offset-[3px] hover:text-white hover:decoration-white/70"
+                      >
+                        About this initiative
+                        <ExternalLink className="size-3.5" aria-hidden="true" />
+                      </a>
                       <p className="m-0 text-[13.5px] leading-snug text-white/75">
                         {!r.entry
                           ? (

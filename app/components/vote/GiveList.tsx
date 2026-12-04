@@ -20,7 +20,7 @@ import Reveal from "~/components/ui/Reveal";
 import InitiativeVideo from "~/components/ui/InitiativeVideo";
 import type { NextTierEntry } from "~/hooks/use-vote";
 import type { Card } from "~/lib/api-types";
-import { usd, usdGap, usdShortUp } from "~/lib/format";
+import { usd, usdGap, usdShort, usdShortUp } from "~/lib/format";
 import { lazyPart } from "~/lib/lazy-part";
 import { openPledgeRequest } from "~/lib/support";
 import { cn } from "~/lib/utils";
@@ -762,7 +762,9 @@ export default function GiveList(
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[14px] text-white">{i.title}</span>
                       <span className="mt-0.5 block truncate text-[12px] text-white/55 tnum">
-                        {need !== undefined && `Needs ${usd(need)} · `}
+                        {i.goalUsd > 0 && `Goal ${usdShort(i.goalUsd)} · `}
+                        {need !== undefined &&
+                          `${i.goalUsd > 0 ? "needs" : "Needs"} ${usd(need)} · `}
                         {r.now
                           ? (
                             // Funded if the vote ended now: green, against "not included" in red.

@@ -643,7 +643,7 @@ it("while open: TheDAO's ballot beside what it takes each initiative to move up"
 it("an open row's donate form stops at what the initiative still needs (#102)", async () => {
   await showOpen(openWith({ beta: give() }));
   const row = await list().findByRole("button", { name: /Beta audits/ });
-  expect(row).toHaveTextContent("Needs $30,000");
+  expect(row).toHaveTextContent("Goal $30k · needs $30,000");
   fireEvent.click(row);
   // The form gets the cap: what it still needs, "to be funded".
   await waitFor(() =>
@@ -828,7 +828,7 @@ it("rows show the chain ask, not goal less board raised", async () => {
     openWith({ beta: give() }, undefined, { asks: [usdMicro(50_000), usdMicro(25_000)] }),
   );
   const row = await list().findByRole("button", { name: /Beta audits/ });
-  expect(row).toHaveTextContent("Needs $25,000");
+  expect(row).toHaveTextContent("Goal $30k · needs $25,000");
   expect(row).not.toHaveTextContent("$30,000");
 });
 

@@ -278,6 +278,7 @@ type KnownNext = {
   /** The donation that gets each initiative one tier higher. */
   give?: NextJson;
 };
+type Ahead = Pick<KnownNext, "key" | "next" | "threat" | "lock" | "give">;
 type FinalJson = { next: NextJson; lead: Record<string, string> };
 /** A closed round's final what-ifs, with the digest of what they were judged from. */
 type KnownFinal = { key: string; at: number; final: FinalJson };
@@ -457,7 +458,6 @@ export function voteRoutes(deps: Deps) {
   let lastNext: (KnownNext & { contract: string }) | null = null;
   let searching = false;
   const nextKey = (d: VoteRound) => [...round(d), "next"];
-  type Ahead = Pick<KnownNext, "key" | "next" | "threat" | "lock" | "give">;
   /** The newest search known (this isolate's or the stored one) for the open tier
    * `firstOpen`, whichever inputs it ran on; none once no tier is open. */
   const knownNext = async (d: VoteRound, firstOpen: number | null, stored?: KnownNext | null) => {
@@ -971,12 +971,29 @@ export function voteRoutes(deps: Deps) {
     return c.json({ at: deps.now(), ballots });
   });
 
+  /** The what-ifs /round serves for this replay (the same search, started the same way,
+   * never waited for): none until one is known for the open tier; `stale` when it ran on
+   * earlier inputs. */
+  const ahead = async (d: VoteRound, st: Round): Promise<VoteAhead | undefined> => {
+    const known = await nextFor(d, st);
+    if (!known) return undefined;
+    const now = st.liveInputs
+      ? await inputsKey(roundId(d.manifest), st.liveInputs, st.firstOpen)
+      : undefined;
+    const { next, threat, lock, give } = known;
+    return { next, threat, lock, give, stale: now !== undefined && known.key !== now };
+  };
+
   // The replay alone (no gap or final searches), shared with this instance's reads.
-  return Object.assign(r, { replay: (d: VoteRound) => recentRound(d) });
+  return Object.assign(r, { replay: (d: VoteRound) => recentRound(d), ahead });
 }
 
+/** The open tier's what-ifs, as /round serves them under `live`. */
+export type VoteAhead = Omit<Ahead, "key"> & { stale: boolean };
 /** The replay a vote instance reads (its in-flight chain read and few-second cache). */
 export type VoteReplay = ReturnType<typeof voteRoutes>["replay"];
+/** The what-ifs a vote instance knows for a replay. */
+export type VoteAheadRead = ReturnType<typeof voteRoutes>["ahead"];
 
 /** For each badge that sent a ballot, how many projects joined after it (a sent ballot
  * lists the projects on the round then), withdrawn ones aside; only badges with some. */

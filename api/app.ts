@@ -222,7 +222,7 @@ export function createApp(
   };
   const testVotes = voteRoutes(testDeps);
   // Before /api/initiatives, so /api/initiatives.json is never read as a slug.
-  app.route("/", feedRoutes(feedCache, deps, votes.replay));
+  app.route("/", feedRoutes(feedCache, deps, votes.replay, votes.ahead));
   app.route("/api/auth", authRoutes(deps));
   app.route("/api/draft", draftRoutes(deps));
   app.route("/api/board", boardRoutes(deps, boardCache));
@@ -250,7 +250,7 @@ export function createApp(
       );
     }
   }
-  const testFeeds = feedRoutes(feedCache, testDeps, testVotes.replay);
+  const testFeeds = feedRoutes(feedCache, testDeps, testVotes.replay, testVotes.ahead);
   for (const route of testFeeds.routes) {
     if (route.path === "/vote/llms.txt") app.on(route.method, "/vote-test/llms.txt", route.handler);
   }

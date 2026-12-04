@@ -1,6 +1,7 @@
 /** /vote/llms.txt: the round, its rules and every project, for an LLM drafting a ballot. */
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
-import { voteLlms } from "../services/vote-llms.ts";
+import { type VoteLive, voteLlms } from "../services/vote-llms.ts";
+import type { VoteAhead } from "../routes/vote.ts";
 import { feedRoutes, withdrawnNow } from "../routes/feeds.ts";
 import { rulesRound, type VoteManifest } from "../../shared/vote/manifest.ts";
 import { checkBallot } from "../../shared/vote/rules.ts";
@@ -50,6 +51,53 @@ const entries = [
   entry("wallets", "Wallet security", 400_000, 0),
 ];
 const text = voteLlms(m, entries, "https://x.test");
+
+/** A replay with S-Tier settling (window 2 of 4, quiet), A-Tier and B-Tier waiting:
+ * seal-audits in S-Tier, wallets in A-Tier, fuzzing covered, seal-tooling unfunded. */
+const roundAt = (o: { withdrawn?: number[]; closed?: boolean } = {}) =>
+  ({
+    closed: o.closed ?? false,
+    firstOpen: 0,
+    head: { block: 10, timestamp: 1_800_103_600 },
+    tiers: [
+      {
+        tier: "S",
+        status: "settling",
+        window: 2,
+        windowEndsAt: 1_800_110_800,
+        latestEndAt: 1_800_113_500,
+        quiet: true,
+        funded: [0],
+        covered: [2],
+        withdrawn: [],
+      },
+      { tier: "A", status: "waiting", startsAt: 1_800_200_000 },
+      { tier: "B", status: "waiting", startsAt: 1_800_300_000 },
+    ],
+    live: {
+      tiers: new Map([[0, "S"], [3, "A"]]),
+      covered: [2],
+      withdrawn: o.withdrawn ?? [],
+    },
+  }) as never;
+const ahead: VoteAhead = {
+  next: {},
+  give: {
+    "wallets": {
+      tier: "S",
+      gap: "12340000000",
+      comesIn: [],
+      dropsOut: [{ slug: "seal-audits", tier: "S" }],
+      moves: [],
+    },
+    "seal-tooling": { tier: "B", gap: null, comesIn: [], dropsOut: [], moves: [] },
+  },
+  lock: { "seal-audits": { kind: "tier", usd: 8000 } },
+  threat: { "seal-audits": "15000000000" },
+  stale: false,
+};
+const withDonations = (live: VoteLive | null) =>
+  voteLlms(m, entries, "https://x.test", undefined, new Set(), live);
 
 Deno.test("vote llms: lists every round project with type, amounts and affiliations", () => {
   assertStringIncludes(
@@ -198,10 +246,7 @@ Deno.test("vote llms: the route serves the capped minimum from asks and the repl
         } as never,
       },
     },
-    () =>
-      Promise.resolve(
-        { tiers: [{}, {}, { status: "waiting" }], live: { withdrawn: [3] } } as never,
-      ),
+    () => Promise.resolve(roundAt({ withdrawn: [3] })),
   );
   const res = await app.request("https://x.test/vote/llms.txt");
   assertEquals(res.status, 200);
@@ -350,4 +395,68 @@ Deno.test("withdrawnNow: the replay's live list, null on a failure or past the w
   assertEquals(await withdrawnNow(round, () => Promise.reject(new Error("rpc"))), null);
   assertEquals(await withdrawnNow(round, () => new Promise(() => {}), 10), null);
   assertEquals(await withdrawnNow(round, undefined), null);
+});
+
+Deno.test("vote llms donations: the tiers now, with the window, its end and the latest end", () => {
+  const out = withDonations({ state: roundAt(), ahead });
+  assertStringIncludes(out, "## Donations and pledges");
+  assertStringIncludes(out, "### The tiers now (2027-01-16 12:46 UTC)");
+  assertStringIncludes(
+    out,
+    "- S-Tier is settling: window 2 of 4 ends 2027-01-16 14:46 UTC. If what it funds stays",
+  );
+  assertStringIncludes(out, "Latest possible settlement 2027-01-16 15:31 UTC.");
+  assertStringIncludes(out, "If it settled now it would fund seal-audits.");
+  assertStringIncludes(out, "- A-Tier starts settling 2027-01-17 15:33 UTC.");
+  assertStringIncludes(out, "only once a round admin records it on-chain");
+});
+
+Deno.test("vote llms donations: each initiative's gap, knock-on, lock-in and push-out", () => {
+  const out = withDonations({ state: roundAt(), ahead });
+  assertStringIncludes(
+    out,
+    "- wallets: in A-Tier now · $12,340 gets it into S-Tier; drops seal-audits (S-Tier)",
+  );
+  assertStringIncludes(
+    out,
+    "- seal-audits: in S-Tier now · $8,000 locks it in · pushed out by $15,000 to another initiative",
+  );
+  assertStringIncludes(out, "- seal-tooling: not funded now · no donation alone gets it higher");
+  assertStringIncludes(out, "- fuzzing: covered: asks $0, in no tier");
+  assert(!out.includes("are being updated"));
+  assertStringIncludes(out, "For a question about donating or pledging");
+});
+
+Deno.test("vote llms donations: stale, unknown and unread figures say so", () => {
+  assertStringIncludes(
+    withDonations({ state: roundAt(), ahead: { ...ahead, stale: true } }),
+    "are being updated: re-read this feed in a minute",
+  );
+  const none = withDonations({ state: roundAt() });
+  assertStringIncludes(none, "aren't worked out yet");
+  assertStringIncludes(none, "`live.give`");
+  assert(!none.includes("$8,000 locks it in"));
+  assertStringIncludes(withDonations(null), "Where each initiative stands now couldn't be read");
+  // No replay to read at all (no caller asked): no section.
+  assert(!text.includes("## Donations and pledges"));
+});
+
+Deno.test("vote llms donations: a closed round moves nothing", () => {
+  const out = withDonations({ state: roundAt({ closed: true }) });
+  assertStringIncludes(out, "no longer changes the vote");
+  assert(!out.includes("### What a donation would move"));
+});
+
+Deno.test("vote llms donations: the route serves the stored what-ifs", async () => {
+  const app = feedRoutes(
+    {
+      origin: () => "https://x.test",
+      get: () => Promise.resolve({ initiatives: entries }),
+    } as never,
+    { vote: { manifest: m, chain: { asks: () => Promise.resolve([]) } as never } },
+    () => Promise.resolve(roundAt()),
+    () => Promise.resolve(ahead),
+  );
+  const body = await (await app.request("https://x.test/vote/llms.txt")).text();
+  assertStringIncludes(body, "$12,340 gets it into S-Tier");
 });

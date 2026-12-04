@@ -322,6 +322,7 @@ export function llmsIndex(feed: Feed, origin: string): string {
     "",
     `- [The board](${origin}/): donate or pledge from any initiative's page`,
     `- [Donation terms](${origin}/donation-terms): what a donation is and how unspent funds are handled`,
+    `- [The vote](${origin}/vote/llms.txt): while a vote runs, its tiers now, deadlines and quiet ending, and what donating or pledging to an initiative would move`,
     "",
     "## Rules",
     "",

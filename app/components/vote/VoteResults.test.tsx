@@ -1535,31 +1535,6 @@ it("while open, a withdrawn project is listed as Withdrawn, apart, with no donat
   expect(list().getByRole("button", { name: /Alpha fuzzing/ })).toBeInTheDocument();
 });
 
-it("TheDAO's ballot says what caused its last change, and each move on hover (#118)", async () => {
-  const view = openWith({ beta: give() });
-  const at = Date.UTC(2026, 10, 17, 6, 29) / 1000;
-  await showOpen({
-    ...view,
-    live: {
-      ...view.live,
-      lastChange: {
-        at,
-        causes: [{ kind: "ballot", tokenId: "7", first: false }],
-        moved: [{ slug: "alpha", from: "S", to: null }, { slug: "beta", from: "A", to: "S" }],
-        amounts: [],
-      },
-    },
-  });
-  const note = screen.getByTestId("last-change");
-  expect(note).toHaveTextContent(
-    /^Last change, Nov 17, \d\d:\d\d \S+: a voter changed their ballot, which moved 2 initiatives\.$/,
-  );
-  expect(note).toHaveAttribute(
-    "title",
-    "Alpha fuzzing: S-Tier → not funded\nBeta audits: A-Tier → S-Tier",
-  );
-});
-
 it("a new change while the page is open is logged to the console, saying what moved (#126)", async () => {
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   const logged = () => log.mock.calls.filter(([m]) => String(m).startsWith("[vote]"));
@@ -1633,10 +1608,22 @@ it("before the server can say what changed, the console says what moved between 
   log.mockRestore();
 });
 
-it("no last change, no note", async () => {
-  await showOpen(openWith({ beta: give() }));
+it("TheDAO's ballot shows no note about its last change", async () => {
+  const view = openWith({ beta: give() });
+  await showOpen({
+    ...view,
+    live: {
+      ...view.live,
+      lastChange: {
+        at: Date.UTC(2026, 10, 17, 6, 29) / 1000,
+        causes: [{ kind: "ballot", tokenId: "7", first: false }],
+        moved: [{ slug: "beta", from: "A", to: "S" }],
+        amounts: [],
+      },
+    },
+  });
   await list().findByRole("button", { name: /Beta audits/ });
-  expect(screen.queryByTestId("last-change")).toBeNull();
+  expect(screen.queryByText(/Last change/)).toBeNull();
 });
 
 it("once closed, a withdrawn project is apart from the tiers and not funded", async () => {

@@ -378,6 +378,12 @@ function KnockOnList(
  * one expansion link at the end (an open row stays). Opening one shows the donate form,
  * starting from that amount; what it would change is previewed on TheDAO's ballot beside it.
  */
+/** The share of the goal raised, from what it still needs: floored, so it
+ * says 100% only once nothing is left. */
+function raisedPct(goalUsd: number, needUsd: number): number {
+  return Math.min(100, Math.max(0, Math.floor((1 - needUsd / goalUsd) * 100)));
+}
+
 export default function GiveList(
   {
     tier,
@@ -762,9 +768,7 @@ export default function GiveList(
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[14px] text-white">{i.title}</span>
                       <span className="mt-0.5 block truncate text-[12px] text-white/55 tnum">
-                        {i.goalUsd > 0 && `Goal ${usdShort(i.goalUsd)} · `}
-                        {need !== undefined &&
-                          `${i.goalUsd > 0 ? "needs" : "Needs"} ${usd(need)} · `}
+                        {need !== undefined && `Needs ${usd(need)} · `}
                         {r.now
                           ? (
                             // Funded if the vote ended now: green, against "not included" in red.
@@ -809,15 +813,27 @@ export default function GiveList(
                         /* Its page, to read about it before giving: a new tab, so the
                         amount picked here and the preview stay. */
                       }
-                      <a
-                        href={`/initiative/${i.slug}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="-mt-1 inline-flex items-center gap-1.5 self-start text-[12.5px] text-white/70 underline decoration-white/30 underline-offset-[3px] hover:text-white hover:decoration-white/70"
-                      >
-                        About this initiative
-                        <ExternalLink className="size-3.5" aria-hidden="true" />
-                      </a>
+                      <p className="-mt-1 mb-0 text-[12.5px] text-white/55 tnum">
+                        {
+                          /* The goal as context, without repeating the row's "Needs"
+                          amount: the share of it raised so far. */
+                        }
+                        {i.goalUsd > 0 && need !== undefined && (
+                          <span data-goal="">
+                            {raisedPct(i.goalUsd, need)}% of {usdShort(i.goalUsd)} goal raised.
+                          </span>
+                        )}{" "}
+                        <a
+                          href={`/initiative/${i.slug}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`${i.title}: initiative page`}
+                          className="inline-flex items-center gap-1 whitespace-nowrap text-white/70 underline decoration-white/30 underline-offset-[3px] hover:text-white hover:decoration-white/70"
+                        >
+                          Initiative page
+                          <ExternalLink className="size-3.5" aria-hidden="true" />
+                        </a>
+                      </p>
                       <p className="m-0 text-[13.5px] leading-snug text-white/75">
                         {!r.entry
                           ? (

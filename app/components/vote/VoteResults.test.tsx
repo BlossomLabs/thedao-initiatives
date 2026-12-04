@@ -643,7 +643,7 @@ it("while open: TheDAO's ballot beside what it takes each initiative to move up"
 it("an open row's donate form stops at what the initiative still needs (#102)", async () => {
   await showOpen(openWith({ beta: give() }));
   const row = await list().findByRole("button", { name: /Beta audits/ });
-  expect(row).toHaveTextContent("Goal $30k · needs $30,000");
+  expect(row).toHaveTextContent("Needs $30,000");
   fireEvent.click(row);
   // The form gets the cap: what it still needs, "to be funded".
   await waitFor(() =>
@@ -828,8 +828,24 @@ it("rows show the chain ask, not goal less board raised", async () => {
     openWith({ beta: give() }, undefined, { asks: [usdMicro(50_000), usdMicro(25_000)] }),
   );
   const row = await list().findByRole("button", { name: /Beta audits/ });
-  expect(row).toHaveTextContent("Goal $30k · needs $25,000");
+  expect(row).toHaveTextContent("Needs $25,000");
   expect(row).not.toHaveTextContent("$30,000");
+});
+
+it("an open row's panel gives the share of the goal raised, not the ask again", async () => {
+  // Goal $30K, the chain asks $25K: $5K raised, 16% (floored).
+  await showOpen(
+    openWith({ beta: give() }, undefined, { asks: [usdMicro(50_000), usdMicro(25_000)] }),
+  );
+  fireEvent.click(await list().findByRole("button", { name: /Beta audits/ }));
+  const goal = await waitFor(() => {
+    const el = document.querySelector("#give-beta [data-goal]");
+    expect(el).not.toBeNull();
+    return el!;
+  });
+  expect(goal).toHaveTextContent("16% of $30k goal raised.");
+  expect(within(goal.parentElement!).getByRole("link", { name: "Beta audits: initiative page" }))
+    .toHaveAttribute("href", "/initiative/beta");
 });
 
 it("without the chain's asks, rows show no ask", async () => {

@@ -36,6 +36,7 @@ import {
   checkpointPointer,
   dropCheckpoint,
   loadCheckpoint,
+  roundPrefix,
   saveCheckpoint,
 } from "./vote-checkpoint.ts";
 
@@ -174,6 +175,29 @@ export async function begin(deps: JobDeps, d: VoteRound): Promise<Run | null> {
     // The head's own time, whatever this clock says: the block is there.
     now: Math.max(deps.now(), head.timestamp + 1),
   };
+}
+
+/** How the log tells causes. 2: a price that moved asks is a `price` cause, no bare
+ * `ask`s. */
+export const CAUSES_FORMAT = 2;
+const formatKey = (m: VoteManifest): Deno.KvKey => [...roundPrefix(m), "causes_format"];
+
+/** A log told in an older format is written again, all of it (a repair: readers see
+ * `rewrites` go up once), from the beginning, with no checkpoint: a price may be told at
+ * any entry. True: something was taken out, and the run stops there. */
+export async function upgradeCauses(r: Run): Promise<boolean> {
+  const { kv } = r.deps.db;
+  if ((await kv.get<number>(formatKey(r.m))).value === CAUSES_FORMAT) return false;
+  const page = await r.log.page(0, 1);
+  if (page.head.token !== r.at.token) throw moved();
+  const first = page.entries[0]?.moment ?? null;
+  if (first !== null) {
+    say(r, `entries from ${first} on are written again: causes format ${CAUSES_FORMAT}`);
+    await truncate(r, first, true, true);
+  }
+  await live(r.deps);
+  await kv.set(formatKey(r.m), CAUSES_FORMAT);
+  return first !== null;
 }
 
 const canonical = async ({ src }: Run, b: Pick<ChainBlock, "block" | "hash">) =>

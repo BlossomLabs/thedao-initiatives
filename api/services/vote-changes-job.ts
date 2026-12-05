@@ -31,6 +31,7 @@ import {
   quiet,
   replayHead,
   settleOpen,
+  upgradeCauses,
   walk,
 } from "./vote-changes-run.ts";
 
@@ -98,6 +99,7 @@ async function lock({ db: { kv }, now }: JobDeps, env: VoteEnvironment) {
 async function run(deps: JobDeps, d: VoteRound, budgetMs: number): Promise<JobResult> {
   const r = await begin(deps, d);
   if (!r) return "quiet";
+  if (await upgradeCauses(r)) return "stopped";
   await settleOpen(r);
   if (await quiet(r)) return "quiet";
   const round = await replayHead(r);

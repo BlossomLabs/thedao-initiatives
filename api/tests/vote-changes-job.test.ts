@@ -920,6 +920,41 @@ Deno.test("final: what a price did to an ask is told from the block before, also
   assert(JSON.stringify(asks(entries), big) !== JSON.stringify(asks(before), big));
 });
 
+Deno.test("upgrade: a log of bare asks is written again from its first one, prices told", async () => {
+  using w = await ready({ rules: { drift: true } });
+  const { chain } = w;
+  chain.add([{ k: "ethIn", project: 3, wei: ETHER / 100n }]);
+  chain.add([give(2, 30)]);
+  assertEquals(await w.run(), "replayed");
+  const now = await w.entries();
+  const old = now.find((e) => e.causes.some((x) => x.kind === "price"));
+  assert(old && !old.final);
+  // The entry as the log told it before prices: each ask the price moved, bare.
+  const causes = old.causes.flatMap((x) =>
+    x.kind === "price" ? x.asks.map((a) => ({ kind: "ask" as const, ...a })) : [x]
+  );
+  const log = w.log();
+  const { checked } = await log.head();
+  const { picture } = await log.pictureAt(old.moment);
+  let { token } = await log.head();
+  token = await log.truncateFrom(old.moment, token);
+  token = await log.append({ ...old, causes }, picture, token);
+  await log.setChecked(checked, token);
+  for await (const e of w.kv.list({ prefix: ["vote_log"] })) {
+    if (e.key.at(-1) === "causes_format") await w.kv.delete(e.key);
+  }
+  assertEquals(await w.run(), "stopped");
+  assert(w.logged.some((x) => x.includes(`entries from ${now[0].moment} on are written again`)));
+  assertEquals(await w.checkpoint(), null);
+  assertEquals(await w.run(), "replayed");
+  const { entries } = await assertWhole(w);
+  assertEquals(entries.find((e) => e.moment === old.moment)?.causes, old.causes);
+  // Once upgraded, never again.
+  chain.add([give(0, 30)]);
+  assertEquals(await w.run(), "replayed");
+  assertEquals(w.logged.filter((x) => x.includes("written again")).length, 1);
+});
+
 Deno.test("final: an entry nothing on the chain explains, or with another award, is taken out", async () => {
   for (const what of ["extra", "award", "project"]) {
     using w = await ready();

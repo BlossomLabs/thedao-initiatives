@@ -16,7 +16,7 @@ import { errorMessage } from "~/lib/api";
 import { decodeBallot, encodeBallot, type Tier, TIERS } from "../../../shared/vote/ballot";
 import { type VoteManifest } from "../../../shared/vote/manifest";
 import NewCount from "./NewCount";
-import ShareSplit from "./ShareSplit";
+import ShareSplit, { type Split, SplitRing } from "./ShareSplit";
 
 function Header(
   { kicker, title = "Voting has closed", children }: {
@@ -215,19 +215,20 @@ export default function VoteClosed(
   // pay, and the rest back to TheDAO. The header then only counts what was placed.
   const settledTiers = TIERS.filter((t) => settledTier.has(t));
   const wouldPay = Object.values(tally?.paid ?? {}).reduce((a, b) => a + b, 0);
-  const split = sentSomething && shareUsd
-    ? (
-      <ShareSplit
-        share={shareUsd}
-        // Registration is open until S-Tier settles: until then the share is an estimate.
-        shareFinal={!live || settledTiers.length > 0}
-        paid={allocated}
-        wouldPay={live ? wouldPay : 0}
-        settled={settledTiers}
-        open={live ? TIERS.filter((t) => !settledTier.has(t)) : []}
-      />
-    )
+  const openTiers = live ? TIERS.filter((t) => !settledTier.has(t)) : [];
+  const mySplit: Split | null = sentSomething && shareUsd
+    ? {
+      whose: "share",
+      total: shareUsd,
+      // Registration is open until S-Tier settles: until then the share is an estimate.
+      estimate: Boolean(live) && settledTiers.length === 0,
+      paid: allocated,
+      wouldPay: live ? wouldPay : 0,
+      settled: settledTiers,
+      open: openTiers,
+    }
     : null;
+  const split = mySplit && <ShareSplit split={mySplit} />;
   const placed = (
     <>
       {Object.keys(sent ?? {}).length} initiatives placed
@@ -239,7 +240,12 @@ export default function VoteClosed(
   );
   const mineHeader = (
     <CardHeader
-      avatar={askRing
+      avatar={mySplit
+        ? (
+          // The same split as the box under it, each part with its popup.
+          <SplitRing split={mySplit}>{avatar}</SplitRing>
+        )
+        : askRing
         ? (
           // The editor's ring, with its popups.
           <SegmentRing
@@ -303,6 +309,8 @@ export default function VoteClosed(
       // Green on its ring: what the live tally would give the initiatives on this ballot.
       mine={live && sent ? new Set(Object.keys(sent).filter((slug) => sent[slug])) : undefined}
       settling={live ? TIERS.find((t) => !settled?.some((x) => x.tier === t)) : undefined}
+      // The same box as the ballot's, for the pool, and the same ring.
+      split={{ settled: settledTiers, open: openTiers }}
       action={
         // The tables are the result already; the board shows each initiative with its
         // funding bar and its page.
@@ -388,7 +396,7 @@ export default function VoteClosed(
         className="relative grid grid-cols-1 gap-x-6 gap-y-6 sm:grid-cols-2"
       >
         <div className="card row-span-4 grid min-w-0 grid-cols-1 grid-rows-subgrid gap-y-2 text-[15px] leading-relaxed text-white/80">
-          <div className="min-w-0">
+          <div className="flex min-w-0 flex-col">
             {mineHeader}
             {split}
           </div>

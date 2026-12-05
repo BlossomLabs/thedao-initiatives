@@ -1,10 +1,19 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
-import ShareSplit, { tierList } from "./ShareSplit";
+import ShareSplit, { type Split, SplitRing, splitSegments, tierList } from "./ShareSplit";
 
 afterEach(cleanup);
 
 const part = (key: string) => document.querySelector(`[data-share-part="${key}"]`) as HTMLElement;
+
+const live: Split = {
+  whose: "share",
+  total: 25_000,
+  paid: 4_361,
+  wouldPay: 20_301,
+  settled: ["S"],
+  open: ["A", "B"],
+};
 
 it("names tiers in full", () => {
   expect(tierList(["S"])).toBe("S-Tier");
@@ -13,35 +22,59 @@ it("names tiers in full", () => {
 });
 
 it("during the vote: paid, would pay, and what would go back to TheDAO", () => {
-  render(
-    <ShareSplit
-      share={25_000}
-      shareFinal
-      paid={4_361}
-      wouldPay={20_301}
-      settled={["S"]}
-      open={["A", "B"]}
-    />,
-  );
+  render(<ShareSplit split={live} />);
   const box = screen.getByRole("region", { name: "Where your share goes" });
   expect(box).toHaveTextContent("Your $25,000 share, if the vote ended now");
   expect(part("paid")).toHaveTextContent("Paid$4,361S-Tier, settled");
   expect(part("would")).toHaveTextContent("Would pay$20,301A-Tier and B-Tier");
   expect(part("back")).toHaveTextContent("Back to TheDAO$338when B-Tier settles");
-  expect(within(box).getByRole("img")).toHaveAccessibleName(
-    "$25,000: Paid: $4,361, Would pay: $20,301, Back to TheDAO: $338.",
+});
+
+it("the ring draws the same parts end to end, full at the share", () => {
+  const segs = splitSegments(live);
+  expect(segs.map((s) => s.key)).toEqual(["paid", "would", "back"]);
+  expect(segs.map((s) => s.amount)).toEqual([4_361, 20_301, 338]);
+  expect(segs[0].from).toBe(0);
+  expect(segs[1].from).toBe(segs[0].to);
+  expect(segs[2].to).toBeCloseTo(1);
+  render(<SplitRing split={live}>avatar</SplitRing>);
+  expect(screen.getByRole("meter", { name: "Your share" })).toHaveAttribute(
+    "aria-valuenow",
+    "24662",
   );
+});
+
+it("TheDAO's pool: settled, not paid, under the pool's own name", () => {
+  render(
+    <ShareSplit
+      split={{
+        whose: "pool",
+        total: 1_000_000,
+        poolLabel: "$1,000,000 pool",
+        paid: 336_995,
+        wouldPay: 582_907,
+        settled: ["S"],
+        open: ["A", "B"],
+      }}
+    />,
+  );
+  const box = screen.getByRole("region", { name: "Where the pool goes" });
+  expect(box).toHaveTextContent("The $1,000,000 pool, if the vote ended now");
+  expect(part("paid")).toHaveTextContent("Settled$336,995");
+  expect(part("back")).toHaveTextContent("$80,098");
 });
 
 it("before S-Tier settles: an estimated share, nothing paid yet", () => {
   render(
     <ShareSplit
-      share={25_000}
-      shareFinal={false}
-      paid={0}
-      wouldPay={21_000}
-      settled={[]}
-      open={["S", "A", "B"]}
+      split={{
+        ...live,
+        estimate: true,
+        paid: 0,
+        wouldPay: 21_000,
+        settled: [],
+        open: ["S", "A", "B"],
+      }}
     />,
   );
   expect(screen.getByText(/Your about \$25,000 share/)).toBeInTheDocument();
@@ -52,12 +85,7 @@ it("before S-Tier settles: an estimated share, nothing paid yet", () => {
 it("after the close: what went back, final", () => {
   render(
     <ShareSplit
-      share={25_000}
-      shareFinal
-      paid={24_662}
-      wouldPay={0}
-      settled={["S", "A", "B"]}
-      open={[]}
+      split={{ ...live, paid: 24_662, wouldPay: 0, settled: ["S", "A", "B"], open: [] }}
     />,
   );
   const box = screen.getByRole("region", { name: "Where your share goes" });
@@ -68,8 +96,6 @@ it("after the close: what went back, final", () => {
 });
 
 it("never says a negative amount goes back", () => {
-  render(
-    <ShareSplit share={100} shareFinal paid={60} wouldPay={41} settled={["S"]} open={["A"]} />,
-  );
+  render(<ShareSplit split={{ ...live, total: 100, paid: 60, wouldPay: 41, open: ["A"] }} />);
   expect(part("back")).toHaveTextContent("$0");
 });

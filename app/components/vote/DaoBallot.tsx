@@ -1,6 +1,7 @@
 import FinalTiers, { AvatarRing, CardHeader, dollars } from "~/components/vote/FinalTiers";
 import { poolSegments, SegmentRing } from "~/components/vote/BallotMeter";
 import type { BallotItem } from "~/components/vote/TierBallot";
+import ShareSplit, { type Split, SplitRing } from "~/components/vote/ShareSplit";
 import type { Tier } from "../../../shared/vote/ballot";
 
 export type SettledTier = { tier: Tier; funded: string[]; awards: Record<string, number> };
@@ -56,6 +57,7 @@ export default function DaoBallot(
     liveTone = "green",
     mine,
     settling,
+    split,
   }: {
     items: BallotItem[];
     result: ReturnType<typeof daoResult>;
@@ -80,6 +82,10 @@ export default function DaoBallot(
     /** The tier settling now: on the ring, what it would award is one neutral, lighter
      * than the rest of the live tally (the later tiers). */
     settling?: Tier;
+    /** On a ballot's page: the ring is the pool's split (settled, would pay, back to
+     * TheDAO), named in a box under the header like the ballot's own; the header line only
+     * counts the initiatives. */
+    split?: { settled: readonly Tier[]; open: readonly Tier[] };
   },
 ) {
   const { awards, funded, tiers, provisional } = result;
@@ -93,11 +99,22 @@ export default function DaoBallot(
   const logo = (
     <img src="/dao-logo.svg" alt="TheDAO" width={48} height={48} className="scale-[1.15]" />
   );
+  const poolSplit: Split | null = split && poolUsd
+    ? {
+      whose: "pool",
+      total: poolUsd,
+      poolLabel,
+      paid: sum((slug) => !provisional.has(slug)),
+      wouldPay: sum((slug) => provisional.has(slug)),
+      ...split,
+    }
+    : null;
+  const initiatives = `${count} ${count === 1 ? "initiative" : "initiatives"}`;
   return (
     <>
-      <div>
+      <div className={poolSplit ? "flex flex-col" : undefined}>
         <CardHeader
-          avatar={live && poolUsd
+          avatar={poolSplit ? <SplitRing split={poolSplit}>{logo}</SplitRing> : live && poolUsd
             ? (
               // Gold what the settled tiers awarded; the live tally in neutrals (the tier
               // settling now lighter), green a ballot's own picks (its page) or a previewed
@@ -142,13 +159,14 @@ export default function DaoBallot(
               </AvatarRing>
             )}
           title={label}
-          line={`${dollars(awarded)}${
-            poolUsd ? ` of the ${poolLabel ?? `${dollars(poolUsd)} pool`}` : ""
-          }${live ? " if it ended now" : ""} · ${count} ${
-            count === 1 ? "initiative" : "initiatives"
-          }`}
+          line={poolSplit
+            ? initiatives
+            : `${dollars(awarded)}${
+              poolUsd ? ` of the ${poolLabel ?? `${dollars(poolUsd)} pool`}` : ""
+            }${live ? " if it ended now" : ""} · ${initiatives}`}
           action={action}
         />
+        {poolSplit && <ShareSplit split={poolSplit} />}
         {note}
       </div>
       <FinalTiers

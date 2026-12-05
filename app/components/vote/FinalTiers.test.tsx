@@ -126,12 +126,24 @@ it("after the close: this badge's ballot and TheDAO's result, side by side, the 
   expect(screen.getByText("2 initiatives placed")).toBeInTheDocument();
   // Under it, where the share went: what it paid, and the rest back to TheDAO.
   const split = screen.getByRole("region", { name: "Where your share goes" });
-  expect(split).toHaveTextContent("Your $25,000 share");
-  expect(within(split).getByRole("img")).toHaveAccessibleName(
-    "$25,000: Paid: $9,800, Back to TheDAO: $15,200.",
+  expect(split).toHaveTextContent("Your $25,000 sharePaid$9,800S-Tier, A-Tier and B-Tier, settled");
+  expect(split).toHaveTextContent("Paid$9,800");
+  expect(split).toHaveTextContent("Back to TheDAO$15,200");
+  // The avatar's ring draws the same split.
+  expect(screen.getByRole("meter", { name: "Your share" })).toHaveAttribute(
+    "aria-valuenow",
+    "9800",
   );
-  expect(screen.getByRole("meter", { name: "What your badge allocated of its share" }))
-    .toHaveAttribute("aria-valuenow", "39");
+  // TheDAO's card: the same box for the pool, and the line only counts the initiatives.
+  const pool = screen.getByRole("region", { name: "Where the pool goes" });
+  expect(pool).toHaveTextContent("The $1,000,000 demo pool");
+  expect(pool).toHaveTextContent("Settled$420,000");
+  expect(pool).toHaveTextContent("Back to TheDAO$580,000");
+  expect(screen.getByRole("meter", { name: "The pool" })).toHaveAttribute(
+    "aria-valuenow",
+    "420000",
+  );
+  expect(screen.getByText("2 initiatives")).toBeInTheDocument();
 
   const result = screen.getByRole("group", { name: "TheDAO's result" });
   // The result's grade boxes sit on the right, out of the arrows' way.
@@ -155,10 +167,6 @@ it("after the close: this badge's ballot and TheDAO's result, side by side, the 
     "Nothing in this tier",
   );
   expect(screen.getByRole("heading", { name: "TheDAO's result" })).toBeInTheDocument();
-  expect(screen.getByText("$420,000 of the $1,000,000 demo pool · 2 initiatives"))
-    .toBeInTheDocument();
-  expect(screen.getByRole("meter", { name: "What TheDAO allocated of the pool" }))
-    .toHaveAttribute("aria-valuenow", "42");
   expect(screen.getByRole("img", { name: "TheDAO" })).toHaveAttribute("src", "/dao-logo.svg");
   // The tables are the result: the way on is to the board, from the result's heading.
   expect(screen.getByRole("link", { name: "See them on the board →" })).toHaveAttribute(

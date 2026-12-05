@@ -123,7 +123,13 @@ it("after the close: this badge's ballot and TheDAO's result, side by side, the 
   expect(within(mine).getByLabelText("BETA, not funded")).toBeInTheDocument();
   // Each card's header: an avatar ringed by what went to what was funded, and the totals.
   expect(screen.getByRole("heading", { level: 2, name: "Your ballot" })).toBeInTheDocument();
-  expect(screen.getByText("$9,800 of your $25,000 share")).toBeInTheDocument();
+  expect(screen.getByText("2 initiatives placed")).toBeInTheDocument();
+  // Under it, where the share went: what it paid, and the rest back to TheDAO.
+  const split = screen.getByRole("region", { name: "Where your share goes" });
+  expect(split).toHaveTextContent("Your $25,000 share");
+  expect(within(split).getByRole("img")).toHaveAccessibleName(
+    "$25,000: Paid: $9,800, Back to TheDAO: $15,200.",
+  );
   expect(screen.getByRole("meter", { name: "What your badge allocated of its share" }))
     .toHaveAttribute("aria-valuenow", "39");
 

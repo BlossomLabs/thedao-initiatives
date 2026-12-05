@@ -16,6 +16,7 @@ import { errorMessage } from "~/lib/api";
 import { decodeBallot, encodeBallot, type Tier, TIERS } from "../../../shared/vote/ballot";
 import { type VoteManifest } from "../../../shared/vote/manifest";
 import NewCount from "./NewCount";
+import ShareSplit from "./ShareSplit";
 
 function Header(
   { kicker, title = "Voting has closed", children }: {
@@ -210,6 +211,32 @@ export default function VoteClosed(
       };
     })()
     : undefined;
+  // Where this badge's share goes: paid in the settled tiers, what the open ones would
+  // pay, and the rest back to TheDAO. The header then only counts what was placed.
+  const settledTiers = TIERS.filter((t) => settledTier.has(t));
+  const wouldPay = Object.values(tally?.paid ?? {}).reduce((a, b) => a + b, 0);
+  const split = sentSomething && shareUsd
+    ? (
+      <ShareSplit
+        share={shareUsd}
+        // Registration is open until S-Tier settles: until then the share is an estimate.
+        shareFinal={!live || settledTiers.length > 0}
+        paid={allocated}
+        wouldPay={live ? wouldPay : 0}
+        settled={settledTiers}
+        open={live ? TIERS.filter((t) => !settledTier.has(t)) : []}
+      />
+    )
+    : null;
+  const placed = (
+    <>
+      {Object.keys(sent ?? {}).length} initiatives placed
+      {live && (
+        // On a line of its own, under the count.
+        <NewCount n={live.fresh ?? 0} words className="mt-1 flex w-fit" />
+      )}
+    </>
+  );
   const mineHeader = (
     <CardHeader
       avatar={askRing
@@ -239,6 +266,8 @@ export default function VoteClosed(
       title="Your ballot"
       line={!sentSomething
         ? "No ballot from this badge"
+        : split
+        ? placed
         : allocated > 0
         ? `${dollars(allocated)}${shareUsd ? ` of your ${dollars(shareUsd)} share` : " allocated"}`
         : live
@@ -359,7 +388,10 @@ export default function VoteClosed(
         className="relative grid grid-cols-1 gap-x-6 gap-y-6 sm:grid-cols-2"
       >
         <div className="card row-span-4 grid min-w-0 grid-cols-1 grid-rows-subgrid gap-y-2 text-[15px] leading-relaxed text-white/80">
-          {mineHeader}
+          <div className="min-w-0">
+            {mineHeader}
+            {split}
+          </div>
           {ballot}
         </div>
         <div className="card row-span-4 grid min-w-0 grid-cols-1 grid-rows-subgrid gap-y-2 text-[15px] leading-relaxed text-white/80">

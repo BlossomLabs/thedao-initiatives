@@ -31,21 +31,13 @@ it("shows fallback and failed balance evidence separately from current funding g
       view={{
         ...view,
         valuation: { available: true, issues: [{ project: 0, currency: 1, flags: 3 }] },
-        settlementCoverage: {
-          example: {
-            awardUsd: "60000000",
-            askUsd: "80000000",
-            shortfallUsd: "20000000",
-            excessAwardUsd: "0",
-          },
-        },
       }}
     />,
   );
   expect(screen.getByText(/S-Tier settled, awaiting chain finality/)).toBeInTheDocument();
   expect(screen.getByText(/last stored good price/)).toBeInTheDocument();
   expect(screen.getByText(/balance could not be read and counts as zero/)).toBeInTheDocument();
-  expect(screen.getByText(/Current gap: \$20/)).toBeInTheDocument();
+  expect(screen.queryByText(/Current gap/)).toBeNull();
 });
 
 it("a valid zero balance produces no failed-balance warning", () => {

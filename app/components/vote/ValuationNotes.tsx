@@ -1,5 +1,4 @@
 import type { RoundView } from "~/hooks/use-vote";
-import { usd } from "~/lib/format";
 import { tierName } from "../../../shared/vote/ballot";
 import type { VoteManifest } from "../../../shared/vote/manifest";
 
@@ -15,9 +14,6 @@ export default function ValuationNotes({ view, round }: { view: RoundView; round
     ...(current ? [{ ...current, context: "Current figures" }] : []),
     ...settlements,
   ];
-  const changes = Object.entries(view.settlementCoverage ?? {}).filter(([, x]) =>
-    x.shortfallUsd !== "0" || x.excessAwardUsd !== "0"
-  );
   const notes = evidence.flatMap((v) => [
     ...(!v.available
       ? [`${v.context}: valuation diagnostics are unavailable for this round.`]
@@ -39,7 +35,7 @@ export default function ValuationNotes({ view, round }: { view: RoundView; round
   const pending = view.closed
     ? view.tiers.filter((t) => t.status === "settled" && t.confirmed === false)
     : [];
-  if (!notes.length && !changes.length && !pending.length) return null;
+  if (!notes.length && !pending.length) return null;
   return (
     <>
       {pending.length > 0 && (
@@ -47,34 +43,12 @@ export default function ValuationNotes({ view, round }: { view: RoundView; round
           {pending.map((t) => tierName(t.tier)).join(", ")} settled, awaiting chain finality.
         </p>
       )}
-      {(notes.length > 0 || changes.length > 0) && (
+      {notes.length > 0 && (
         <details className="mx-auto mt-4 max-w-[1052px] rounded-xl border border-white/10 p-3 text-left text-[13px] text-white/70">
           <summary className="cursor-pointer font-semibold text-white/85">Funding details</summary>
-          {notes.length > 0 && (
-            <ul className="mt-2 list-disc space-y-1 pl-5">
-              {notes.map((note, i) => <li key={i}>{note}</li>)}
-            </ul>
-          )}
-          {changes.length > 0 && (
-            <>
-              <p className="mt-2">
-                Awards stay fixed. These comparisons use current asks and assume pool awards have
-                not yet been paid.
-              </p>
-              <ul className="list-disc space-y-1 pl-5">
-                {changes.map(([slug, x]) => (
-                  <li key={slug}>
-                    {slug}: award {usd(Number(x.awardUsd) / 1e6)}, current ask{" "}
-                    {usd(Number(x.askUsd) / 1e6)}.
-                    {x.shortfallUsd !== "0" &&
-                      ` Current gap: ${usd(Number(x.shortfallUsd) / 1e6)}.`}
-                    {x.excessAwardUsd !== "0" &&
-                      ` Award above current ask: ${usd(Number(x.excessAwardUsd) / 1e6)}.`}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            {notes.map((note, i) => <li key={i}>{note}</li>)}
+          </ul>
         </details>
       )}
     </>

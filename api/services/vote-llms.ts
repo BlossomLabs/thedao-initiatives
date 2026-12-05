@@ -49,6 +49,9 @@ export function donationsSection(
     "when the team spends from it, the ask rises again.",
     "- A pledge lowers the ask the same way, but only once a round admin records it on-chain. " +
     "Pledge through the form on the initiative's page; until it is recorded it does not count. " +
+    "Round admins record pledges by hand: usually in about 24 hours, and in about 1 to 6 " +
+    "hours when a tier's settlement is near. A tier settles only on what is on-chain before " +
+    "its cutoff, so a pledge sent close to it may miss that tier: pledge early. " +
     "When the pledged money arrives as a donation, the pledge is reduced so it counts once.",
     "- A tier that has settled is final: a donation still goes to the initiative, but moves " +
     "nothing in a settled tier. Settlements use only blocks strictly before their cutoff: " +

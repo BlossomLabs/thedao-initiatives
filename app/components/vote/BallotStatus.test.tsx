@@ -4,7 +4,10 @@ import { MemoryRouter } from "react-router";
 import type { BallotPhase } from "~/lib/vote-flow";
 import BallotStatus, { explorerTx, type SendRoute } from "./BallotStatus";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const HASH = `0x${"ab".repeat(32)}` as const;
 
@@ -227,6 +230,9 @@ it("a replay rejection sends the current edited draft as a new revision instead 
 it("waiting for gas: the price big, keep the page open, stop or send it yourself", () => {
   const onStopWaiting = vi.fn();
   const onSelfSend = vi.fn();
+  // The clock stands still: the countdown reads the "now" the deadline was set from, however
+  // long a busy run takes to render it (it read "1d 11h" a second late).
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 11, 1, 12) });
   const at = Math.floor(Date.now() / 1000) + 36 * 3600;
   render(
     <MemoryRouter>

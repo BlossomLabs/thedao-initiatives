@@ -323,19 +323,24 @@ export function changeLog(kv: Deno.Kv, m: VoteManifest) {
 
 /** An entry as JSON: slugs for projects, decimal strings for amounts, no token ids. What
  * names a project the round doesn't have is left out, and so is an ask no log explains
- * where the entry has another cause, unless its project is one that moved. */
+ * where the entry has another cause, unless its project is one that moved. A price is told
+ * whatever else happened (what it moved may move others) where it changed what the
+ * settling tier funds; where it didn't, only when nothing else is left to tell
+ * (`settling: false`: it moved the other tiers' previews alone). */
 export function changeJson(e: Entry, m: VoteManifest) {
   const { slugs } = m;
   const known = (project: number) => slugs[project] !== undefined;
-  const causes = e.causes.filter((x) => !("project" in x) || known(x.project));
-  const others = causes.some((x) => x.kind !== "ask");
+  const named = e.causes.filter((x) => !("project" in x) || known(x.project));
+  const quiet = (x: LoggedCause) => x.kind === "price" && !x.settling;
+  const others = named.some((x) => x.kind !== "ask" && !quiet(x));
   const moved = new Set(e.moved.map((x) => x.project));
+  const told = named.filter((x) => x.kind === "ask" ? !others || moved.has(x.project) : !quiet(x));
+  const causes = told.length ? told : named.filter(quiet);
   return {
     moment: e.moment,
     at: e.at,
     block: { number: e.block.block, hash: e.block.hash },
-    causes: causes.filter((x) => x.kind !== "ask" || !others || moved.has(x.project))
-      .map((x) => causeJson(x, m)),
+    causes: causes.map((x) => causeJson(x, m)),
     /** Causes the entry couldn't hold. */
     ...(e.left ? { more: e.left } : {}),
     /** `covered`: it left the tiers because it asks $0. */
@@ -396,6 +401,21 @@ function causeJson(x: LoggedCause, m: VoteManifest) {
       };
     case "wrap":
       return { kind: x.kind, slug: slugs[x.project], wei: x.wei.toString(), tx: x.tx };
+    case "price":
+      return {
+        kind: x.kind,
+        prices: x.prices.map((p) => ({
+          symbol: p.symbol,
+          from: p.from.toString(),
+          to: p.to.toString(),
+        })),
+        settling: x.settling,
+        asks: x.asks.filter((a) => slugs[a.project] !== undefined).map((a) => ({
+          slug: slugs[a.project],
+          from: a.from.toString(),
+          to: a.to.toString(),
+        })),
+      };
     case "pool":
       return { kind: x.kind, from: x.from.toString(), to: x.to.toString() };
     case "withdrawn":

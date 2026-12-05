@@ -156,12 +156,24 @@ export function confirms(c: Change, e: Entry): boolean {
   // An ask no log explains is logged as the replay tells it.
   const asks = new Set(c.causes.map(toText));
   if (e.causes.some((x) => x.kind === "ask" && !asks.has(toText(x)))) return false;
+  // And a price's asks start where the replay's do: from the same state sampled before.
+  const starts = new Map(c.causes.flatMap((x) => x.kind === "ask" ? [[x.project, x.from]] : []));
+  if (
+    e.causes.some((x) => x.kind === "price" && x.asks.some((a) => starts.get(a.project) !== a.from))
+  ) return false;
   const [told, logged] = [tellable(c.causes), tellable(e.causes)];
   // An entry that couldn't hold them all tells some of them.
   return [...logged].every((x) => told.has(x)) && (Boolean(e.left) || told.size === logged.size);
 }
-/** Causes as a replay and the log tell them alike: every ask's cause names its project. */
+/** Causes as a replay and the log tell them alike: every ask's cause names its project (a
+ * price, each ask it moved). */
 const tellable = (causes: (ChangeCause | LoggedCause)[]) =>
   new Set(
-    causes.map((x) => "project" in x && x.kind !== "withdrawn" ? `ask ${x.project}` : toText(x)),
+    causes.flatMap((x) =>
+      x.kind === "price"
+        ? x.asks.map((a) => `ask ${a.project}`)
+        : "project" in x && x.kind !== "withdrawn"
+        ? [`ask ${x.project}`]
+        : [toText(x)]
+    ),
   );

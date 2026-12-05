@@ -2,9 +2,9 @@
  * hold, and a log that is whole again after any failure, reorganisation or overlap. */
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { CallExecutionError, custom, HttpRequestError, toHex } from "viem";
-import { changesSince } from "../../shared/vote/changes.ts";
+import { changesSince, tellsFunded } from "../../shared/vote/changes.ts";
 import { type Checkpoint, checkpointKey, sameCheckpoint } from "../../shared/vote/checkpoint.ts";
-import { genesis } from "../../shared/vote/quiet-ending.ts";
+import { type Fold, genesis } from "../../shared/vote/quiet-ending.ts";
 import {
   checkpointAt,
   ReplayError,
@@ -107,17 +107,23 @@ async function fullReplay(chain: FakeChain): Promise<Round> {
 }
 /** What the log has to hold: the changes of that replay, from the beginning. */
 async function wanted(chain: FakeChain, full: Round, pledges = new Map<string, string>()) {
-  const { changes } = changesSince(genesis(), full.input, 0, new Map(), chain.head.ts + 1);
+  const priors = new Map<number, Fold>();
+  const { changes } = changesSince(genesis(), full.input, 0, new Map(), chain.head.ts + 1, {
+    from: (m, f) => priors.set(m, f),
+  });
   const d = chain.round();
   const entries: Entry[] = [];
   for (const c of changes) {
     const { n, hash, ts } = chain.blocks[c.block];
     const block = { block: n, hash };
+    const since = c.since === undefined ? undefined : chain.blocks[c.since];
     const causes = await resolveCauses(c, {
       source: d.blocks!,
       m: d.manifest,
       pledges: (id) => pledges.get(id) ?? null,
       block,
+      ...(since ? { since: { block: since.n, hash: since.hash } } : {}),
+      tellsFunded: (asks) => tellsFunded(priors.get(c.moment)!, full.input, c.moment, asks),
     });
     assert(ts < c.moment);
     const { moment, at, moved, amounts, covered } = c;
@@ -878,15 +884,15 @@ Deno.test("final: a donation hidden in the block of a logged ballot, too", async
   d.source!.accountingEventBlocks = async (from, to) =>
     (await accountingEventBlocks(from, to)).filter((n) => n !== 61);
   assertEquals(await w.run(undefined, d), "replayed");
+  // The ask it moved is read at the ballot's block all the same, and its logs tell why.
   const told = (await w.entries()).at(-1)!.causes.map((c) => c.kind);
-  assertEquals(told, ["ballot"]);
+  assertEquals(told, ["ballot", "pledge"]);
   chain.finalize();
-  chain.add();
-  assertEquals(await w.run(), "stopped");
   chain.add();
   assertEquals(await w.run(), "replayed");
   const { entries } = await assertWhole(w);
   assertEquals(entries.at(-1)!.causes.map((c) => c.kind), ["ballot", "pledge"]);
+  assertEquals((await w.head()).rewrites, 0);
 });
 
 Deno.test("final: what a price did to an ask is told from the block before, also if that was hidden", async () => {
@@ -907,7 +913,9 @@ Deno.test("final: what a price did to an ask is told from the block before, also
   assertEquals(await w.run(), "replayed");
   const { entries } = await assertWhole(w);
   assertEquals(entries.length, before.length);
-  const asks = (es: Entry[]) => es.at(-1)!.causes.filter((x) => x.kind === "ask");
+  // Told as a price where the fake chain's ETH moved, else as asks.
+  const asks = (es: Entry[]) =>
+    es.at(-1)!.causes.filter((x) => x.kind === "ask" || x.kind === "price");
   assert(asks(entries).length && asks(before).length);
   assert(JSON.stringify(asks(entries), big) !== JSON.stringify(asks(before), big));
 });

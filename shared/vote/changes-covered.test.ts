@@ -73,7 +73,8 @@ it("covered by a price alone, at the cutoff its tier settles at", () => {
   ], T + 3600);
   expect(cs.at(-1)).toMatchObject({
     moment: T + 3600,
-    causes: [{ kind: "settled", tier: "S" }],
+    // The price that covered it is told: the ask, against the state before.
+    causes: [{ kind: "ask", project: 0, from: 150n, to: 0n }, { kind: "settled", tier: "S" }],
     moved: [{ project: 0, from: "S", to: null }],
     covered: [0],
   });

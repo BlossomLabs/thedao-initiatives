@@ -40,6 +40,17 @@ export type LoggedCause =
   }
   /** ETH wrapped into WETH, which the round doesn't count. */
   | { kind: "wrap"; project: number; wei: bigint; tx: Hex }
+  /** A currency's price moved since the state sampled before the block (`Change.since`)
+   * and moved these asks with it: `prices` (micro-USD for one whole unit: one ETH)
+   * before and at the block, and each ask's part that no log explains. `settling`: without
+   * it the tier settling there would fund others, which can extend its window; the feed
+   * tells no other. */
+  | {
+    kind: "price";
+    prices: { currency: number; symbol: string; from: bigint; to: bigint }[];
+    asks: { project: number; from: bigint; to: bigint }[];
+    settling: boolean;
+  }
   /** No log explains it. */
   | { kind: "ask"; project: number; from: bigint; to: bigint };
 
@@ -59,6 +70,7 @@ const ORDER: LoggedCause["kind"][] = [
   "moneyOut",
   "swap",
   "wrap",
+  "price",
   "ask",
   "pool",
   "withdrawn",
@@ -81,6 +93,12 @@ export async function resolveCauses(
     /** The company of the site's pledge row with this on-chain id. */
     pledges: (id: Hex) => string | null;
     block: { block: number; hash: Hex };
+    /** The block `c.since` names: where a price is compared from. Without it no price is
+     * read, and an ask no log explains stays an `ask`. */
+    since?: { block: number; hash: Hex };
+    /** Whether these asks at the block would fund others in the tier settling there
+     * (`tellsFunded`). Without it a price is taken to. */
+    tellsFunded?: (asks: Map<number, bigint>) => boolean;
   },
 ): Promise<LoggedCause[]> {
   const asks = c.causes.filter((x): x is Ask => x.kind === "ask");
@@ -96,8 +114,28 @@ export async function resolveCauses(
     ]);
     const logs = read.toSorted((a, b) => a.logIndex - b.logIndex);
     const pledged = await pledgeCauses(d, logs);
+    const drifts: Drift[] = [];
     for (const ask of asks) {
-      listed.push(...await askCauses(d, ask, { logs, moves, configs, pledged }));
+      const told = await askCauses(d, ask, { logs, moves, configs, pledged });
+      listed.push(...told.listed);
+      if (told.drift) drifts.push(told.drift);
+    }
+    const prices = d.since && drifts.length ? await priceMoves(d, d.since.hash) : [];
+    if (prices.length) {
+      // The price tells what no log does: an `ask` left alone is now explained.
+      const told = new Set(drifts.map((x) => x.project));
+      const kept = listed.filter((x) => x.cause.kind !== "ask" || !told.has(x.cause.project));
+      // The asks as they would be had no price moved.
+      const without = new Map(drifts.map((x) => {
+        const to = asks.find((a) => a.project === x.project)!.to;
+        const was = to - (x.to - x.from);
+        return [x.project, was > 0n ? was : 0n] as const;
+      }));
+      const settling = d.tellsFunded?.(without) ?? true;
+      listed.splice(0, listed.length, ...kept, {
+        cause: { kind: "price", prices, asks: drifts, settling },
+        logIndex: 0,
+      });
     }
   }
   return listed.sort((a, b) =>
@@ -107,6 +145,26 @@ export async function resolveCauses(
 }
 
 type Deps = Parameters<typeof resolveCauses>[1];
+/** What an ask did with no log to tell why: before the block (the state sampled before it
+ * to the block's parent), or all of it where the block explains none of it. */
+type Drift = { project: number; from: bigint; to: bigint };
+
+/** The round's currencies whose one unit it counts as another amount at the block than at
+ * `since`: in currency order. A currency whose decimals the site doesn't know is left out. */
+async function priceMoves(d: Deps, since: Hex) {
+  const out: Extract<LoggedCause, { kind: "price" }>["prices"] = [];
+  for (const c of enabled(d.m)) {
+    const decimals = decimalsOf(d.m, NATIVE.test(c.asset) ? "ETH" : c.symbol);
+    if (decimals === null) continue;
+    const unit = 10n ** BigInt(decimals);
+    const [from, to] = await Promise.all([
+      d.source.quoteUsd(since, c.id, unit),
+      d.source.quoteUsd(d.block.hash, c.id, unit),
+    ]);
+    if (from !== to) out.push({ currency: c.id, symbol: c.symbol, from, to });
+  }
+  return out;
+}
 type PledgeCause = {
   cause: Extract<LoggedCause, { kind: "pledge" }>;
   logIndex: number;
@@ -161,7 +219,7 @@ async function askCauses(
     configs: { before: ProjectConfig[]; after: ProjectConfig[] };
     pledged: PledgeCause[];
   },
-): Promise<Listed[]> {
+): Promise<{ listed: Listed[]; drift?: Drift }> {
   const { source, m, block: { hash } } = d;
   const { project } = ask;
   const currencies = enabled(m);
@@ -336,7 +394,17 @@ async function askCauses(
       logIndex: wentOut[0].logIndex,
     });
   }
-  return out.length ? out : [{ cause: ask, logIndex: 0 }];
+  if (!out.length) {
+    return {
+      listed: [{ cause: ask, logIndex: 0 }],
+      drift: { project, from: ask.from, to: ask.to },
+    };
+  }
+  // The ask cause starts at the state sampled before the block, the logs at its parent.
+  return {
+    listed: out,
+    ...(from !== ask.from ? { drift: { project, from: ask.from, to: from } } : {}),
+  };
 }
 
 /** One transaction's transfers without what a sender sent less of than the donation feed

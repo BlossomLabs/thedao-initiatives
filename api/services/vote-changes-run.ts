@@ -1,6 +1,6 @@
 /** One run of the change log's job (./vote-changes-job.ts), step by step. */
 import { type ChainBlock, finalizedBlock } from "../../shared/vote/chain-states.ts";
-import { changesSince } from "../../shared/vote/changes.ts";
+import { changesSince, tellsFunded } from "../../shared/vote/changes.ts";
 import {
   type Checkpoint,
   checkpointKey,
@@ -9,7 +9,7 @@ import {
 } from "../../shared/vote/checkpoint.ts";
 import { voteEnvironment } from "../../shared/vote/environment.ts";
 import { roundDeployed, type VoteManifest } from "../../shared/vote/manifest.ts";
-import { genesis } from "../../shared/vote/quiet-ending.ts";
+import { type Fold, genesis } from "../../shared/vote/quiet-ending.ts";
 import {
   checkpointAt,
   ReplayError,
@@ -282,11 +282,13 @@ export async function walk(r: Run, round: Round, budgetMs: number): Promise<numb
   const ends = Date.now() + budgetMs;
   let cut = false;
   const { moment, picture } = r.at;
+  const priors = new Map<number, Fold>();
   const { changes, reached } = await goingOn(
     r,
     () =>
       changesSince(r.from?.fold ?? genesis(), round.input, moment, picture, judged, {
         until: () => cut = Date.now() >= ends,
+        from: (m, f) => priors.set(m, f),
       }),
   );
   const write = entryWriter(r.deps, r.d, r.src, {
@@ -294,6 +296,7 @@ export async function walk(r: Run, round: Round, budgetMs: number): Promise<numb
     marks: !r.from,
     confirm: () => confirm(r),
     say: (e) => say(r, e),
+    tellsFunded: (c, asks) => tellsFunded(priors.get(c.moment)!, round.input, c.moment, asks),
   });
   let written = 0;
   for (const c of changes) {

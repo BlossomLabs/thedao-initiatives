@@ -16,7 +16,14 @@ export function entryWriter(
   d: VoteRound,
   src: JobSource,
   /** `marks`: an entry of a final block is final at once. */
-  o: { final: Pinned; marks: boolean; confirm: () => Promise<void>; say: (e: unknown) => void },
+  o: {
+    final: Pinned;
+    marks: boolean;
+    confirm: () => Promise<void>;
+    say: (e: unknown) => void;
+    /** `tellsFunded` for a change: whether these asks would fund others there. */
+    tellsFunded?: (c: Change, asks: Map<number, bigint>) => boolean;
+  },
 ) {
   const blocks = (): BlockSource => {
     if (!d.blocks) throw new Error("no block source");
@@ -40,11 +47,15 @@ export function entryWriter(
     }
     const asks = c.causes.some((x) => x.kind === "ask");
     const known = asks ? await (names ??= pledgeNames()) : undefined;
+    const since = asks && c.since !== undefined ? await src.blockAt(c.since) : undefined;
+    if (since && !since.hash) throw new Error(`block ${c.since} has no hash`);
     const causes = await resolveCauses(c, {
       source: asks ? blocks() : undefined as never,
       m: d.manifest,
       pledges: (id) => known?.get(id) ?? null,
       block: { block, hash },
+      ...(since ? { since: { block: since.block, hash: since.hash! } } : {}),
+      ...(o.tellsFunded ? { tellsFunded: (asks) => o.tellsFunded!(c, asks) } : {}),
     });
     const { moment, at, moved, amounts, covered } = c;
     const final = moment <= o.final.timestamp + 1;

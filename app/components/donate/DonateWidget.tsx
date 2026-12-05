@@ -184,7 +184,11 @@ export default function DonateWidget({
   const statusBox = d.status && <Status kind={d.status.kind}>{d.status.text}</Status>;
   const underReveal = method === "exchange" && !exchangeAttempt;
 
-  const tokens = useMemo(() => (params?.enabled ? Object.keys(params.tokens) : []), [params]);
+  // ETH is still counted, but the widget does not offer it.
+  const tokens = useMemo(
+    () => (params?.enabled ? Object.keys(params.tokens).filter((t) => t !== "ETH") : []),
+    [params],
+  );
   useEffect(() => {
     if (tokens.length && !tokens.includes(symbol)) {
       setSymbol(tokens.includes("USDC") ? "USDC" : tokens[0]);
@@ -396,9 +400,9 @@ export default function DonateWidget({
               network cannot be recovered.
             </li>
             <li>
-              <b className="text-white">Tokens:</b> {params?.enabled
-                ? Object.keys(params.tokens).join(", ")
-                : "an accepted stablecoin or ETH"}. Anything else is not counted.
+              <b className="text-white">Tokens:</b>{" "}
+              {params?.enabled ? tokens.join(", ") : "an accepted stablecoin"}. Anything else is not
+              counted.
             </li>
             <li>
               No memo or destination tag. If the withdrawal form asks for one, the network is wrong.

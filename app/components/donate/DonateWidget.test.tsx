@@ -363,3 +363,18 @@ it("a lock-in starts from its amount, picked in grey, once it is known", () => {
   expect(chip.className).toContain("bg-white/[.22]");
   expect(chip.className).not.toContain("bg-dao-green");
 });
+
+it("does not offer ETH, which is still counted when it arrives", () => {
+  const before = { tokens: params.tokens, rates: params.rates };
+  Object.assign(params, {
+    tokens: { ...before.tokens, ETH: { address: "native", decimals: 18 } },
+    rates: { ...before.rates, ETH: 2000 },
+  });
+  try {
+    renderWidget();
+    expect(screen.getByText(/^Tokens:/).parentElement).toHaveTextContent("Tokens: USDC.");
+    expect(screen.queryByText("ETH", { exact: true })).toBeNull();
+  } finally {
+    Object.assign(params, before);
+  }
+});

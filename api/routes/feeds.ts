@@ -194,7 +194,9 @@ export async function withdrawnNow(
 
 export function feedRoutes(
   feeds: FeedCache,
-  deps?: Pick<Deps, "vote" | "voteRound" | "voteEnvironment"> & Partial<Pick<Deps, "db">>,
+  deps?:
+    & Pick<Deps, "vote" | "voteRound" | "voteEnvironment">
+    & Partial<Pick<Deps, "db" | "now">>,
   /** The vote's replay (its few-second cache): which projects are withdrawn now, and the
    * tiers as they stand. */
   replay?: VoteReplay,
@@ -232,6 +234,7 @@ export function feedRoutes(
       st && withdrawnIn(round, st),
       st ? { state: st, ahead: known ?? undefined } : null,
       settings,
+      deps?.now ? Math.floor(deps.now()) : undefined,
     );
     return feedResponse(c, body, "text/plain; charset=utf-8");
   });

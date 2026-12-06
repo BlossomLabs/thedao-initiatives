@@ -514,3 +514,13 @@ Deno.test("vote llms ballot entry: the route reads the saved settings", async ()
   assertStringIncludes(body, "larger of 30% of its goal");
   h.close();
 });
+
+Deno.test("vote llms ballot entry: a passed deadline shows without the replay", async () => {
+  const h = await harness();
+  h.deps.vote = { chain: {} as never, manifest: m };
+  const now = Math.floor(h.deps.now());
+  await h.deps.db.meta.set("vote_settings", { ...settings, qualifyBy: now - 60 });
+  const body = await (await h.req("/vote/llms.txt")).text();
+  assertStringIncludes(body, "The deadline has passed: no more initiatives can join.");
+  h.close();
+});

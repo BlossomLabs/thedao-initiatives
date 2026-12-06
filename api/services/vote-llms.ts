@@ -293,6 +293,8 @@ export function voteLlms(
   live?: VoteLive | null,
   /** The vote-eligibility settings (null: unread; absent: no ballot-entry section). */
   settings?: VoteSettings | null,
+  /** The server's clock (unix seconds), so a passed deadline shows without the replay. */
+  now?: number,
 ): string {
   const [sTier, aTier, bTier] = TIERS.map(tierName);
   const pool = BigInt(m.poolUsd);
@@ -425,7 +427,7 @@ export function voteLlms(
     "",
     ...(settings === undefined
       ? []
-      : ballotEntrySection(m, origin, settings, live ? live.state.head.timestamp : null)),
+      : ballotEntrySection(m, origin, settings, now ?? live?.state.head.timestamp ?? null)),
     ...tallySection(origin),
     "## Ballot rules",
     "",

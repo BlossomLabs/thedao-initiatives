@@ -144,6 +144,27 @@ amount zero cancels it. Authorized admins sign relayed updates with consecutive 
 deadline. If a pledge is fulfilled, its outstanding amount must be reduced or cancelled to avoid
 double counting its donation.
 
+## How a tally picks and pays
+
+Each tier's tally is one PB-EAR stage (expanding approvals with equal budgets), run on the badges'
+remaining shares (`shared/vote/stage.ts`, chained in `shared/vote/chain.ts`):
+
+1. A badge approves the initiatives it placed. Ranks open one at a time from 1; a badge's tiers are
+   competition ranks, so its A-Tier opens at rank 1 + its S-Tier's size, and its B-Tier after that.
+   S-Tier's stage opens rank 1 only; A-Tier's stage opens ranks up to the last badge's A-Tier;
+   B-Tier's stage opens every rank. Unplaced initiatives never open.
+2. An initiative's support is the sum of the remaining shares of the badges approving it.
+3. Among the initiatives not yet funded, asking more than $0, not withdrawn, and whose ask fits in
+   the pool less everything spent, fund the one with the most support, if its support is at least
+   its ask; on equal support the smaller ask goes first. If none qualifies, open the next rank; when
+   the stage's last rank is open, the stage ends.
+4. A funded initiative gets its whole ask, never part of it. Its approvers pay the ask in proportion
+   to their remaining shares (rounding below), which lowers the support of everything else they
+   approve. Then back to step 3.
+
+An initiative a settled tier did not fund stays a candidate in the next stages, keeping its
+earlier-tier support. What no stage spends returns to TheDAO.
+
 ## Equal shares and integer rounding
 
 Before S-Tier settles, each tally splits its current pool among badges with an accepted ballot at

@@ -1,7 +1,7 @@
 import { voteBase, voteEnvironment } from "../../shared/vote/environment.ts";
 /** /vote/llms.txt: what an LLM needs to draft a ballot for the deployed round, in the
  * same words as the ballot page (docs/superpowers/specs/2026-11-11-ballot-rules-design.md):
- * who can vote and revise, how tiers settle, how the tally spends a share, the ballot
+ * who can vote and revise, how tiers settle, how the tally works, the ballot
  * rules, the ballot format, every project with its affiliations, and what to do. And for
  * a donor: where each initiative stands now and what a donation or pledge would move,
  * from the what-ifs /api/vote/round serves (nothing is searched for here). */
@@ -14,13 +14,17 @@ import { minimumAsk } from "../../shared/vote/rules.ts";
 import type { Round } from "../../shared/vote/replay-round.ts";
 import type { VoteAhead } from "../routes/vote.ts";
 import type { FeedInitiative } from "./feed.ts";
+import { supportNow, tallySection } from "./vote-tally-text.ts";
 
 const utc = (secs: number) =>
   `${new Date(secs * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
 /** The round as it stands (the replay) and the open tier's what-ifs, when known. */
 export type VoteLive = {
-  state: Pick<Round, "closed" | "tiers" | "live" | "firstOpen" | "head">;
+  state: Pick<
+    Round,
+    "closed" | "tiers" | "live" | "firstOpen" | "head" | "share" | "liveInputs"
+  >;
   ahead?: VoteAhead;
 };
 
@@ -102,6 +106,7 @@ export function donationsSection(
     }
   }
   out.push("");
+  if (!st.closed) out.push(...supportNow(m, st, utc(st.head.timestamp)));
   if (st.closed) {
     out.push(
       "The round has closed: every tier is settled. A donation still goes to the initiative, " +
@@ -351,16 +356,7 @@ export function voteLlms(
     `provisional; the round closes when ${bTier} settles, which can be earlier than its ` +
     "latest possible settlement above.",
     "",
-    "## How the tally spends your share",
-    "",
-    "The pool is split equally between every badge that votes. Put what TheDAO must fund first: " +
-    `${sTier} (must fund), then ${aTier} (should fund), then ${bTier} (nice to have). Initiatives in ` +
-    `the same tier are equal. ${sTier} settles first, then ${aTier}, then ${bTier}; each funds what it ` +
-    "can from what is left of your share. Anything you leave unranked gets nothing from you; " +
-    "your share of it returns to TheDAO. Put every initiative you'd be glad to see funded in " +
-    `${bTier}: it only takes money once ${sTier} and ${aTier} are done. Ranking an initiative does ` +
-    `not guarantee funding; ${bTier} may fund nothing if the pool runs out.`,
-    "",
+    ...tallySection(origin),
     "## Ballot rules",
     "",
     ...(m.ballotRules ? rules() : ["This round has no ballot rules.", ""]),

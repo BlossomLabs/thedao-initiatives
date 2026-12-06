@@ -18,6 +18,7 @@ import {
 } from "../services/feed.ts";
 import { FEED_JSON_SCHEMA } from "../services/feed-schema.ts";
 import { voteLlms } from "../services/vote-llms.ts";
+import { tallyCode } from "../services/vote-tally-text.ts";
 import { currentVote } from "../services/vote-active.ts";
 import type { VoteAheadRead, VoteReplay } from "./vote.ts";
 import type { Round } from "../../shared/vote/replay-round.ts";
@@ -28,6 +29,7 @@ export const FEED_PATHS = [
   "/llms.txt",
   "/vote/llms.txt",
   "/vote-test/llms.txt",
+  "/vote/tally.txt",
   "/llms-full.txt",
   "/api/initiatives.json",
   "/api/initiatives.schema.json",
@@ -230,6 +232,11 @@ export function feedRoutes(
     );
     return feedResponse(c, body, "text/plain; charset=utf-8");
   });
+  // The tally's code as deployed, for an LLM explaining how the vote decides.
+  r.get(
+    "/vote/tally.txt",
+    async (c) => feedResponse(c, await tallyCode(feeds.origin(c)), "text/plain; charset=utf-8"),
+  );
   r.get("/llms.txt", async (c) => {
     const o = feeds.origin(c);
     return feedResponse(c, llmsIndex(await feeds.get(o), o), "text/plain; charset=utf-8");

@@ -82,6 +82,7 @@ export default defineConfig({
       "/api": api,
       "/healthz": api,
       "/vote/llms.txt": api,
+      "/vote/tally.txt": api,
       "^/initiative/[a-z0-9-]+(-PRIVATE)?\\.md$": api,
     },
   },

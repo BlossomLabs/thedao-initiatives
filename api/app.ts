@@ -253,6 +253,9 @@ export function createApp(
   const testFeeds = feedRoutes(feedCache, testDeps, testVotes.replay, testVotes.ahead);
   for (const route of testFeeds.routes) {
     if (route.path === "/vote/llms.txt") app.on(route.method, "/vote-test/llms.txt", route.handler);
+    if (route.path === "/vote/ballots.txt") {
+      app.on(route.method, "/vote-test/ballots.txt", route.handler);
+    }
   }
   app.route("/initiative", markdownRoutes(deps, feedCache));
 

@@ -12,6 +12,7 @@ import { rulesRound, type VoteManifest } from "../../shared/vote/manifest.ts";
 import { checkBallot } from "../../shared/vote/rules.ts";
 import type { FeedInitiative } from "../services/feed.ts";
 import { parseBallotText } from "../../shared/vote/ballot-text.ts";
+import { encodeBallot } from "../../shared/vote/ballot.ts";
 import { harness } from "./app-helpers.ts";
 
 const m: VoteManifest = {
@@ -523,4 +524,51 @@ Deno.test("vote llms ballot entry: a passed deadline shows without the replay", 
   const body = await (await h.req("/vote/llms.txt")).text();
   assertStringIncludes(body, "The deadline has passed: no more initiatives can join.");
   h.close();
+});
+
+/** The feed routes over a replay that may fail, with or without a deployed round. */
+const ballotsApp = (replay: () => Promise<never>, deployed = true) =>
+  feedRoutes(
+    {
+      origin: () => "https://x.test",
+      get: () => Promise.resolve({ initiatives: entries }),
+    } as never,
+    deployed ? { vote: { manifest: m, chain: {} as never } } : {},
+    replay,
+  );
+
+Deno.test("vote ballots: the route serves the ballots from the replay", async () => {
+  const st = {
+    ...(roundAt() as object),
+    accepted: new Map([["9", encodeBallot(m.slugs, { "seal-audits": "S", wallets: "A" })]]),
+    acceptedLengths: new Map([["9", 4]]),
+  };
+  const res = await ballotsApp(() => Promise.resolve(st as never)).request(
+    "https://x.test/vote/ballots.txt",
+  );
+  assertEquals(res.status, 200);
+  assert(res.headers.get("content-type")?.startsWith("text/plain"));
+  const body = await res.text();
+  assertStringIncludes(body, "## Ballots");
+  assertStringIncludes(body, "#9 S: seal-audits | A: wallets");
+});
+
+Deno.test("vote ballots: 503 when the replay can't be read", async () => {
+  const res = await ballotsApp(() => Promise.reject(new Error("rpc"))).request(
+    "https://x.test/vote/ballots.txt",
+  );
+  assertEquals(res.status, 503);
+  await res.body?.cancel();
+});
+
+Deno.test("vote ballots: 404 with no deployed round", async () => {
+  const res = await ballotsApp(() => Promise.reject(new Error("unused")), false).request(
+    "https://x.test/vote/ballots.txt",
+  );
+  assertEquals(res.status, 404);
+  await res.body?.cancel();
+});
+
+Deno.test("vote llms: links the ballots feed", () => {
+  assertStringIncludes(withDonations({ state: roundAt() }), "https://x.test/vote/ballots.txt");
 });

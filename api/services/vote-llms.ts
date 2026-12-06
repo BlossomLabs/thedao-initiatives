@@ -78,6 +78,12 @@ export function donationsSection(
   const { state: st, ahead } = live;
   const slugs = m.slugs;
   out.push(`### The tiers now (${utc(st.head.timestamp)})`, "");
+  out.push(
+    `Every ballot, and how many put each initiative in ${tierName("S")}, ${tierName("A")} and ${
+      tierName("B")
+    }: ${origin}/vote/ballots.txt`,
+    "",
+  );
   for (const t of st.tiers) {
     const name = tierName(t.tier);
     const list = (cs: number[]) => cs.map((c) => slugs[c]).join(", ") || "nothing";

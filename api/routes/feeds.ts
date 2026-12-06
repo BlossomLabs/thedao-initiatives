@@ -19,6 +19,7 @@ import {
 import { FEED_JSON_SCHEMA } from "../services/feed-schema.ts";
 import { voteLlms } from "../services/vote-llms.ts";
 import { tallyCode } from "../services/vote-tally-text.ts";
+import { voteBallotsText } from "../services/vote-ballots-text.ts";
 import { voteSettings } from "./board.ts";
 import { currentVote } from "../services/vote-active.ts";
 import type { VoteAheadRead, VoteReplay } from "./vote.ts";
@@ -31,6 +32,8 @@ export const FEED_PATHS = [
   "/vote/llms.txt",
   "/vote-test/llms.txt",
   "/vote/tally.txt",
+  "/vote/ballots.txt",
+  "/vote-test/ballots.txt",
   "/llms-full.txt",
   "/api/initiatives.json",
   "/api/initiatives.schema.json",
@@ -236,6 +239,21 @@ export function feedRoutes(
       settings,
       deps?.now ? Math.floor(deps.now()) : undefined,
     );
+    return feedResponse(c, body, "text/plain; charset=utf-8");
+  });
+  // Every accepted ballot by badge and each initiative's tier counts, from the same replay
+  // as /vote/llms.txt, for an LLM answering how people voted. Never an empty list for a
+  // replay it couldn't read: that would read as "no ballots".
+  r.get("/vote/ballots.txt", async (c) => {
+    const round = deps && await currentVote(deps);
+    if (!round) return c.text("No vote is deployed right now.", 404);
+    const o = feeds.origin(c);
+    const [feed, st] = await Promise.all([
+      feeds.get(o),
+      replay ? within(replay(round), WITHDRAWN_WAIT_MS) : Promise.resolve(null),
+    ]);
+    if (!st) return c.text("The ballots can't be read right now; try again in a minute.", 503);
+    const body = voteBallotsText(round.manifest, feed.initiatives, st, withdrawnIn(round, st), o);
     return feedResponse(c, body, "text/plain; charset=utf-8");
   });
   // The tally's code as deployed, for an LLM explaining how the vote decides.

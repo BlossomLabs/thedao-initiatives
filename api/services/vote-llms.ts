@@ -81,7 +81,7 @@ export function donationsSection(
   out.push(
     `Every ballot, and how many put each initiative in ${tierName("S")}, ${tierName("A")} and ${
       tierName("B")
-    }: ${origin}/vote/ballots.txt`,
+    }: ${origin}${voteBase(voteEnvironment(m))}/ballots.txt`,
     "",
   );
   for (const t of st.tiers) {

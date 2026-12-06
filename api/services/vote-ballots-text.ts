@@ -4,6 +4,7 @@ import { decodeBallot, type Tier, tierName, TIERS } from "../../shared/vote/ball
 import type { Round } from "../../shared/vote/replay-round.ts";
 import type { VoteManifest } from "../../shared/vote/manifest.ts";
 import type { FeedInitiative } from "./feed.ts";
+import { voteBase, voteEnvironment } from "../../shared/vote/environment.ts";
 
 const utc = (secs: number) =>
   `${new Date(secs * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
@@ -38,7 +39,9 @@ export function voteBallotsText(
     'could not rank it: those are counted as "joined after", not as not ranked. A withdrawn ' +
     "initiative may stay in a ballot as a placeholder and gets nothing from it. A burned badge " +
     "drops out with its ballot. These are the ballots as they stand; " +
-    `what the tally funds from them is in ${origin}/vote/llms.txt ("The tiers now", ` +
+    `what the tally funds from them is in ${origin}${
+      voteBase(voteEnvironment(m))
+    }/llms.txt ("The tiers now", ` +
     '"Support now").',
     "",
     "## Per initiative",

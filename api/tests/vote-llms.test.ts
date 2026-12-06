@@ -13,6 +13,7 @@ import { checkBallot } from "../../shared/vote/rules.ts";
 import type { FeedInitiative } from "../services/feed.ts";
 import { parseBallotText } from "../../shared/vote/ballot-text.ts";
 import { encodeBallot } from "../../shared/vote/ballot.ts";
+import { voteBallotsText } from "../services/vote-ballots-text.ts";
 import { harness } from "./app-helpers.ts";
 
 const m: VoteManifest = {
@@ -571,4 +572,25 @@ Deno.test("vote ballots: 404 with no deployed round", async () => {
 
 Deno.test("vote llms: links the ballots feed", () => {
   assertStringIncludes(withDonations({ state: roundAt() }), "https://x.test/vote/ballots.txt");
+});
+
+Deno.test("vote ballots: the test round's feeds link to the test round's ballots", () => {
+  const test = { ...m, kind: "test" } as VoteManifest;
+  const llms = voteLlms(test, entries, "https://x.test", undefined, new Set(), {
+    state: roundAt(),
+  });
+  assertStringIncludes(llms, "https://x.test/vote-test/ballots.txt");
+  const ballots = voteBallotsText(
+    test,
+    entries,
+    {
+      head: { block: 1, timestamp: 1_800_000_000 },
+      accepted: new Map(),
+      acceptedLengths: new Map(),
+      closed: false,
+    },
+    new Set(),
+    "https://x.test",
+  );
+  assertStringIncludes(ballots, "https://x.test/vote-test/llms.txt");
 });

@@ -18,7 +18,8 @@ import { supportNow, tallySection } from "./vote-tally-text.ts";
 import { addingOpen, nextAddingOpen } from "../../shared/vote/add-plan.ts";
 import type { VoteSettings } from "../../shared/vote.ts";
 
-const utc = (secs: number) =>
+/** An ISO-style UTC time, as the agent feeds give it: "2026-12-06 16:00 UTC". */
+export const utc = (secs: number) =>
   `${new Date(secs * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
 /** The round as it stands (the replay) and the open tier's what-ifs, when known. */

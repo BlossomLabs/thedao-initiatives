@@ -1,7 +1,7 @@
 /** /vote/ballots.txt: each initiative's tier counts and every accepted ballot by badge. */
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import { voteBallotsText } from "../services/vote-ballots-text.ts";
-import { encodeBallot, type Tier, WITHHELD } from "../../shared/vote/ballot.ts";
+import { encodeBallot, sendableTiers, type Tier, WITHHELD } from "../../shared/vote/ballot.ts";
 import type { VoteManifest } from "../../shared/vote/manifest.ts";
 import type { FeedInitiative } from "../services/feed.ts";
 
@@ -62,18 +62,29 @@ Deno.test("vote ballots: an initiative that joined after a ballot is not counted
     "3": { tiers: { "seal-audits": "S" }, length: 3 },
     "4": { tiers: { "seal-audits": "S" } },
   });
-  assertStringIncludes(lineOf(t, "wallets"), "not ranked 1 · joined after 1 ballots");
+  assertStringIncludes(lineOf(t, "wallets"), "not ranked 1 · joined after 1 ballot");
+  assert(!lineOf(t, "wallets").includes("1 ballots"));
   assert(!lineOf(t, "seal-audits").includes("joined after"));
 });
 
 Deno.test("vote ballots: a withdrawn initiative is marked and still counted where it sits", () => {
-  const t = text(
-    { "5": { tiers: { "seal-audits": "S", "seal-tooling": "A", fuzzing: "B" } } },
+  // Sent as sendableTiers keeps it: fuzzing alone in S-Tier stays as a placeholder, since
+  // dropping it would empty S-Tier while A-Tier has picks.
+  const tiers = sendableTiers(
+    { fuzzing: "S", "seal-audits": "A" },
     new Set(["fuzzing"]),
+    new Set(),
   );
-  assertStringIncludes(lineOf(t, "fuzzing"), "B-Tier 1");
+  assertEquals(tiers.fuzzing, "S");
+  const t = text({ "5": { tiers } }, new Set(["fuzzing"]));
+  assertStringIncludes(lineOf(t, "fuzzing"), "S-Tier 1");
   assertStringIncludes(lineOf(t, "fuzzing"), "withdrawn");
+  assertStringIncludes(lineOf(t, "seal-audits"), "A-Tier 1");
   assert(!lineOf(t, "seal-audits").includes("withdrawn"));
+});
+
+Deno.test("vote ballots: says a badge burned after a tier settled is gone from these counts", () => {
+  assertStringIncludes(text({}), "burned after a tier settled");
 });
 
 Deno.test("vote ballots: no ballots yet", () => {

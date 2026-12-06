@@ -4,10 +4,8 @@ import { decodeBallot, type Tier, tierName, TIERS } from "../../shared/vote/ball
 import type { Round } from "../../shared/vote/replay-round.ts";
 import type { VoteManifest } from "../../shared/vote/manifest.ts";
 import type { FeedInitiative } from "./feed.ts";
+import { utc } from "./vote-llms.ts";
 import { voteBase, voteEnvironment } from "../../shared/vote/environment.ts";
-
-const utc = (secs: number) =>
-  `${new Date(secs * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
 export function voteBallotsText(
   m: VoteManifest,
@@ -38,7 +36,9 @@ export function voteBallotsText(
     "the ones it leaves out are not ranked. A ballot sent before an initiative joined the round " +
     'could not rank it: those are counted as "joined after", not as not ranked. A withdrawn ' +
     "initiative may stay in a ballot as a placeholder and gets nothing from it. A burned badge " +
-    "drops out with its ballot. These are the ballots as they stand; " +
+    "drops out with its ballot, even one burned after a tier settled: its ballot still counted " +
+    `when that tier settled, but it is no longer in these counts (once ${b} has settled, ` +
+    "nothing drops out). These are the ballots as they stand; " +
     `what the tally funds from them is in ${origin}${
       voteBase(voteEnvironment(m))
     }/llms.txt ("The tiers now", ` +
@@ -60,9 +60,9 @@ export function voteBallotsText(
     out.push(
       `- ${slug} — ${titles.get(slug) ?? slug} · ${
         TIERS.map((t) => `${tierName(t)} ${count[t]}`).join(" · ")
-      } · not ranked ${unranked}${after ? ` · joined after ${after} ballots` : ""}${
-        withdrawn.has(slug) ? " · withdrawn" : ""
-      }`,
+      } · not ranked ${unranked}${
+        after ? ` · joined after ${after} ${after === 1 ? "ballot" : "ballots"}` : ""
+      }${withdrawn.has(slug) ? " · withdrawn" : ""}`,
     );
   });
   out.push("", "## Ballots", "");

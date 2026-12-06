@@ -19,6 +19,7 @@ import {
 import { FEED_JSON_SCHEMA } from "../services/feed-schema.ts";
 import { voteLlms } from "../services/vote-llms.ts";
 import { tallyCode } from "../services/vote-tally-text.ts";
+import { voteSettings } from "./board.ts";
 import { currentVote } from "../services/vote-active.ts";
 import type { VoteAheadRead, VoteReplay } from "./vote.ts";
 import type { Round } from "../../shared/vote/replay-round.ts";
@@ -193,7 +194,7 @@ export async function withdrawnNow(
 
 export function feedRoutes(
   feeds: FeedCache,
-  deps?: Pick<Deps, "vote" | "voteRound" | "voteEnvironment">,
+  deps?: Pick<Deps, "vote" | "voteRound" | "voteEnvironment"> & Partial<Pick<Deps, "db">>,
   /** The vote's replay (its few-second cache): which projects are withdrawn now, and the
    * tiers as they stand. */
   replay?: VoteReplay,
@@ -211,13 +212,14 @@ export function feedRoutes(
     // can't be read are said to be unknown rather than guessed.
     // Withdrawn ones from the replay (a settled one's flag is ignored there, its award
     // stands), waited for WITHDRAWN_WAIT_MS at most: unread, the feed says so (null).
-    const [asks, feed, st] = await Promise.all([
+    const [asks, feed, st, settings] = await Promise.all([
       (async () => {
         const a = await round.chain.asks();
         return a.length === round.manifest.slugs.length ? a : undefined;
       })().catch(() => undefined),
       feeds.get(o),
       replay ? within(replay(round), WITHDRAWN_WAIT_MS) : Promise.resolve(null),
+      deps?.db ? voteSettings({ db: deps.db }).catch(() => null) : Promise.resolve(null),
     ]);
     const known = st && ahead && !st.closed
       ? await within(ahead(round, st), WITHDRAWN_WAIT_MS)
@@ -229,6 +231,7 @@ export function feedRoutes(
       asks,
       st && withdrawnIn(round, st),
       st ? { state: st, ahead: known ?? undefined } : null,
+      settings,
     );
     return feedResponse(c, body, "text/plain; charset=utf-8");
   });

@@ -1,6 +1,11 @@
 /** /vote/llms.txt: the round, its rules and every project, for an LLM drafting a ballot. */
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
-import { type VoteLive, voteLlms } from "../services/vote-llms.ts";
+import { ballotEntrySection, type VoteLive, voteLlms } from "../services/vote-llms.ts";
+import { nextAddingOpen } from "../../shared/vote/add-plan.ts";
+import type { VoteSettings } from "../../shared/vote.ts";
+
+const utcOf = (secs: number) =>
+  `${new Date(secs * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 import type { VoteAhead } from "../routes/vote.ts";
 import { feedRoutes, withdrawnNow } from "../routes/feeds.ts";
 import { rulesRound, type VoteManifest } from "../../shared/vote/manifest.ts";
@@ -459,4 +464,53 @@ Deno.test("vote llms donations: the route serves the stored what-ifs", async () 
   );
   const body = await (await app.request("https://x.test/vote/llms.txt")).text();
   assertStringIncludes(body, "$12,340 gets it into S-Tier");
+});
+
+const settings: VoteSettings = { show: true, floorPct: 25, capUsd: 200_000, qualifyBy: null };
+
+Deno.test("vote llms ballot entry: approval, the live qualifying rule, round admins", () => {
+  const text = ballotEntrySection(m, "https://x.test", settings, null).join("\n");
+  assertStringIncludes(text, "## How initiatives get on the ballot");
+  assertStringIncludes(text, "https://x.test/submit");
+  assertStringIncludes(text, "larger of 25% of its goal and its goal less $200,000");
+  assertStringIncludes(
+    text,
+    "A $100,000 goal qualifies at $25,000 raised; a $400,000 goal at $200,000.",
+  );
+  assertStringIncludes(text, "a round admin adds a qualified initiative");
+  assertStringIncludes(text, "No deadline to qualify is set.");
+  assert(!text.includes("Right now"), "no clock, no now");
+});
+
+Deno.test("vote llms ballot entry: when the contract takes new initiatives", () => {
+  const [s, a] = m.schedule.firstTallyAt;
+  const at = (now: number, set = settings) =>
+    ballotEntrySection(m, "https://x.test", set, now).join("\n");
+  assertStringIncludes(at(s - 10), `would take one until ${utcOf(s)}`);
+  assertStringIncludes(at(s + 10), "Right now the contract takes none; it would again from");
+  const between = nextAddingOpen(m.schedule, s + 10)!;
+  assertStringIncludes(at(between), `would take one until ${utcOf(a)}`);
+  assertStringIncludes(
+    at(between, { ...settings, qualifyBy: between - 1 }),
+    "The deadline has passed: no more initiatives can join.",
+  );
+  assertStringIncludes(
+    at(m.schedule.firstTallyAt[2] + 10_000_000),
+    "The contract takes no more initiatives in this round.",
+  );
+});
+
+Deno.test("vote llms ballot entry: unread settings leave the numbers out", () => {
+  const text = ballotEntrySection(m, "https://x.test", null, null).join("\n");
+  assertStringIncludes(text, "the current figures couldn't be read");
+  assert(!text.includes("No deadline"), "unknown, not none");
+});
+
+Deno.test("vote llms ballot entry: the route reads the saved settings", async () => {
+  const h = await harness();
+  h.deps.vote = { chain: {} as never, manifest: m };
+  await h.deps.db.meta.set("vote_settings", { ...settings, floorPct: 30 });
+  const body = await (await h.req("/vote/llms.txt")).text();
+  assertStringIncludes(body, "larger of 30% of its goal");
+  h.close();
 });

@@ -15,6 +15,8 @@ import type { Round } from "../../shared/vote/replay-round.ts";
 import type { VoteAhead } from "../routes/vote.ts";
 import type { FeedInitiative } from "./feed.ts";
 import { supportNow, tallySection } from "./vote-tally-text.ts";
+import { addingOpen, nextAddingOpen } from "../../shared/vote/add-plan.ts";
+import type { VoteSettings } from "../../shared/vote.ts";
 
 const utc = (secs: number) =>
   `${new Date(secs * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
@@ -215,6 +217,69 @@ export function donationsSection(
   return out;
 }
 
+/** "## How initiatives get on the ballot": approval, qualifying (the live settings), a
+ * round admin adding it, and when the contract takes new ones (add-plan.ts). `settings`
+ * null: unread, the numbers are left out; `now`: when adding is open, if known. */
+export function ballotEntrySection(
+  m: VoteManifest,
+  origin: string,
+  settings: VoteSettings | null,
+  now: number | null,
+): string[] {
+  const [sTier, , bTier] = TIERS.map(tierName);
+  const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+  const qualify = settings
+    ? `- Qualified for the vote: once its raised total (donations plus pledges) reaches the ` +
+      `larger of ${settings.floorPct}% of its goal and its goal less ${usd(settings.capUsd)} ` +
+      `(the most TheDAO tops up). A ${usd(100_000)} goal qualifies at ${
+        usd(Math.max(100_000 * settings.floorPct / 100, 100_000 - settings.capUsd))
+      } raised; a ${usd(400_000)} goal at ${
+        usd(Math.max(400_000 * settings.floorPct / 100, 400_000 - settings.capUsd))
+      }.`
+    : "- Qualified for the vote: once its raised total (donations plus pledges) reaches a " +
+      "share of its goal set by the admins (the current figures couldn't be read).";
+  const deadline = settings?.qualifyBy
+    ? ` No initiative joins from ${utc(settings.qualifyBy)} on, the deadline to qualify.`
+    : settings
+    ? " No deadline to qualify is set."
+    : "";
+  let when = "";
+  if (now !== null) {
+    if (settings?.qualifyBy && now >= settings.qualifyBy) {
+      when = " The deadline has passed: no more initiatives can join.";
+    } else if (addingOpen(m.schedule, now)) {
+      const closes = m.schedule.firstTallyAt.find((t) => t > now);
+      when = ` Right now the contract would take one${
+        closes ? ` until ${utc(closes)}` : ""
+      }, if a round admin adds it.`;
+    } else {
+      const again = nextAddingOpen(m.schedule, now);
+      when = again === null
+        ? " The contract takes no more initiatives in this round."
+        : ` Right now the contract takes none; it would again from ${utc(again)}.`;
+    }
+  }
+  return [
+    "## How initiatives get on the ballot",
+    "",
+    `- Approved: anyone can propose an initiative at ${origin}/submit (the drafting guide is ` +
+    `${origin}/submit.md). Giveth runs the board, and its admin approves or rejects each ` +
+    "submission. An approved initiative is listed on the board and open for donations and " +
+    "pledges.",
+    qualify,
+    "- On the ballot: a round admin adds a qualified initiative to the vote contract, with its " +
+    "pledges; qualifying does not add it by itself. It needs its own Safe on Ethereum mainnet, " +
+    "and an RFP can't have affiliations. Only initiatives on the ballot are in the list below.",
+    "- When: the contract takes new initiatives before voting opens and between the tiers' " +
+    "settling spans, never during one (from a tier's first tally to its latest possible " +
+    `settlement) or after ${bTier}'s.${deadline}${when}`,
+    "- A ballot sent before an initiative joined leaves it unranked. Voters who already have a " +
+    `ballot can revise their open tiers to rank it; once ${sTier} has settled, only in a tier ` +
+    "still open, and no new badge can join.",
+    "",
+  ];
+}
+
 export function voteLlms(
   m: VoteManifest,
   entries: FeedInitiative[],
@@ -226,6 +291,8 @@ export function voteLlms(
   /** The tiers now and their what-ifs; null: unread (the section says so); absent: no
    * donations section (a caller with no replay). */
   live?: VoteLive | null,
+  /** The vote-eligibility settings (null: unread; absent: no ballot-entry section). */
+  settings?: VoteSettings | null,
 ): string {
   const [sTier, aTier, bTier] = TIERS.map(tierName);
   const pool = BigInt(m.poolUsd);
@@ -356,6 +423,9 @@ export function voteLlms(
     `provisional; the round closes when ${bTier} settles, which can be earlier than its ` +
     "latest possible settlement above.",
     "",
+    ...(settings === undefined
+      ? []
+      : ballotEntrySection(m, origin, settings, live ? live.state.head.timestamp : null)),
     ...tallySection(origin),
     "## Ballot rules",
     "",

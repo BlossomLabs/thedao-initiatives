@@ -351,20 +351,22 @@ export function shown(e: Entry, f: EntryFilter): boolean {
 }
 
 /** The log's entries after a moment that a filter shows, `size` at most, oldest first: read
- * a page at a time, up to `pages` pages (then `next` is where the reading stopped). */
+ * a page at a time, `budget` entries read in all at most (then `next` is where the reading
+ * stopped, and the page may be short or empty). */
 export async function shownPage(
   log: Pick<ReturnType<typeof changeLog>, "page">,
   after: number,
   size: number,
   f: EntryFilter,
-  pages = 10,
+  budget = 1000,
 ): Promise<{ entries: Entry[]; next: number | null; head: LogHead & { token: Token } }> {
   // Without a slug few entries are skipped: a page's worth at a time. With one, most are.
-  const read = f.project === undefined ? size : 500;
+  const step = f.project === undefined ? size : 500;
   const entries: Entry[] = [];
-  let cursor = after;
-  for (let i = 0;; i++) {
-    const page = await log.page(cursor, read);
+  let [cursor, left] = [after, Math.max(budget, size)];
+  for (;;) {
+    const page = await log.page(cursor, Math.min(step, left));
+    left -= page.entries.length;
     for (const e of page.entries) {
       if (!shown(e, f)) continue;
       entries.push(e);
@@ -373,9 +375,7 @@ export async function shownPage(
         return { entries, next: more ? e.moment : null, head: page.head };
       }
     }
-    if (page.next === null || i + 1 >= pages) {
-      return { entries, next: page.next, head: page.head };
-    }
+    if (page.next === null || left <= 0) return { entries, next: page.next, head: page.head };
     cursor = page.next;
   }
 }

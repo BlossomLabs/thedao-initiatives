@@ -100,8 +100,12 @@ Deno.test("changes filter: a page fills up to its size across reads, and says wh
 
 Deno.test("changes filter: past its read budget a page stops short with where it got to", async () => {
   const all = Array.from({ length: 2000 }, (_, i) => pledge(i + 1, 1));
-  const page = await shownPage(fakeLog(all), 0, 10, { project: 0 }, 2);
-  assertEquals([page.entries.length, page.next], [0, 1000]);
-  const end = await shownPage(fakeLog(all), 1000, 10, { project: 0 }, 2);
+  const log = fakeLog(all);
+  const page = await shownPage(log, 0, 10, { project: 0 }, 700);
+  assertEquals([page.entries.length, page.next, log.reads], [0, 700, [500, 200]]);
+  // The default budget: 1000 entries read in all, whatever is asked.
+  const most = await shownPage(fakeLog(all), 0, 500, { project: 0 });
+  assertEquals([most.entries.length, most.next], [0, 1000]);
+  const end = await shownPage(fakeLog(all), 1000, 10, { project: 0 });
   assertEquals([end.entries.length, end.next], [0, null]);
 });

@@ -110,6 +110,7 @@ async function wanted(chain: FakeChain, full: Round, pledges = new Map<string, s
   const priors = new Map<number, Fold>();
   const { changes } = changesSince(genesis(), full.input, 0, new Map(), chain.head.ts + 1, {
     from: (m, f) => priors.set(m, f),
+    quiet: true,
   });
   const d = chain.round();
   const entries: Entry[] = [];
@@ -309,7 +310,7 @@ Deno.test("log: an entry that tells a ballot back as another cause is not confir
   const unconfirmedFrom = async () => {
     const { moment: upTo, token } = await w.head();
     const before = new Map();
-    const { changes } = changesSince(genesis(), full.input, 0, before, upTo);
+    const { changes } = changesSince(genesis(), full.input, 0, before, upTo, { quiet: true });
     return await firstUnlike(w.log(), token, changes, { after: 0, upTo, before });
   };
   assertEquals(await unconfirmedFrom(), null);
@@ -912,7 +913,13 @@ Deno.test("final: what a price did to an ask is told from the block before, also
   chain.add();
   assertEquals(await w.run(), "replayed");
   const { entries } = await assertWhole(w);
-  assertEquals(entries.length, before.length);
+  // The pledge's block, once read, is a quiet entry: it moved nothing, and its event tells
+  // only what the price did there.
+  assertEquals(entries.length, before.length + 1);
+  const quiet = entries.filter((e) => !before.some((b) => b.moment === e.moment));
+  assertEquals(quiet.map((e) => [e.moved.length, e.amounts.length, e.causes.map((x) => x.kind)]), [
+    [0, 0, ["price"]],
+  ]);
   // Told as a price where the fake chain's ETH moved, else as asks.
   const asks = (es: Entry[]) =>
     es.at(-1)!.causes.filter((x) => x.kind === "ask" || x.kind === "price");
@@ -1015,7 +1022,9 @@ Deno.test("final: a change missing after the log's last entry is written in the 
   await log.setChecked(checked, await log.append(last, other, cut));
   chain.add([give(0, 10)]);
   assertEquals(await w.run(), "replayed");
-  assertEquals((await w.entries()).length, 4);
+  // The donation moves nothing from the head's picture: a quiet entry, which the full
+  // replay doesn't confirm (it moves the award there).
+  assertEquals((await w.entries()).length, 5);
   chain.finalize();
   chain.add();
   assertEquals(await w.run(), "stopped");

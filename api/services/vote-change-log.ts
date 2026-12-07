@@ -321,6 +321,65 @@ export function changeLog(kv: Deno.Kv, m: VoteManifest) {
   };
 }
 
+/** Which entries a reader asked for. `all`: quiet ones too (an event changed money and
+ * nothing moved, `quiet` in changesSince). `project`: only those that name it, in what
+ * moved or in a cause. */
+export type EntryFilter = { all?: boolean; project?: number };
+
+/** Nothing moved and no tier settled: an entry for a money change alone. */
+export const isQuiet = (e: Pick<Entry, "moved" | "amounts" | "causes">): boolean =>
+  !e.moved.length && !e.amounts.length && !e.causes.some((x) => x.kind === "settled");
+
+/** The causes that make a quiet entry worth showing: money that came, went or was promised,
+ * a goal, the pool, a withdrawal. A quiet entry that tells only a price (or an ask no log
+ * explains) is kept in the log, where it has to match the replay, but shown to nobody. */
+const MONEY = new Set<LoggedCause["kind"]>([
+  ...["donation", "pledge", "goal", "account", "moneyOut", "swap", "wrap"] as const,
+  ...["pool", "withdrawn"] as const,
+]);
+
+/** Whether a reader with this filter is shown the entry. */
+export function shown(e: Entry, f: EntryFilter): boolean {
+  if (isQuiet(e) && (!f.all || !e.causes.some((x) => MONEY.has(x.kind)))) return false;
+  const p = f.project;
+  if (p === undefined) return true;
+  return e.moved.some((x) => x.project === p) || e.amounts.includes(p) ||
+    e.causes.some((x) =>
+      "project" in x && x.project === p ||
+      x.kind === "price" && x.asks.some((a) => a.project === p)
+    );
+}
+
+/** The log's entries after a moment that a filter shows, `size` at most, oldest first: read
+ * a page at a time, up to `pages` pages (then `next` is where the reading stopped). */
+export async function shownPage(
+  log: Pick<ReturnType<typeof changeLog>, "page">,
+  after: number,
+  size: number,
+  f: EntryFilter,
+  pages = 10,
+): Promise<{ entries: Entry[]; next: number | null; head: LogHead & { token: Token } }> {
+  // Without a slug few entries are skipped: a page's worth at a time. With one, most are.
+  const read = f.project === undefined ? size : 500;
+  const entries: Entry[] = [];
+  let cursor = after;
+  for (let i = 0;; i++) {
+    const page = await log.page(cursor, read);
+    for (const e of page.entries) {
+      if (!shown(e, f)) continue;
+      entries.push(e);
+      if (entries.length === size) {
+        const more = e.moment < page.head.moment;
+        return { entries, next: more ? e.moment : null, head: page.head };
+      }
+    }
+    if (page.next === null || i + 1 >= pages) {
+      return { entries, next: page.next, head: page.head };
+    }
+    cursor = page.next;
+  }
+}
+
 /** An entry as JSON: slugs for projects, decimal strings for amounts, no token ids. What
  * names a project the round doesn't have is left out, and so is an ask no log explains
  * where the entry has another cause, unless its project is one that moved. A price is told

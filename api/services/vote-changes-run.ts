@@ -178,8 +178,8 @@ export async function begin(deps: JobDeps, d: VoteRound): Promise<Run | null> {
 }
 
 /** How the log tells causes. 2: a price that moved asks is a `price` cause, no bare
- * `ask`s. */
-export const CAUSES_FORMAT = 2;
+ * `ask`s. 3: an event that changed money and moved nothing is an entry too (`quiet`). */
+export const CAUSES_FORMAT = 3;
 const formatKey = (m: VoteManifest): Deno.KvKey => [...roundPrefix(m), "causes_format"];
 
 /** A log told in an older format is written again, all of it (a repair: readers see
@@ -290,7 +290,9 @@ export async function replayHead(r: Run): Promise<Round> {
 async function keepConfirmed(r: Run, full: Round): Promise<void> {
   const { moment: upTo, token } = r.at;
   if (!upTo) return;
-  const { changes } = changesSince(genesis(), full.input, 0, new Map(), upTo);
+  const { changes } = changesSince(genesis(), full.input, 0, new Map(), upTo, {
+    quiet: true,
+  });
   const first = await firstUnlike(r.log, token, changes, { after: 0, upTo, before: new Map() });
   if (first !== null) await rewrite(r, first);
 }
@@ -313,6 +315,7 @@ export async function walk(r: Run, round: Round, budgetMs: number): Promise<numb
       changesSince(r.from?.fold ?? genesis(), round.input, moment, picture, judged, {
         until: () => cut = Date.now() >= ends,
         from: (m, f) => priors.set(m, f),
+        quiet: true,
       }),
   );
   const write = entryWriter(r.deps, r.d, r.src, {
@@ -364,7 +367,7 @@ export async function advance(r: Run, round: Round, walked: number): Promise<boo
     const { picture: before } = await r.log.pictureAt(after);
     const { changes } = await goingOn(
       r,
-      () => changesSince(from.fold, round.input, after, before, upTo),
+      () => changesSince(from.fold, round.input, after, before, upTo, { quiet: true }),
     );
     const first = await firstUnlike(r.log, r.at.token, changes, { after, upTo, before });
     if (first !== null) {

@@ -324,6 +324,7 @@ export function llmsIndex(feed: Feed, origin: string): string {
     `- [Donation terms](${origin}/donation-terms): what a donation is and how unspent funds are handled`,
     `- [The vote](${origin}/vote/llms.txt): while a vote runs, its tiers now, deadlines and quiet ending, and what donating or pledging to an initiative would move`,
     `- [The ballots](${origin}/vote/ballots.txt): while a vote runs, every ballot by badge and each initiative's S-Tier, A-Tier and B-Tier counts`,
+    `- [The vote's history](${origin}/api/vote/changes?all=true): JSON, oldest first: every change to TheDAO's ballot, and every pledge, donation and goal change in the vote (amounts in millionths of a dollar); add &slug=<slug> for one initiative, &after=<next> for the next page`,
     "",
     "## Rules",
     "",

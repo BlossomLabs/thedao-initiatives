@@ -2369,3 +2369,23 @@ Deno.test("relayer nonces and leases are independent across signing accounts", a
     h.close();
   }
 });
+
+Deno.test("vote round ballots: view=slugs decodes each badge's tiers and counts each initiative; another view is refused", async () => {
+  const { h, state } = await setup();
+  state.logs = [
+    { tokenId: "2", ballot: "0xff01ff", timestamp: NOW - 90 },
+    { tokenId: "1", ballot: "0x0102ff", timestamp: NOW - 80 },
+  ];
+  const res = await h.req(voteRequestPath(h.deps, "/api/vote/ballots?view=slugs"));
+  assertEquals(res.status, 200);
+  const body = await j(res) as { ballots: unknown; initiatives: unknown[] };
+  const [a, b, c] = manifest.slugs;
+  assertEquals(body.ballots, [
+    { badge: "1", S: [a], A: [b], B: [] },
+    { badge: "2", S: [b], A: [], B: [] },
+  ]);
+  assertEquals(body.initiatives[0], { slug: a, S: 1, A: 0, B: 0, unranked: 1, joinedAfter: 0 });
+  assertEquals(body.initiatives[2], { slug: c, S: 0, A: 0, B: 0, unranked: 2, joinedAfter: 0 });
+  assertEquals((await h.req(voteRequestPath(h.deps, "/api/vote/ballots?view=bytes"))).status, 400);
+  h.close();
+});

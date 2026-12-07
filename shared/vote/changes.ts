@@ -13,7 +13,8 @@ import {
   windowEnds,
 } from "./quiet-ending.ts";
 
-/** One moment at which the ballot differs from the one before it, or a tier settles. */
+/** One moment at which the ballot differs from the one before it, or a tier settles (or,
+ * asked for, an event changed money and nothing moved: `moved` and `amounts` empty). */
 export type Change = {
   /** The first second the ballot shows it: the one after a receipt's or a state's block,
    * or the cutoff a tier settled at. */
@@ -53,6 +54,9 @@ export function changesSince(
     until?: () => boolean;
     /** Told the fold each change was advanced from: what `tellsFunded` starts from. */
     from?: (moment: number, fold: Fold) => void;
+    /** Also a change where an event changed an ask, the pool or a withdrawal and nothing
+     * moved (a pledge to an initiative in no tier): the log keeps every money change. */
+    quiet?: boolean;
   } = {},
 ): { changes: Change[]; reached: number } {
   const wanted = (t: number) => t > after && t <= now;
@@ -83,11 +87,15 @@ export function changesSince(
     const st = view(f, input, moment);
     const current = ballotOf(st);
     const { moved, amounts } = diff(before, current);
-    if (settles || moved.length || amounts.length) {
+    const changed = settles || moved.length > 0 || amounts.length > 0;
+    // Only an event's moment can be a quiet one.
+    const event = opts.quiet === true && !changed &&
+      input.states.some((x) => x.event && x.timestamp === moment - 1);
+    const told = changed || event ? causesAt(input, st, moment, f.firstBallots) : [];
+    if (changed || event && told.some((x) => QUIET.has(x.kind))) {
       const free = coveredIn(st);
       const covered = moved.filter((x) => x.to === null && free.has(x.project))
         .map((x) => x.project);
-      const told = causesAt(input, st, moment, f.firstBallots);
       const causes = [
         ...told.filter((x) => x.kind !== "settled"),
         ...driftAt(input, moment, settles),
@@ -112,6 +120,10 @@ export function changesSince(
   }
   return { changes, reached };
 }
+
+/** The causes an event tells that make a change of its own with `quiet`, though nothing
+ * moved. */
+const QUIET = new Set<ChangeCause["kind"]>(["ask", "pool", "withdrawn"]);
 
 /** Asking $0: for good where a tier settled meanwhile, or now. */
 const coveredIn = (st: RoundState): Set<number> =>

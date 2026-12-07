@@ -7,6 +7,62 @@ import type { FeedInitiative } from "./feed.ts";
 import { utc } from "./vote-llms.ts";
 import { voteBase, voteEnvironment } from "../../shared/vote/environment.ts";
 
+/** The accepted ballots by badge (lowest number first) and how many put each initiative
+ * in each tier: what /vote/ballots.txt and /api/vote/ballots?view=slugs tell. */
+export function ballotsByBadge(
+  m: VoteManifest,
+  st: Pick<Round, "accepted" | "acceptedLengths">,
+  withdrawn: ReadonlySet<string>,
+) {
+  const ballots = [...st.accepted]
+    .map(([id, bytes]) => ({
+      id,
+      tiers: decodeBallot(bytes, m.slugs),
+      length: st.acceptedLengths.get(id) ?? m.slugs.length,
+    }))
+    .sort((x, y) => Number(x.id) - Number(y.id) || x.id.localeCompare(y.id));
+  const initiatives = m.slugs.map((slug, i) => {
+    const count: Record<Tier, number> = { S: 0, A: 0, B: 0 };
+    let unranked = 0;
+    let after = 0;
+    for (const x of ballots) {
+      const t = x.tiers[slug];
+      if (t) count[t]++;
+      else if (x.length <= i) after++;
+      else unranked++;
+    }
+    return { slug, count, unranked, joinedAfter: after, withdrawn: withdrawn.has(slug) };
+  });
+  return { ballots, initiatives };
+}
+
+/** /api/vote/ballots?view=slugs: the same as /vote/ballots.txt, as JSON. */
+export function voteBallotsJson(
+  m: VoteManifest,
+  st: Pick<Round, "head" | "accepted" | "acceptedLengths" | "closed">,
+  withdrawn: ReadonlySet<string>,
+) {
+  const { ballots, initiatives } = ballotsByBadge(m, st, withdrawn);
+  return {
+    head: { block: st.head.block, timestamp: st.head.timestamp },
+    closed: st.closed,
+    /** Per initiative: how many ballots put it in each tier, left it out (`unranked`), or
+     * were sent before it joined the round (`joinedAfter`: they couldn't rank it). */
+    initiatives: initiatives.map(({ slug, count, unranked, joinedAfter, withdrawn }) => ({
+      slug,
+      ...count,
+      unranked,
+      joinedAfter,
+      ...(withdrawn ? { withdrawn } : {}),
+    })),
+    /** Each badge's ballot: the slugs it puts in each tier. */
+    ballots: ballots.map((x) => {
+      const inTier = (t: Tier) => m.slugs.filter((s) => x.tiers[s] === t);
+      return { badge: x.id, S: inTier("S"), A: inTier("A"), B: inTier("B") };
+    }),
+  };
+}
+
 export function voteBallotsText(
   m: VoteManifest,
   entries: FeedInitiative[],
@@ -17,13 +73,7 @@ export function voteBallotsText(
 ): string {
   const [s, a, b] = TIERS.map(tierName);
   const titles = new Map(entries.map((e) => [e.slug, e.title]));
-  const ballots = [...st.accepted]
-    .map(([id, bytes]) => ({
-      id,
-      tiers: decodeBallot(bytes, m.slugs),
-      length: st.acceptedLengths.get(id) ?? m.slugs.length,
-    }))
-    .sort((x, y) => Number(x.id) - Number(y.id) || x.id.localeCompare(y.id));
+  const { ballots, initiatives } = ballotsByBadge(m, st, withdrawn);
 
   const out = [
     "# Ballots in TheDAO's vote",
@@ -47,16 +97,7 @@ export function voteBallotsText(
     "## Per initiative",
     "",
   ];
-  m.slugs.forEach((slug, i) => {
-    const count: Record<Tier, number> = { S: 0, A: 0, B: 0 };
-    let unranked = 0;
-    let after = 0;
-    for (const x of ballots) {
-      const t = x.tiers[slug];
-      if (t) count[t]++;
-      else if (x.length <= i) after++;
-      else unranked++;
-    }
+  initiatives.forEach(({ slug, count, unranked, joinedAfter: after }) => {
     out.push(
       `- ${slug} — ${titles.get(slug) ?? slug} · ${
         TIERS.map((t) => `${tierName(t)} ${count[t]}`).join(" · ")

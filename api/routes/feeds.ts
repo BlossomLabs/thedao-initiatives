@@ -176,7 +176,7 @@ async function within<T>(p: Promise<T>, waitMs: number): Promise<T | null> {
 }
 
 /** The slugs withdrawn in a replay (B-Tier's settlement once closed). */
-function withdrawnIn(round: VoteRound, st: Round): ReadonlySet<string> {
+export function withdrawnIn(round: VoteRound, st: Round): ReadonlySet<string> {
   // Once B-Tier settled no tier is live: its settlement's are the last word.
   const last = st.tiers[2];
   const ids = last.status === "settled" ? last.withdrawn : st.live.withdrawn;

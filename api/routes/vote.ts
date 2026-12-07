@@ -11,9 +11,16 @@ import { contractOwner, recordCall } from "../../shared/vote/record.ts";
 import { memoStateCache, type StateMemo, type VoteRound } from "../services/vote-chain.ts";
 import { roundPrefix } from "../services/vote-checkpoint.ts";
 import { BALLOT_RELAY_FEE, RelayBudgetError, waitsForGas } from "../services/vote-relay-policy.ts";
-import { changeJson, changeLog, LogBusy } from "../services/vote-change-log.ts";
+import {
+  changeJson,
+  changeLog,
+  type EntryFilter,
+  LogBusy,
+  shownPage,
+} from "../services/vote-change-log.ts";
 import { type ActiveVoteOptions, currentVote } from "../services/vote-active.ts";
-import { etagOf, matchesEtag } from "./feeds.ts";
+import { etagOf, matchesEtag, withdrawnIn } from "./feeds.ts";
+import { voteBallotsJson } from "../services/vote-ballots-text.ts";
 import { chainStates, type StateSource } from "../../shared/vote/chain-states.ts";
 import {
   finalWhatIfsAsync,
@@ -911,8 +918,14 @@ export function voteRoutes(deps: Deps) {
   });
 
   /** A page of the change log as the route serves it. */
-  const changesPage = async ({ manifest: m }: VoteRound, after: number, size: number) => {
-    const { entries, next, head } = await changeLog(deps.db.kv, m).page(after, size);
+  const changesPage = async (
+    { manifest: m }: VoteRound,
+    after: number,
+    size: number,
+    f: EntryFilter,
+  ) => {
+    const log = changeLog(deps.db.kv, m);
+    const { entries, next, head } = await shownPage(log, after, size, f);
     const { moment, checked, rewrites } = head;
     return {
       changes: entries.map((e) => changeJson(e, m)),
@@ -929,12 +942,13 @@ export function voteRoutes(deps: Deps) {
   };
   /** The pages read in the last seconds, or being read. */
   const changesPages = new Map<string, { at: number; page: ReturnType<typeof changesPage> }>();
-  const recentChanges = (d: VoteRound, after: number, size: number) => {
-    const key = [...roundPrefix(d.manifest), after, size].join(":");
+  const recentChanges = (d: VoteRound, after: number, size: number, f: EntryFilter) => {
+    const key = [...roundPrefix(d.manifest), after, size, f.all ? 1 : 0, f.project ?? ""]
+      .join(":");
     const now = deps.now();
     const known = changesPages.get(key);
     if (known && now >= known.at && now - known.at < CHANGES_CACHE_SECS) return known.page;
-    const entry = { at: now, page: changesPage(d, after, size) };
+    const entry = { at: now, page: changesPage(d, after, size, f) };
     changesPages.delete(key);
     if (changesPages.size >= CHANGES_PAGES) {
       changesPages.delete(changesPages.keys().next().value!);
@@ -946,16 +960,29 @@ export function voteRoutes(deps: Deps) {
     return entry.page;
   };
   /** Every change to TheDAO's ballot, oldest first, from the log the minute job writes:
-   * nothing is replayed. An entry that isn't final may still change or go. */
+   * nothing is replayed. An entry that isn't final may still change or go. `all=true`: also
+   * the money changes that moved nothing (a pledge, donation, goal, pool or withdrawal).
+   * `slug`: only the entries that name that initiative. A page may hold fewer than `limit`
+   * where a filter skips many: go on from `next` until it is null. */
   r.get("/changes", async (c) => {
     const after = whole(c.req.query("after") ?? "0");
     const size = whole(c.req.query("limit") ?? "100");
+    const all = c.req.query("all");
+    const slug = c.req.query("slug");
     if (after === null || size === null || size < 1 || size > 500) {
       throw fail(400, "bad_query", "after is a moment (0 or more), limit is 1 to 500.");
     }
+    if (all !== undefined && all !== "true" && all !== "false") {
+      throw fail(400, "bad_query", "all is true or false.");
+    }
     // The log is in KV: it never waits for the chain's copy of the manifest.
     const d = await dc({ stale: true });
-    const page = await recentChanges(d, after, size).catch((e) => {
+    const project = slug === undefined ? undefined : d.manifest.slugs.indexOf(slug);
+    if (project === -1) {
+      throw fail(404, "unknown_slug", "No initiative with that slug is in the round.");
+    }
+    const f: EntryFilter = { all: all === "true", ...(project === undefined ? {} : { project }) };
+    const page = await recentChanges(d, after, size, f).catch((e) => {
       if (!(e instanceof LogBusy)) throw e;
       throw fail(503, "busy", "The log is being written; try again in a moment.");
     });
@@ -964,9 +991,18 @@ export function voteRoutes(deps: Deps) {
 
   // Accepted ballots are derived from the same short-lived in-memory replay as results.
   // Old persistent round and ballot caches are deliberately not read.
+  // `view=slugs`: decoded, for people and agents (/vote/ballots.txt as JSON).
   r.get("/ballots", async (c) => {
+    const view = c.req.query("view");
+    if (view !== undefined && view !== "slugs") {
+      throw fail(400, "bad_query", "view is slugs, or left out for the ballots' bytes.");
+    }
     const d = await dc();
-    const body = roundJson(await recentRound(d), d.manifest.slugs);
+    const st = await recentRound(d);
+    if (view === "slugs") {
+      return c.json({ at: deps.now(), ...voteBallotsJson(d.manifest, st, withdrawnIn(d, st)) });
+    }
+    const body = roundJson(st, d.manifest.slugs);
     const ballots = Object.entries(body.accepted).map(([tokenId, ballot]) => ({ tokenId, ballot }));
     return c.json({ at: deps.now(), ballots });
   });

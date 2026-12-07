@@ -594,3 +594,24 @@ Deno.test("vote ballots: the test round's feeds link to the test round's ballots
   );
   assertStringIncludes(ballots, "https://x.test/vote-test/llms.txt");
 });
+
+Deno.test("vote llms donations: a settled tier gives each award from TheDAO's pool and the total", () => {
+  const settled = roundAt();
+  (settled as any).tiers[0] = {
+    tier: "S",
+    status: "settled",
+    at: 1_800_100_000,
+    forced: false,
+    funded: [0, 3],
+    awards: new Map([[0, 23_313_554_492n], [3, 150_000_000_000n]]),
+    shares: new Map(),
+    covered: [2],
+    withdrawn: [],
+  };
+  const out = withDonations({ state: settled, ahead });
+  assertStringIncludes(
+    out,
+    "- S-Tier settled 2027-01-16 11:46 UTC: it funded seal-audits $23,313.55, wallets $150,000; " +
+      "$173,313.55 from TheDAO's pool in all; covered: fuzzing. These awards are final.",
+  );
+});

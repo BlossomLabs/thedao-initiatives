@@ -14,7 +14,7 @@ import { minimumAsk } from "../../shared/vote/rules.ts";
 import type { Round } from "../../shared/vote/replay-round.ts";
 import type { VoteAhead } from "../routes/vote.ts";
 import type { FeedInitiative } from "./feed.ts";
-import { supportNow, tallySection } from "./vote-tally-text.ts";
+import { dollars as cents, supportNow, tallySection } from "./vote-tally-text.ts";
 import { addingOpen, nextAddingOpen } from "../../shared/vote/add-plan.ts";
 import type { VoteSettings } from "../../shared/vote.ts";
 
@@ -89,10 +89,15 @@ export function donationsSection(
     const name = tierName(t.tier);
     const list = (cs: number[]) => cs.map((c) => slugs[c]).join(", ") || "nothing";
     if (t.status === "settled") {
+      // What TheDAO's pool pays each, fixed at settlement: the award, not the ask today.
+      const awarded = t.funded.map((c) => `${slugs[c]} ${cents(t.awards.get(c) ?? 0n)}`);
+      const total = t.funded.reduce((sum, c) => sum + (t.awards.get(c) ?? 0n), 0n);
       out.push(
         `- ${name} settled ${utc(t.at)}${t.forced ? " (its final window)" : ""}: it funded ${
-          list(t.funded)
-        }${t.covered.length ? `; covered: ${list(t.covered)}` : ""}.`,
+          awarded.join(", ") || "nothing"
+        }${awarded.length ? `; ${cents(total)} from TheDAO's pool in all` : ""}${
+          t.covered.length ? `; covered: ${list(t.covered)}` : ""
+        }. These awards are final.`,
       );
     } else if (t.status === "settling") {
       const last = t.window >= m.schedule.maxWindows;

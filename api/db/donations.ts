@@ -154,8 +154,10 @@ export function donationsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions 
       const e of kv.list<Donation>({
         prefix: K.donations(rfpId),
         ...(after ? { start: K.donation(rfpId, after) } : {}),
-      }, { limit: limit + 1 })
+      })
     ) {
+      // A transaction's other tokens are under its row, and are never pending: the limit
+      // counts transactions, so a page full of them doesn't end the list early.
       if ((after && e.value.txHash === after) || e.key.length > 3) continue;
       rows.push(e.value);
       if (rows.length === limit) break;

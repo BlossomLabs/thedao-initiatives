@@ -397,6 +397,19 @@ Deno.test("verifyDonationTx: a relayed claim that sends no ETH, or only fees, st
   assert(fee.ok, "a bridge fee in the Safe's own call, read without a balance");
 });
 
+Deno.test("verifyDonationTx: with ETH out of the Safe, only the donation that clears it is credited", async () => {
+  // $20 of ETH left (a relayer's refund) and $2,000 of DAI came in: a donation. The USDC
+  // that came in too may be what the ETH bought, so it is not credited.
+  const rec = byModule();
+  rec.logs.unshift(transferLog(USDC, ROUTER, SAFE, 500_000_000n));
+  const r = await verifyEth(rec, relayed, 5n * E18, 5n * E18 - E18 / 100n);
+  assert(r.ok, r.detail);
+  assertEquals([r.tokenSymbol, r.more], ["USDC", undefined]);
+  // Without ETH out, both are credited.
+  const both = await verifyEth(rec, relayed, 5n * E18, 5n * E18);
+  assertEquals(both.more?.map((m) => m.tokenSymbol), ["DAI"]);
+});
+
 Deno.test("verifyDonationTx: balances or prices that can't be read leave it pending", async () => {
   const noBalance = await verifyEth(byModule(), relayed, null, 0n);
   assertEquals([noBalance.ok, noBalance.pending], [false, true]);

@@ -234,7 +234,11 @@ export async function verifyDonationTx(
     } catch {
       return { ...r, ok: false, pending: true, donor: "", detail: PRICE_UNAVAILABLE_DETAIL };
     }
-    if (eth * 2 < r.amountUsd) return r;
+    // Only the donation clears this test: whatever else came in may be what the ETH bought.
+    if (eth * 2 < r.amountUsd) {
+      const { more: _, ...first } = r;
+      return first;
+    }
   }
   // A swap credits nothing, whatever else came in with it.
   const { allowIndexerEth: _, more: _more, ok, ...rest } = r;

@@ -287,6 +287,25 @@ Deno.test("donations: every token of one transaction gets its own row, added to 
   kv.close();
 });
 
+Deno.test("donations: a scan page counts transactions, not their other tokens' rows", async () => {
+  const { kv, db } = await fresh();
+  const a = await db.initiatives.insert({ title: "First one here" });
+  const more = ["DAI", "USDT"].map((tokenSymbol, i) => ({
+    tokenSymbol,
+    tokenAddress: "0x" + String(i + 1).repeat(40),
+    amountRaw: "1",
+    amount: 1,
+    amountUsd: 1,
+    donor: "",
+    detail: "verified",
+  }));
+  await db.donations.record(a.id, "0x" + "01".repeat(32), ok({ more }));
+  await db.donations.record(a.id, "0x" + "02".repeat(32), ok());
+  const page = await db.donations.scan(a.id, "", 2);
+  assertEquals(page.map((d) => d.txHash), ["0x" + "01".repeat(32), "0x" + "02".repeat(32)]);
+  kv.close();
+});
+
 Deno.test("pledges: totals count open pledges only, not received or withdrawn", async () => {
   const { kv, db } = await fresh();
   const r = await db.initiatives.insert({ title: "First one here" });

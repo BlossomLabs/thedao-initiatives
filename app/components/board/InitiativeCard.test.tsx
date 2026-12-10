@@ -91,6 +91,23 @@ it("draws a silhouette for each pledger the board sends without a logo", () => {
   expect(screen.getByTitle("Beta Org")).toBeInTheDocument();
 });
 
+it("pledgers' logos: one alone, two or more overlap, under a caption that fits or is read out", () => {
+  const logo = (company: string) => ({ company, logoUrl: "", url: "" });
+  const { container, unmount } = mount(card({ backers: 2, logos: [logo("A"), logo("B")] }));
+  // Read out always; shown where the line has room (a container query, not run here).
+  expect(screen.getByText("Pledged by")).toHaveClass("sr-only");
+  const overlapping = () =>
+    [...container.querySelectorAll("[data-backer-logo]")].map((e) => e.classList.contains("-ml-4"));
+  expect(overlapping()).toEqual([false, true]);
+  unmount();
+  const three = mount(card({ backers: 3, logos: [logo("A"), logo("B"), logo("C")] }));
+  expect(
+    [...three.container.querySelectorAll("[data-backer-logo]")].map((e) =>
+      e.classList.contains("-ml-4")
+    ),
+  ).toEqual([false, true, true]);
+});
+
 it("shows a pledger's logo as a link to its site", () => {
   mount(card({
     backers: 1,
@@ -479,7 +496,7 @@ describe("the vote results' what-ifs", () => {
     expect(container.querySelector(".cursor-help, .underline, .decoration-dotted")).toBeNull();
   });
 
-  it("not funded after the vote: its gap to B-Tier, no needed", () => {
+  it("not funded after the vote: its gap to B-Tier, no needed, no tick or callout", () => {
     const { container } = render(
       <MemoryRouter>
         <InitiativeCard
@@ -493,12 +510,11 @@ describe("the vote results' what-ifs", () => {
     );
     expect(container).not.toHaveTextContent(/needed/i);
     expect(container.querySelector("[data-what-if-figure]")).toHaveTextContent("$23k to B-Tier");
+    expect(container.querySelector("[data-vote-tick]")).toBeNull();
     fireEvent.pointerEnter(container.querySelector<HTMLElement>("[data-initiative-id]")!, {
       pointerType: "mouse",
     });
-    expect(container.querySelector("[data-vote-callout]")).toHaveTextContent(
-      "Nothing else changes.",
-    );
+    expect(container.querySelector("[data-vote-callout]")).toBeNull();
   });
 
   it("S-Tier: its lead, no tick", () => {

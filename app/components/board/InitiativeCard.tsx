@@ -43,6 +43,15 @@ import type { RatingSummary } from "@shared/ratings";
  */
 export { DonateStandIn };
 
+/** The action line's width from which "Pledged by" fits beside 1, 2, 3 or 4 stacked logos
+ * (the buttons, the caption and the stack). Below it the caption is read out only. */
+const CAPTION_ROOM = [
+  "@[377px]/actions:not-sr-only @[377px]/actions:mr-2",
+  "@[401px]/actions:not-sr-only @[401px]/actions:mr-2",
+  "@[425px]/actions:not-sr-only @[425px]/actions:mr-2",
+  "@[449px]/actions:not-sr-only @[449px]/actions:mr-2",
+];
+
 export default function InitiativeCard({
   card,
   tokensOk,
@@ -110,13 +119,14 @@ export default function InitiativeCard({
   const pctOn = standing ? standing.kind !== "near" : !zero;
   // The vote results' what-if: S-Tier's lead, or the gap to the next tier (to B-Tier for
   // one the vote didn't fund). Its tick and callout sit on the bar; the figure stays in
-  // the amount row.
+  // the amount row. Once the vote has ended, only the figure stays: no tick, no callout.
   const w = whatIf({ tier: voteTier, next, lead });
-  const wTick = whatIfTick(w, summary.total, r.goalUsd);
+  const wBar = final === undefined ? w : null;
+  const wTick = whatIfTick(wBar, summary.total, r.goalUsd);
   const tick = vote ? voteFloorPct(r.goalUsd, vote) : 0;
   // Near the floor or past it: always shown. Otherwise the card shows it on hover or tap.
   const callout = voteCallout(summary.total, r.goalUsd, vote, onBallot);
-  const reveal = useVoteReveal(Boolean(w) || (Boolean(vote?.show) && !callout));
+  const reveal = useVoteReveal(Boolean(wBar) || (Boolean(vote?.show) && !callout));
   const shown = callout ?? (reveal.open ? standing : null);
   // The top edge: AI pick or New, then the Featured pin.
   const label = cardLabel({ aiTop, featured, approvedAt: r.approvedAt });
@@ -146,20 +156,35 @@ export default function InitiativeCard({
           />
         </div>
       )}
-      {/* Its own box, so the type badge stays by the title under a video. */}
+      {/* Its own box, so the type badge and the bookmark stay by the title under a video. */}
       <div className="relative">
-        {final === undefined && <TypeBadge type={r.type} className="right-0 top-2.5" />}
+        {(final === undefined || watch) && (
+          // Centred on the title's first line, the bookmark at the right, so the action line
+          // has room for the pledgers.
+          <span className="absolute right-0 top-2.5 flex -translate-y-1/2 items-center gap-1">
+            {final === undefined && <TypeBadge type={r.type} inline />}
+            {watch && (
+              <WatchlistButton
+                on={watch.on}
+                onToggle={watch.toggle}
+                title={r.title}
+                className="-mr-1.5 size-7"
+              />
+            )}
+          </span>
+        )}
         <CardTitle
           title={r.title}
           href={`/initiative/${r.slug}`}
           categories={r.categories}
           onPrefetch={prefetch}
+          className={watch ? "pr-[100px]" : undefined}
         />
       </div>
       <p className="mb-5 mt-2.5 line-clamp-3 min-h-[42px] text-[13px] leading-[1.6] text-white/55">
         {r.summary}
       </p>
-      {w
+      {wBar
         ? (
           <Bar
             pct={pct}
@@ -169,15 +194,7 @@ export default function InitiativeCard({
             whatIf
             className="mt-auto"
           >
-            {reveal.open && (
-              <WhatIfCallout
-                w={w}
-                at={wTick}
-                side="top"
-                titles={titles}
-                final={final !== undefined}
-              />
-            )}
+            {reveal.open && <WhatIfCallout w={wBar} at={wTick} side="top" titles={titles} />}
           </Bar>
         )
         : standing
@@ -245,7 +262,7 @@ export default function InitiativeCard({
             </span>
           )}
       </div>
-      <div className="mt-4 flex flex-wrap items-center gap-2">
+      <div className="@container/actions mt-4 flex flex-wrap items-center gap-2">
         {canDonate && (
           <Button
             variant="primary"
@@ -270,16 +287,6 @@ export default function InitiativeCard({
         >
           Details <ArrowRight className="size-3.5" />
         </LinkButton>
-        {watch && (
-          <WatchlistButton
-            on={watch.on}
-            onToggle={watch.toggle}
-            title={r.title}
-            // As big as the rating star beside it.
-            iconSize="size-3.5"
-          />
-        )}
-        {watch && rating && <span className="h-4 w-px flex-none bg-white/15" aria-hidden="true" />}
         {rating && (
           <RatingChip
             canRate={rating.canRate}
@@ -291,11 +298,36 @@ export default function InitiativeCard({
         )}
         {logos.length > 0 && (
           // Right of the buttons; on a card too narrow for both, its own line, still right-aligned.
-          <div className="ml-auto flex items-center gap-2">
-            <span className="mr-0.5 font-inter-tight text-[12px] text-white/30">Pledged by</span>
+          // Two or more overlap, so they stay on the buttons' line.
+          <div className="ml-auto flex items-center">
+            {
+              /* Small and on two lines beside the logos, only where the line has room for it
+                 (wider for more logos); otherwise it is read out only. */
+            }
+            <span
+              className={cn(
+                "sr-only text-right font-inter-tight text-[9px] uppercase leading-[1.3] tracking-[.18em] text-white/40",
+                CAPTION_ROOM[Math.min(logos.length, 4) - 1],
+              )}
+            >
+              Pledged <br />by
+            </span>
             {/* Without a logo the URL is empty, and BackerLogo draws the silhouette. */}
             {logos.map((l, i) => (
-              <BackerLogo key={i} logoUrl={l.logoUrl} company={l.company} url={l.url} />
+              <span
+                key={i}
+                data-backer-logo
+                className={cn("relative flex hover:z-10", i > 0 && "-ml-4")}
+              >
+                <BackerLogo
+                  logoUrl={l.logoUrl}
+                  company={l.company}
+                  url={l.url}
+                  // Stacked, each is ringed and solid (a silhouette too), so the one behind
+                  // doesn't show through.
+                  className={cn(logos.length > 1 && "ring-2 ring-panel", !l.logoUrl && "bg-panel")}
+                />
+              </span>
             ))}
           </div>
         )}

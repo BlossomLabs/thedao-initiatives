@@ -1,7 +1,7 @@
 {
   "version": "5",
   "specifiers": {
-    "jsr:@hono/hono@^4.13.24": "4.13.24",
+    "jsr:@hono/hono@5": "5.0.0",
     "jsr:@std/assert@^1.0.19": "1.0.19",
     "jsr:@std/cli@1.0.24": "1.0.24",
     "jsr:@std/cli@^1.0.32": "1.0.32",
@@ -63,8 +63,8 @@
     "npm:yaml@^2.9.1": "2.9.1"
   },
   "jsr": {
-    "@hono/hono@4.13.24": {
-      "integrity": "d226513c694b0da1a41e460049abf041de0376f26f00a3e7a95e2d8861e4a66a"
+    "@hono/hono@5.0.0": {
+      "integrity": "5cc4442b712ba578691ad1423b861485791e3d7f402001c64598c0e90dd478ac"
     },
     "@std/assert@1.0.19": {
       "integrity": "eaada96ee120cb980bc47e040f82814d786fe8162ecc53c91d8df60b8755991e",
@@ -4772,7 +4772,7 @@
   },
   "workspace": {
     "dependencies": [
-      "jsr:@hono/hono@^4.13.24",
+      "jsr:@hono/hono@5",
       "jsr:@std/assert@^1.0.19",
       "jsr:@std/encoding@^1.0.11",
       "jsr:@std/http@^1.1.4",

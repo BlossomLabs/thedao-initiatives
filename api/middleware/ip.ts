@@ -1,5 +1,4 @@
 import type { MiddlewareHandler } from "hono";
-import { getConnInfo } from "hono/deno";
 import { isIP } from "node:net";
 import type { Ctx, Vars } from "./context.ts";
 import { HttpError } from "../lib/errors.ts";
@@ -31,13 +30,15 @@ function ipv6Prefix64(ipv6: string): string {
   return `${prefix}/64`;
 }
 
-/** Deno supplies the client address. Caller-provided forwarding headers never
- * establish an identity, and missing metadata never uses a shared '?' quota. */
+/** Deno supplies the client address: `Deno.serve` passes its `info` on as `c.env`.
+ * Caller-provided forwarding headers never establish an identity, and missing
+ * metadata never uses a shared '?' quota. */
 export function clientIp(): MiddlewareHandler<Vars> {
   return async (c, next) => {
     let ip: string | null = null;
     try {
-      ip = canonicalIp(getConnInfo(c).remote.address);
+      const info = c.env as Partial<Deno.ServeHandlerInfo<Deno.NetAddr>> | undefined;
+      ip = canonicalIp(info?.remoteAddr?.hostname);
     } catch { /* Missing runtime metadata is an unknown identity. */ }
     c.set("ip", ip);
     await next();

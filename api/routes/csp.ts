@@ -15,7 +15,11 @@ export function cspRoutes(deps: Deps) {
         !await deps.db.rateLimit(`csp:${ip}`, 20, 60) ||
         !await deps.db.rateLimit("csp:global", 200, 60)
       ) return c.body(null, 429);
-      const data = await c.req.json().catch(() => null);
+      // Fields are read, never trusted: a non-string matches no directive below.
+      type Report = Partial<Record<string, string>> | null | undefined;
+      const data = await c.req.json<
+        { body?: Report }[] | { "csp-report"?: Report } | null
+      >().catch(() => null);
       const reports = Array.isArray(data)
         ? data.slice(0, 10).map((r) => r?.body)
         : [data?.["csp-report"]];
@@ -38,10 +42,10 @@ export function cspRoutes(deps: Deps) {
       ]);
       for (const report of reports) {
         if (!report || typeof report !== "object") continue;
-        const directive = report["effective-directive"] ?? report.effectiveDirective;
+        const directive = report["effective-directive"] ?? report.effectiveDirective ?? "";
         if (!directives.has(directive)) continue;
         // Only the resource category is retained: even hostnames may contain private identifiers.
-        const blocked = report["blocked-uri"] ?? report.blockedURL;
+        const blocked = report["blocked-uri"] ?? report.blockedURL ?? "";
         const resource = ["inline", "eval", "data", "blob"].includes(blocked)
           ? blocked
           : "external";

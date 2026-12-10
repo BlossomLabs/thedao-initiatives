@@ -31,7 +31,7 @@ export default function Donations(
               </thead>
               <tbody>
                 {page.donations.map((d) => (
-                  <tr key={d.txHash}>
+                  <tr key={`${d.txHash}:${d.tokenAddress}`}>
                     <td className="whitespace-nowrap">{dt(d.confirmedAt ?? d.createdAt)}</td>
                     <td>
                       {d.donor

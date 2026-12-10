@@ -24,7 +24,8 @@ Deno.test("ERC-20 batches preserve funding without assigning mixed senders to on
           transferLog(TOKENS.USDC[0], sameSender ? A : B, SAFE_ADDR, 24_000_000n),
         ];
         if (reverse) logs.reverse();
-        // Other recipients and other tokens must not pollute the selected token's senders.
+        // Other recipients and other tokens must not pollute this token's senders:
+        // the DAI is a row of its own, from B.
         logs.push(transferLog(TOKENS.USDC[0], B, B, 100_000_000n));
         logs.push(transferLog(TOKENS.DAI[0], B, SAFE_ADDR, 10n ** 18n));
         h.script.receipts[TX] = { status: "0x1", blockNumber: "0x1f4", logs };
@@ -39,9 +40,9 @@ Deno.test("ERC-20 batches preserve funding without assigning mixed senders to on
         const row = (await h.db.donations.get(initiative.id, TX))!;
         assertEquals(row.amountRaw, "25000000");
         assertEquals(row.donor.toLowerCase(), sameSender ? A : "");
-        assertEquals(await h.db.donations.confirmedTotal(initiative.id), 25);
+        assertEquals(await h.db.donations.confirmedTotal(initiative.id), 26);
         assertEquals(await h.db.donations.totalFor(initiative.id, A), sameSender ? 25 : 0);
-        assertEquals(await h.db.donations.totalFor(initiative.id, B), 0);
+        assertEquals(await h.db.donations.totalFor(initiative.id, B), 1);
         assertEquals(await voteEligible(h.deps, A, initiative.id, false), sameSender);
         assertEquals(await voteEligible(h.deps, B, initiative.id, false), false);
         assertEquals(

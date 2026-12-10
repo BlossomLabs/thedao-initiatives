@@ -1,6 +1,6 @@
 import { collect, K, type ReadOptions } from "./keys.ts";
 import type { Donation, DonationStatus } from "./types.ts";
-import type { Verification } from "../chain/verify.ts";
+import type { Credit, Verification } from "../chain/verify.ts";
 import { donationDetail } from "../lib/donation-detail.ts";
 import { donationRetryDelay, UNKNOWN_DONATION_MAX_AGE_SECS } from "../lib/donation-retry.ts";
 
@@ -21,6 +21,24 @@ export function donationsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions 
     source: Donation["source"] = "tx",
   ): Promise<[Donation, DonationStatus | "already-confirmed"]> {
     const tx = txHash.toLowerCase();
+    /** Each other token this transaction donated, as a confirmed row of its own. */
+    const part = (c: Credit, at: number, createdAt: number): Donation => ({
+      rfpId,
+      txHash: tx,
+      tokenSymbol: c.tokenSymbol,
+      tokenAddress: c.tokenAddress,
+      amountRaw: c.amountRaw,
+      amountUsd: c.amountUsd,
+      donor: c.donor,
+      status: "confirmed",
+      detail: c.detail,
+      source,
+      createdAt,
+      confirmedAt: at,
+      seenOnChain: true,
+      retryAttempts: 0,
+    });
+    const parts = v.ok && !v.swap ? v.more ?? [] : [];
     const verifiedStatus: DonationStatus = v.ok
       ? "confirmed"
       : v.swap
@@ -31,7 +49,13 @@ export function donationsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions 
     for (let i = 0; i < 5; i++) {
       const cur = await kv.get<Donation>(K.donation(rfpId, tx));
       // A swap credited as a donation before swaps were told apart: the one way out.
-      if (cur.value?.status === "confirmed" && !v.swap) return [cur.value, "already-confirmed"];
+      if (cur.value?.status === "confirmed" && !v.swap) {
+        if (v.ok) await addParts(cur.value, [v, ...parts]);
+        return [
+          (await kv.get<Donation>(K.donation(rfpId, tx))).value ?? cur.value,
+          "already-confirmed",
+        ];
+      }
       const t = now();
       const createdAt = cur.value?.createdAt ?? t;
       // Legacy price/confirmation/mempool rows were observed. Only the exact
@@ -68,7 +92,19 @@ export function donationsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions 
         retryAttempts,
         retryAfter: status === "pending" ? t + donationRetryDelay(retryAttempts) : undefined,
       };
-      const res = await kv.atomic().check(cur)
+      const op = kv.atomic().check(cur);
+      if (status === "swap" && cur.value?.status === "confirmed") {
+        // A swap credits nothing: its other tokens' rows go with it.
+        for await (const e of kv.list({ prefix: K.donation(rfpId, tx) })) {
+          if (e.key.length > 3) op.delete(e.key);
+        }
+      }
+      if (status === "confirmed") {
+        for (const c of parts) {
+          op.set(K.donationPart(rfpId, tx, c.tokenAddress), part(c, row.confirmedAt!, createdAt));
+        }
+      }
+      const res = await op
         .set(K.donation(rfpId, tx), row)
         .set(K.donationByTx(tx, rfpId), true)
         // The card summary (db/cards.ts) is rebuilt after this write.
@@ -77,6 +113,37 @@ export function donationsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions 
       if (res.ok) return [row, status];
     }
     throw new Error("donation write conflict");
+
+    /** A row confirmed before every token of a transaction was credited: add the others. */
+    async function addParts(row: Donation, credits: Credit[]) {
+      const others = credits.filter((c) =>
+        c.tokenAddress.toLowerCase() !== row.tokenAddress.toLowerCase()
+      );
+      for (let i = 0; i < 5; i++) {
+        const [main, ...have] = await kv.getMany<Donation[]>([
+          K.donation(rfpId, tx),
+          ...others.map((c) => K.donationPart(rfpId, tx, c.tokenAddress)),
+        ]);
+        const missing = others.filter((_, j) => have[j].versionstamp === null);
+        const stale = main.value?.detail.includes("other tokens in this tx were not credited");
+        if (!missing.length && !stale) return;
+        const op = kv.atomic().check(main, ...have);
+        const at = row.confirmedAt ?? now();
+        for (const c of missing) {
+          op.set(K.donationPart(rfpId, tx, c.tokenAddress), part(c, at, row.createdAt));
+        }
+        if (stale && main.value) {
+          const detail = main.value.detail.replace(
+            " (other tokens in this tx were not credited)",
+            "",
+          );
+          op.set(K.donation(rfpId, tx), { ...main.value, detail });
+        }
+        // The card summary (db/cards.ts) is rebuilt after this write.
+        if ((await op.set(K.cardVersion(rfpId), crypto.randomUUID()).commit()).ok) return;
+      }
+      throw new Error("donation write conflict");
+    }
   }
 
   /** Bound reads as well as RPC work, resuming after a stable transaction key.
@@ -89,7 +156,7 @@ export function donationsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions 
         ...(after ? { start: K.donation(rfpId, after) } : {}),
       }, { limit: limit + 1 })
     ) {
-      if (after && e.value.txHash === after) continue;
+      if ((after && e.value.txHash === after) || e.key.length > 3) continue;
       rows.push(e.value);
       if (rows.length === limit) break;
     }

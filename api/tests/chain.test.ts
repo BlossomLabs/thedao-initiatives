@@ -506,7 +506,7 @@ Deno.test("verifyDonationTx: pending / not found / malformed", async () => {
   assertStringIncludes(m.detail, "malformed");
 });
 
-Deno.test("verifyDonationTx: sums same-token transfers, notes extra tokens, dust floor", async () => {
+Deno.test("verifyDonationTx: sums same-token transfers, credits every token, dust floor", async () => {
   const r = await verify(receipt("0x1", [
     transferLog(USDC, DONOR, SAFE, 1_000_000n),
     transferLog(USDC, DONOR, SAFE, 2_000_000n),
@@ -514,10 +514,41 @@ Deno.test("verifyDonationTx: sums same-token transfers, notes extra tokens, dust
   ]));
   assert(r.ok);
   assertEquals(r.amount, 3);
-  assertStringIncludes(r.detail, "other tokens");
+  assertEquals(r.detail, "verified: 3 USDC received");
+  assertEquals(r.more?.map((m) => [m.tokenSymbol, m.amount, m.amountUsd]), [["DAI", 1, 1]]);
   const dust = await verify(receipt("0x1", [transferLog(USDC, DONOR, SAFE, 999_999n)]));
   assertFalse(dust.ok);
   assertStringIncludes(dust.detail, "minimum");
+});
+
+Deno.test("verifyDonationTx: one Safe transaction sending several tokens and ETH credits them all", async () => {
+  // Mainnet 0x66f1…cfba4: a donor's Safe sent 1000 USDS, 287 USDC and 0.09 ETH at once.
+  const USDS = config.TOKENS.USDS[0];
+  const r = await verify(
+    receipt("0x1", [
+      transferLog(USDS, DONOR, SAFE, 1000n * E18),
+      transferLog(USDC, DONOR, SAFE, 287_000_000n),
+      eventLog(SAFE, "SafeReceived(address,uint256)", [DONOR], 9n * E18 / 100n),
+      // Below the 1-token floor: not credited, and it doesn't stop the rest.
+      transferLog(DAI, DONOR, SAFE, E18 / 2n),
+    ]),
+    { hash: TX, to: DONOR, from: DONOR, value: "0x0", input: "0x" },
+  );
+  assert(r.ok, r.detail);
+  assertEquals([r.tokenSymbol, r.amount, r.donor.toLowerCase()], ["USDS", 1000, DONOR]);
+  assertEquals(
+    r.more?.map((m) => [m.tokenSymbol, m.amountRaw, m.amountUsd, m.donor.toLowerCase()]),
+    [["USDC", "287000000", 287, DONOR], ["ETH", (9n * E18 / 100n).toString(), 0.09, DONOR]],
+  );
+});
+
+Deno.test("verifyDonationTx: a first token under the floor doesn't hide a second one", async () => {
+  const r = await verify(receipt("0x1", [
+    transferLog(USDC, DONOR, SAFE, 500_000n),
+    transferLog(DAI, DONOR, SAFE, 5n * E18),
+  ]));
+  assert(r.ok, r.detail);
+  assertEquals([r.tokenSymbol, r.amount, r.more], ["DAI", 5, undefined]);
 });
 
 Deno.test("verifyDonationTx: confirmation depth", async () => {

@@ -59,7 +59,15 @@ export interface Verification {
   swap?: Swap;
   /** The initiative sold its own money in it, whether or not what came in is creditable. */
   ownMoney?: true;
+  /** The other tokens (and ETH) this transaction donated, one entry each, when `ok`. */
+  more?: Credit[];
 }
+
+/** One token's donation in a transaction. */
+export type Credit = Pick<
+  Verification,
+  "tokenSymbol" | "tokenAddress" | "amountRaw" | "amount" | "amountUsd" | "donor" | "detail"
+>;
 
 export interface VerifyOptions {
   minConfirmations?: number;
@@ -228,7 +236,8 @@ export async function verifyDonationTx(
     }
     if (eth * 2 < r.amountUsd) return r;
   }
-  const { allowIndexerEth: _, ok, ...rest } = r;
+  // A swap credits nothing, whatever else came in with it.
+  const { allowIndexerEth: _, more: _more, ok, ...rest } = r;
   return {
     ...rest,
     ok: false,
@@ -317,17 +326,12 @@ async function verifyIncoming(
   }
   const wantTo = addressTopic(recipient);
 
-  // Sum every matching transfer of a single token to the Safe so a batched /
-  // multicall donation is credited in full. A second accepted token in the
-  // same tx is noted but not credited.
-  let creditedSym: string | null = null;
-  let creditedDec = 0;
-  let creditedAddr = "";
-  let totalRaw = 0n;
-  let donor = "";
-  let multipleSenders = false;
-  let extraTokens = false;
-  let matchingLogs = 0;
+  // Every accepted token sent to the Safe, in log order: a batched / multicall
+  // donation sums its transfers of one token, and each token is credited apart.
+  const tokens = new Map<
+    string,
+    { sym: string; dec: number; raw: bigint; senders: Set<string>; logs: number }
+  >();
   for (const log of receipt.logs ?? []) {
     const addr = (log.address ?? "").toLowerCase();
     const topics = log.topics ?? [];
@@ -339,124 +343,122 @@ async function verifyIncoming(
     if (topics[1].toLowerCase() === wantTo) continue;
     const raw = decodeHexInt(log.data);
     if (raw <= 0n) continue;
-    matchingLogs++;
-    if (creditedSym === null) {
-      [creditedSym, creditedDec] = tok;
-      creditedAddr = addr;
-      donor = toChecksum("0x" + topics[1].slice(-40));
-    }
-    if (addr === creditedAddr) {
-      totalRaw += raw;
-      if (donor.toLowerCase() !== "0x" + topics[1].slice(-40).toLowerCase()) {
-        multipleSenders = true;
-      }
-    } else extraTokens = true;
+    const t = tokens.get(addr) ??
+      { sym: tok[0], dec: tok[1], raw: 0n, senders: new Set<string>(), logs: 0 };
+    t.raw += raw;
+    t.senders.add("0x" + topics[1].slice(-40).toLowerCase());
+    t.logs++;
+    tokens.set(addr, t);
   }
 
-  if (creditedSym !== null && totalRaw > 0n) {
-    // Dust floor: 1 whole token, or the token's own minimum (WETH follows ETH's).
-    const min = MIN_TOKEN_DONATION[creditedSym] ?? 1;
-    const minRaw = BigInt(Math.round(min * 1e6)) * 10n ** BigInt(creditedDec) / 1_000_000n;
-    if (totalRaw < minRaw) {
-      r.detail = `transfer below the minimum donation of ${min} ${creditedSym}`;
-      return r;
-    }
-    let rate: number;
+  type Part = Credit & { logs: number };
+  const parts: Part[] = [];
+  /** Why the first token sent was not credited, when none was. */
+  let tooSmall = "";
+  const price = async (sym: string) => {
     try {
-      rate = await usdRate(creditedSym);
+      return await usdRate(sym);
     } catch {
+      return null;
+    }
+  };
+  // The ledger has one donor per row. Keep the funding, but never assign
+  // another sender's amount (or its permissions) to the first log.
+  const donorOf = (senders: Set<string>) => senders.size === 1 ? toChecksum([...senders][0]) : "";
+  const unattributed = (senders: Set<string>) =>
+    senders.size > 1 ? " (multiple senders; donor credit is unattributed)" : "";
+  for (const [addr, t] of tokens) {
+    // Dust floor: 1 whole token, or the token's own minimum (WETH follows ETH's).
+    const min = MIN_TOKEN_DONATION[t.sym] ?? 1;
+    const minRaw = BigInt(Math.round(min * 1e6)) * 10n ** BigInt(t.dec) / 1_000_000n;
+    if (t.raw < minRaw) {
+      tooSmall ||= `transfer below the minimum donation of ${min} ${t.sym}`;
+      continue;
+    }
+    const rate = await price(t.sym);
+    if (rate === null) {
       r.pending = true;
       r.detail = PRICE_UNAVAILABLE_DETAIL;
       return r;
     }
-    r.singleTransfer = matchingLogs === 1;
-    r.ok = true;
-    r.tokenSymbol = creditedSym;
-    r.tokenAddress = toChecksum(creditedAddr);
-    r.amountRaw = totalRaw.toString();
-    r.amount = Number(totalRaw) / 10 ** creditedDec;
-    r.amountUsd = Math.round(r.amount * rate * 100) / 100;
-    // The ledger has one donor per transaction. Keep the funding, but never
-    // assign another sender's amount (or its permissions) to the first log.
-    r.donor = multipleSenders ? "" : donor;
-    r.detail = `verified: ${r.amount} ${creditedSym} received` +
-      (multipleSenders ? " (multiple senders; donor credit is unattributed)" : "") +
-      (extraTokens ? " (other tokens in this tx were not credited)" : "");
-    return r;
+    const amount = Number(t.raw) / 10 ** t.dec;
+    parts.push({
+      tokenSymbol: t.sym,
+      tokenAddress: toChecksum(addr),
+      amountRaw: t.raw.toString(),
+      amount,
+      amountUsd: Math.round(amount * rate * 100) / 100,
+      donor: donorOf(t.senders),
+      detail: `verified: ${amount} ${t.sym} received` + unattributed(t.senders),
+      logs: t.logs,
+    });
   }
 
   if (nativeEth) {
-    const tx = await rpc("eth_getTransactionByHash", [txHash]) as
+    // Plain ETH sent to the Safe. Only looked up when no token came in: with tokens,
+    // the transaction ran some contract, and the Safe's SafeReceived logs below tell.
+    const tx = tokens.size ? null : await rpc("eth_getTransactionByHash", [txHash]) as
       | { to?: string; from?: string; value?: string }
       | null;
+    let wei = 0n;
+    let senders = new Set<string>();
+    let logs = 1;
+    let internal = false;
     if (tx && (tx.to ?? "").toLowerCase() === recipient.toLowerCase()) {
-      const value = decodeHexInt(tx.value);
-      const eth = Number(value) / 1e18;
-      if (eth > 0 && eth < minEth) {
-        r.detail = `ETH amount below the minimum donation of ${minEth} ETH`;
-        return r;
-      }
-      if (eth > 0) {
-        let rate: number;
-        try {
-          rate = await usdRate("ETH");
-        } catch {
-          r.pending = true;
-          r.detail = PRICE_UNAVAILABLE_DETAIL;
-          return r;
-        }
-        r.singleTransfer = true;
-        r.ok = true;
-        r.tokenSymbol = "ETH";
-        r.tokenAddress = "";
-        r.amountRaw = value.toString();
-        r.amount = eth;
-        r.amountUsd = Math.round(eth * rate * 100) / 100;
-        r.donor = toChecksum(tx.from ?? "");
-        r.detail = `verified: ${eth} ETH received`;
-        return r;
-      }
+      wei = decodeHexInt(tx.value);
+      senders = new Set([(tx.from ?? "").toLowerCase()]);
     }
-    // ETH through a contract (a router, another Safe): tx.to is not the Safe,
-    // but the Safe's own SafeReceived logs in this receipt carry each amount.
-    const received = (receipt.logs ?? []).filter((log) =>
-      (log.address ?? "").toLowerCase() === recipient.toLowerCase() &&
-      (log.topics?.[0] ?? "").toLowerCase() === SAFE_RECEIVED_TOPIC &&
-      (log.topics?.length ?? 0) >= 2 &&
-      // The Safe sending ETH to itself (a signed self-call with value) is not a donation.
-      log.topics![1].toLowerCase() !== wantTo
-    );
-    const wei = received.reduce((s, log) => s + decodeHexInt(log.data), 0n);
-    if (tx && wei > 0n) {
-      const eth = Number(wei) / 1e18;
-      if (eth < minEth) {
-        r.detail = `ETH amount below the minimum donation of ${minEth} ETH`;
-        return r;
-      }
-      let rate: number;
-      try {
-        rate = await usdRate("ETH");
-      } catch {
+    if (wei === 0n && (tx || tokens.size)) {
+      // ETH through a contract (a router, another Safe): tx.to is not the Safe,
+      // but the Safe's own SafeReceived logs in this receipt carry each amount.
+      const received = (receipt.logs ?? []).filter((log) =>
+        (log.address ?? "").toLowerCase() === recipient.toLowerCase() &&
+        (log.topics?.[0] ?? "").toLowerCase() === SAFE_RECEIVED_TOPIC &&
+        (log.topics?.length ?? 0) >= 2 &&
+        // The Safe sending ETH to itself (a signed self-call with value) is not a donation.
+        log.topics![1].toLowerCase() !== wantTo
+      );
+      wei = received.reduce((s, log) => s + decodeHexInt(log.data), 0n);
+      senders = new Set(received.map((log) => "0x" + log.topics![1].slice(-40).toLowerCase()));
+      logs = received.length;
+      internal = true;
+    }
+    const eth = Number(wei) / 1e18;
+    if (wei > 0n && eth < minEth) {
+      tooSmall ||= `ETH amount below the minimum donation of ${minEth} ETH`;
+    } else if (wei > 0n) {
+      const rate = await price("ETH");
+      if (rate === null) {
         r.pending = true;
         r.detail = PRICE_UNAVAILABLE_DETAIL;
         return r;
       }
-      const senders = [
-        ...new Set(received.map((log) => "0x" + log.topics![1].slice(-40).toLowerCase())),
-      ];
-      r.singleTransfer = received.length === 1;
-      r.ok = true;
-      r.tokenSymbol = "ETH";
-      r.tokenAddress = "";
-      r.amountRaw = wei.toString();
-      r.amount = eth;
-      r.amountUsd = Math.round(eth * rate * 100) / 100;
-      r.donor = senders.length === 1 ? toChecksum(senders[0]) : "";
-      r.detail = `verified: ${eth} ETH received (internal transfer)` +
-        (senders.length > 1 ? " (multiple senders; donor credit is unattributed)" : "");
-      return r;
-    }
-    if (tx) r.allowIndexerEth = true;
+      parts.push({
+        tokenSymbol: "ETH",
+        tokenAddress: "",
+        amountRaw: wei.toString(),
+        amount: eth,
+        amountUsd: Math.round(eth * rate * 100) / 100,
+        donor: donorOf(senders),
+        detail: `verified: ${eth} ETH received` + (internal ? " (internal transfer)" : "") +
+          unattributed(senders),
+        logs,
+      });
+    } else if (tx && !tokens.size) r.allowIndexerEth = true;
+  }
+
+  const [first, ...rest] = parts;
+  if (first) {
+    const { logs, ...credit } = first;
+    Object.assign(r, credit);
+    r.singleTransfer = logs === 1;
+    r.ok = true;
+    if (rest.length) r.more = rest.map(({ logs: _, ...c }) => c);
+    return r;
+  }
+  if (tooSmall) {
+    r.detail = tooSmall;
+    return r;
   }
   r.detail =
     "no transfer of an accepted token or ETH to this RFP's address found in this transaction";

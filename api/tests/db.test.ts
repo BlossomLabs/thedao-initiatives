@@ -223,6 +223,70 @@ Deno.test("donations: one tx credits two initiatives, idempotent, pending->confi
   kv.close();
 });
 
+Deno.test("donations: every token of one transaction gets its own row, added to an old row too", async () => {
+  const { kv, db } = await fresh();
+  const a = await db.initiatives.insert({ title: "First one here" });
+  const tx = "0x" + "ab".repeat(32);
+  const usdc = {
+    tokenSymbol: "USDC",
+    tokenAddress: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    amountRaw: "287000000",
+    amount: 287,
+    amountUsd: 287,
+    donor: "0x1111111111111111111111111111111111111111",
+    detail: "verified: 287 USDC received",
+  };
+  const eth = {
+    ...usdc,
+    tokenSymbol: "ETH",
+    tokenAddress: "",
+    amountRaw: "90000000000000000",
+    amount: 0.09,
+    amountUsd: 270,
+    detail: "verified: 0.09 ETH received (internal transfer)",
+  };
+  const usds = {
+    tokenSymbol: "USDS",
+    tokenAddress: "0xdC035D45d973E3EC169d2276DDab16f1e407384F",
+    amountRaw: "1000000000000000000000",
+    amount: 1000,
+    amountUsd: 1000,
+  };
+  // A row from before: only the first token, and its old note.
+  const [, s1] = await db.donations.record(
+    a.id,
+    tx,
+    ok({
+      ...usds,
+      detail: "verified: 1000 USDS received (other tokens in this tx were not credited)",
+    }),
+  );
+  assertEquals(s1, "confirmed");
+  assertEquals((await db.fundingSummary(a.id)).donated, 1000);
+  // Checked again: the other tokens are added, the first row keeps its credit.
+  const [row, s2] = await db.donations.record(
+    a.id,
+    tx,
+    ok({ ...usds, amountUsd: 1001, detail: "verified: 1000 USDS received", more: [usdc, eth] }),
+  );
+  assertEquals(s2, "already-confirmed");
+  assertEquals([row.amountUsd, row.detail], [1000, "verified: 1000 USDS received"]);
+  const rows = await db.donations.list(a.id);
+  assertEquals(rows.map((d) => d.tokenSymbol).sort(), ["ETH", "USDC", "USDS"]);
+  assert(rows.every((d) => d.txHash === tx && d.status === "confirmed"));
+  assertEquals((await db.fundingSummary(a.id)).donated, 1557);
+  // Idempotent: checking once more adds nothing.
+  await db.donations.record(a.id, tx, ok({ ...usds, more: [usdc, eth] }));
+  assertEquals((await db.donations.list(a.id)).length, 3);
+  // A new transaction writes all its rows at once.
+  const tx2 = "0x" + "cd".repeat(32);
+  const [, s3] = await db.donations.record(a.id, tx2, ok({ more: [eth] }));
+  assertEquals(s3, "confirmed");
+  assertEquals((await db.fundingSummary(a.id)).donated, 1557 + 50 + 270);
+  assertEquals((await db.donations.byHash(tx2))?.tokenSymbol, "USDC");
+  kv.close();
+});
+
 Deno.test("pledges: totals count open pledges only, not received or withdrawn", async () => {
   const { kv, db } = await fresh();
   const r = await db.initiatives.insert({ title: "First one here" });

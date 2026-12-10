@@ -99,7 +99,7 @@ export default function DonationsTable(
                 {rows.map(({ d, swap }) =>
                   swap ? <SwapRow key={swap.parts[0].txHash} swap={swap} /> : (
                     <tr
-                      key={d.txHash}
+                      key={`${d.txHash}:${d.tokenAddress}`}
                       className="motion-safe:animate-in motion-safe:fade-in duration-500"
                     >
                       <td>{dt(d.confirmedAt)}</td>

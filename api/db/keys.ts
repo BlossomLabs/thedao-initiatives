@@ -15,6 +15,9 @@ export const K = {
   pledges: (rfpId: string) => ["pledge", rfpId] as const,
   donation: (rfpId: string, tx: string) => ["donation", rfpId, tx.toLowerCase()] as const,
   donations: (rfpId: string) => ["donation", rfpId] as const,
+  /** Another token donated in the same transaction: under the transaction's own row. */
+  donationPart: (rfpId: string, tx: string, token: string) =>
+    ["donation", rfpId, tx.toLowerCase(), (token || "eth").toLowerCase()] as const,
   /** Disposable retry scan position; not part of database backups. */
   donationRetry: (rfpId: string) => ["donation_retry", rfpId] as const,
   donationByTx: (tx: string, rfpId: string) => ["donation_by_tx", tx.toLowerCase(), rfpId] as const,

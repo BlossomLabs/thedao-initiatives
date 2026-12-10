@@ -173,8 +173,10 @@ function Row(
     );
   // The vote results' what-if: S-Tier's lead, or the gap to the next tier (to B-Tier for
   // one the vote didn't fund), as a tick on the bar and its callout.
+  // Once the vote has ended, neither.
   const w = whatIf({ tier: voteTier, next, lead });
-  const wTick = whatIfTick(w, summary.total, r.goalUsd);
+  const wBar = final === undefined ? w : null;
+  const wTick = whatIfTick(wBar, summary.total, r.goalUsd);
   // While the vote runs, the row's tier sits after its title (there is no Funded column);
   // after it, the section names the tier.
   const status = voteResults && withdrawn
@@ -184,7 +186,7 @@ function Row(
     : null;
   const tick = vote ? voteFloorPct(r.goalUsd, vote) : 0;
   // Hovering or tapping the row shows its vote callout under the bar.
-  const reveal = useVoteReveal(Boolean(standing) || Boolean(w));
+  const reveal = useVoteReveal(Boolean(standing) || Boolean(wBar));
   // Rows come and go with the filters: a fade, and a glide when others move.
   const rowMotion = useRowMotion();
   const prefetch = usePrefetchInitiative(r.slug);
@@ -382,7 +384,7 @@ function Row(
             "@max-[720px]/list:grid @max-[720px]/list:grid-cols-[minmax(0,1fr)_5rem]",
         )}
       >
-        {w
+        {wBar
           ? (
             <FundingBar
               pct={pct}
@@ -392,15 +394,7 @@ function Row(
               votePendingPct={votePendingPct}
               className="flex-1"
             >
-              {reveal.open && (
-                <WhatIfCallout
-                  w={w}
-                  at={wTick}
-                  side="bottom"
-                  titles={titles}
-                  final={final !== undefined}
-                />
-              )}
+              {reveal.open && <WhatIfCallout w={wBar} at={wTick} side="bottom" titles={titles} />}
             </FundingBar>
           )
           : vote?.show && standing

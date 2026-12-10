@@ -24,6 +24,7 @@ import { boardJobRuns, loadBoardData } from "../services/board-snapshot.ts";
 import { createSnapshotCache, type SnapshotCache } from "../lib/snapshot-cache.ts";
 import { ballotClosed, DEFAULT_VOTE, type VoteSettings, voteState } from "../../shared/vote.ts";
 import { buildBriefs } from "../services/vote-briefs.ts";
+import { type FinalAwards, readFinalAwards } from "../services/vote-final-awards.ts";
 import type { VoteBrief } from "../../shared/vote/brief.ts";
 import { shownLogoCid } from "../../shared/pledge-logo.ts";
 
@@ -49,6 +50,8 @@ export interface Card {
   /** Where it stands for TheDAO's vote; only while the vote display is on. "closed": past
    * the deadline to qualify and not on the ballot, so Open for funding only. */
   vote?: ReturnType<typeof voteState>["kind"] | "ballot" | "closed";
+  /** Once the real vote has closed: what it gave this initiative (none: nothing). */
+  voteAward?: FinalAwards[string];
 }
 
 export const pctOf = (total: number, goal: number): number =>
@@ -388,10 +391,19 @@ async function buildBoard(deps: Deps, refresh: boolean) {
     logs ? scanState(deps).catch(() => undefined) : undefined,
   ]);
   const { data } = loaded;
-  const ballot = onBallotSlugs(round?.manifest);
+  // The real vote, once closed: no initiative is on a ballot any more, and each one it
+  // funded carries what it got.
+  const final: FinalAwards | null = vote.show && round?.manifest.kind === "real"
+    ? await readFinalAwards(deps.db.kv, round.manifest).catch(() => null)
+    : null;
+  // Over: its final result is kept, or the latest it could end has passed.
+  const over = Boolean(final) ||
+    (round?.manifest.kind === "real" && round.manifest.closesAt > 0 &&
+      deps.now() >= round.manifest.closesAt);
+  const ballot = over ? new Set<string>() : onBallotSlugs(round?.manifest);
   // Past the deadline to qualify, only those on the real round's ballot are still in the
   // vote. A round that couldn't be read closes nothing: its ballot is unknown.
-  const closed = round?.manifest.kind === "real" && ballotClosed(vote, deps.now());
+  const closed = over || round?.manifest.kind === "real" && ballotClosed(vote, deps.now());
   const cards = data.cards.map((stored): Card => {
     const card = scan !== undefined && stored.ledger && stored.initiative.safeAddress
       ? { ...stored, ledger: logsLedger(stored.initiative.safeAddress, scan) }
@@ -405,6 +417,7 @@ async function buildBoard(deps: Deps, refresh: boolean) {
           : closed
           ? "closed"
           : voteState(c.summary.total, c.initiative.goalUsd, vote).kind,
+        ...(final?.[c.initiative.slug] ? { voteAward: final[c.initiative.slug] } : {}),
       }
       : c;
   });
@@ -424,6 +437,8 @@ async function buildBoard(deps: Deps, refresh: boolean) {
       safeThreshold: SAFE_THRESHOLD,
       safeOwnerCount: SAFE_OWNER_COUNT,
       vote,
+      // The real vote has closed: the board shows what it gave, and no ballot.
+      ...(over ? { voteClosed: true } : {}),
       round: boardRound(round?.manifest, deps.now()),
     },
   };

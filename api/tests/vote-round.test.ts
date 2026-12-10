@@ -1,4 +1,5 @@
 import { voteRequestPath } from "./vote-path.ts";
+import { readFinalAwards } from "../services/vote-final-awards.ts";
 import { assertEquals } from "@std/assert";
 import { privateKeyToAccount } from "viem/accounts";
 import { bytesToHex, type Hex, parseSignature, signatureToCompactSignature, zeroHash } from "viem";
@@ -839,6 +840,9 @@ Deno.test("the round lists each initiative's gap to the next tier", async () => 
   };
   assertEquals(closed.closed, true);
   assertEquals(closed.live.next, undefined);
+  // What the vote gave is kept for the front page only once a full replay confirmed every
+  // settlement: this chain has no finalized block, so nothing is.
+  assertEquals(await readFinalAwards(h.deps.db.kv, qe), null);
   await h.settle();
   h.close();
 });

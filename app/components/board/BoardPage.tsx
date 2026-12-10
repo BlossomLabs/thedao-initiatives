@@ -2,7 +2,7 @@ import type { AiSearchResult } from "../../../shared/ai-search";
 import type { Card } from "~/lib/api-types";
 import { type Tier, tierName, TIERS } from "@shared/vote/ballot";
 import type { NextTierEntry } from "~/hooks/use-vote";
-import type { ResultRow } from "~/lib/vote-results";
+import { dollars, type ResultRow } from "~/lib/vote-results";
 import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -80,9 +80,9 @@ const FINISH_CARD_MS = 120;
 export default function BoardPage(
   {
     only,
-    votePct,
+    votePct: votePctIn,
     votePendingPct,
-    voteTiers,
+    voteTiers: voteTiersIn,
     results,
     next,
     lead,
@@ -151,8 +151,11 @@ export default function BoardPage(
       preventScrollReset: true,
     });
   };
+  // The vote's final result is always a list.
+  const layout = results ? "list" : view.view;
   // A plain board URL opens in the layout this device used last.
   useEffect(() => {
+    if (results) return;
     if (params.has("view")) return markBoardLayout(view.view);
     let saved: string | null = null;
     try {
@@ -179,10 +182,34 @@ export default function BoardPage(
   // Public ratings enable the rating sorts; ownership separately controls reviewing.
   const ratings = useAdminRatings();
   const canRate = Boolean(useReviewIdentity()?.canReview);
+  // The real vote is over: the server says so, or the latest it could end has passed (a
+  // board served before it knew). No card is on a ballot or qualifying any more.
+  const round = data?.flags.round;
+  const voteOver = Boolean(data?.flags.voteClosed) ||
+    (round?.kind === "real" && Date.now() / 1000 >= round.closesAt);
   const all = useMemo(
-    () => (data?.cards ?? []).filter((c) => !only || only.has(c.initiative.slug)),
-    [data, only],
+    () =>
+      (data?.cards ?? [])
+        .filter((c) => !only || only.has(c.initiative.slug))
+        .map((c): Card => voteOver && c.vote ? { ...c, vote: "closed" } : c),
+    [data, only, voteOver],
   );
+  // Once the real vote has closed, the board's own bars show what it gave each initiative
+  // (gold), and its tier once that funds it in full.
+  const awarded = useMemo(() => {
+    if (votePctIn || !voteOver || !data) return undefined;
+    const pct = new Map<string, number>();
+    const tiers = new Map<string, Tier>();
+    for (const c of data.cards) {
+      const a = c.voteAward;
+      if (!a || c.initiative.goalUsd <= 0) continue;
+      pct.set(c.initiative.id, (dollars(a.micro) / c.initiative.goalUsd) * 100);
+      tiers.set(c.initiative.id, a.tier);
+    }
+    return { pct, tiers };
+  }, [data, votePctIn, voteOver]);
+  const votePct = votePctIn ?? awarded?.pct;
+  const voteTiers = voteTiersIn ?? awarded?.tiers;
   const allTitles = useMemo(() => all.map((c) => c.initiative.title), [all]);
   // Featured (pins first) exists only while the team pinned something;
   // otherwise the default order is closest to funded.
@@ -227,8 +254,9 @@ export default function BoardPage(
   // "By category" and the rating sorts draw sections; the AI order wins over them while it is on.
   const sort = shownView.sort;
   // The vote results show only the round's initiatives, all of them qualified, so the
-  // "qualify" mark says nothing there; their bars carry the what-if mark instead.
-  const qualifyMark = !results && !next && !lead;
+  // "qualify" mark says nothing there; their bars carry the what-if mark instead. Once the
+  // vote is over there is nothing to qualify for.
+  const qualifyMark = !results && !next && !lead && !voteOver;
   const finals = useMemo(
     () =>
       results
@@ -374,7 +402,7 @@ export default function BoardPage(
               counts={counts}
               shown={cards.length}
               ai={ai}
-              voteFilter={Boolean(data.flags.vote?.show)}
+              voteFilter={Boolean(data.flags.vote?.show) && !voteOver}
               rated={Boolean(ratings)}
               canRate={canRate}
               onSort={onSort}
@@ -449,7 +477,7 @@ export default function BoardPage(
                     {g.heading}
                   </h3>
                 )}
-                {view.view === "list"
+                {layout === "list"
                   ? (
                     <Suspense fallback={<ListSkeleton />}>
                       <div

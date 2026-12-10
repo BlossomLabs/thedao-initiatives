@@ -42,6 +42,7 @@ import {
   type RoundSource,
 } from "../../shared/vote/replay-round.ts";
 import { rulesRound } from "../../shared/vote/manifest.ts";
+import { finalAwards, storeFinalAwards } from "../services/vote-final-awards.ts";
 import { checkBallot, findProof } from "../../shared/vote/rules.ts";
 
 const PER_MINUTE = 30;
@@ -910,6 +911,12 @@ export function voteRoutes(deps: Deps) {
     });
     const st = await recentRound(d);
     const body = roundJson(st, d.manifest.slugs);
+    // Closed: what each initiative got, kept for the front page.
+    const awards = finalAwards(body);
+    if (awards) {
+      await storeFinalAwards(deps.db.kv, d.manifest, awards)
+        .catch((e) => deps.log(`vote final awards: ${errorText(e)}`));
+    }
     const fk = await finalDigest(d, st);
     const ik = st.liveInputs
       ? await inputsKey(roundId(d.manifest), st.liveInputs, st.firstOpen)

@@ -13,6 +13,8 @@ beforeAll(() => preloadSelects());
 const searchMode = vi.hoisted(() => ({ automatic: false }));
 /** The round the board's flags name (none unless a test sets one). */
 const flagRound = vi.hoisted(() => ({ value: undefined as unknown }));
+/** More board flags, per test (the vote settings, the vote closed). */
+const moreFlags = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 // The round's manifest is primed in the app; here the board only needs to see it.
 vi.mock("~/lib/vote-round", () => ({ primeRound: () => {} }));
 
@@ -58,6 +60,7 @@ vi.mock("~/hooks/use-board", () => ({
         aiSearchAuto: searchMode.automatic,
         tokensOk: false,
         round: flagRound.value,
+        ...moreFlags.value,
       },
     },
     isLoading: false,
@@ -79,6 +82,11 @@ beforeEach(() => {
   api.mockReset();
   searchMode.automatic = false;
   flagRound.value = undefined;
+  moreFlags.value = {};
+  for (const c of cards) {
+    delete c.vote;
+    delete c.voteAward;
+  }
 });
 
 const at = (url: string) => {
@@ -398,4 +406,36 @@ it("an open vote leaves the front page as the board (its results are on /vote)",
   at("/");
   await screen.findAllByText("Beta wallets");
   expect(api).not.toHaveBeenCalledWith("/api/vote/round", expect.anything());
+});
+
+it("once the vote has closed: no ballot marks, and the vote's share in gold", async () => {
+  moreFlags.value = {
+    vote: { show: true, floorPct: 25, capUsd: 200_000, qualifyBy: null },
+    voteClosed: true,
+  };
+  // The vote gave Alpha $400 of its $1,000; Beta nothing.
+  cards[0].vote = "closed";
+  cards[0].voteAward = { tier: "S", micro: "400000000" };
+  cards[1].vote = "closed";
+  cards[2].vote = "closed";
+  at("/");
+  await screen.findAllByText("Beta wallets");
+  expect(screen.queryByText(/On the ballot|to qualify|Qualified for the vote/)).toBeNull();
+  expect(document.querySelector("[data-vote-tick]")).toBeNull();
+  expect(document.querySelector("[data-vote-callout]")).toBeNull();
+  const row = (t: string) => screen.getAllByText(t)[0].closest("li, [data-initiative-id]")!;
+  const gold = row("Alpha fuzzing").querySelector<HTMLElement>("[data-vote-fill]");
+  expect(gold?.style.width).toBe("40%");
+  expect(row("Beta wallets").querySelector("[data-vote-fill]")).toBeNull();
+});
+
+it("past the latest the real vote could end, no card is on the ballot, even if the board says so", async () => {
+  moreFlags.value = { vote: { show: true, floorPct: 25, capUsd: 200_000, qualifyBy: null } };
+  flagRound.value = { kind: "real", chainId: 1, contract: "0x1", opensAt: 1, closesAt: 2 };
+  cards[0].vote = "ballot";
+  cards[1].vote = "ballot";
+  at("/");
+  await screen.findAllByText("Beta wallets");
+  expect(screen.queryByText(/On the ballot/)).toBeNull();
+  expect(document.querySelector("[data-vote-tick]")).toBeNull();
 });

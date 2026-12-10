@@ -4,6 +4,7 @@ import type { AddBlocker } from "../../shared/vote/add-plan";
 import type { Finding, Findings, Milestone, SectionKey, Sections } from "@shared/draft/types";
 import type { Video } from "@shared/videos";
 import type { VoteSettings, VoteState } from "@shared/vote";
+import type { Tier } from "@shared/vote/ballot";
 
 export type { Finding, Findings, Milestone, SectionKey, Sections };
 export type InitiativeType = "rfp" | "grant";
@@ -182,6 +183,9 @@ export interface Card {
   /** Where it stands for TheDAO's vote; only while the vote display is on. "closed": past the
    * deadline to qualify and not on the ballot, so Open for funding only. */
   vote?: VoteState["kind"] | "ballot" | "closed";
+  /** Once the real vote has closed: the tier that funded it and what that tier gave it,
+   * micro-USD. Absent when the vote gave it nothing. */
+  voteAward?: { tier: Tier; micro: string };
 }
 
 export interface CommentEntry {
@@ -217,6 +221,9 @@ export interface BoardFlags {
   safeOwnerCount: number;
   /** Vote eligibility: the floor tick and its line show only while `show` is on. */
   vote: VoteSettings;
+  /** The real vote has closed: no initiative is on a ballot, and the cards carry
+   * `voteAward`. Absent while it runs. */
+  voteClosed?: boolean;
   /** The round the site runs (null: none), and the whole of it once the real vote has
    * opened (its results replace the board). Older boards in a cache may lack it. */
   round?: {

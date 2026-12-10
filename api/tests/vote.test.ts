@@ -4,6 +4,7 @@ import { ADMIN, harness, j, PLAIN } from "./app-helpers.ts";
 import { NO_ROUND, type VoteManifest } from "../../shared/vote/manifest.ts";
 import type { VoteRound } from "../services/vote-chain.ts";
 import { DEFAULT_VOTE, voteFloorPct, voteState } from "../../shared/vote.ts";
+import { finalAwards, storeFinalAwards } from "../services/vote-final-awards.ts";
 
 Deno.test("vote settings: off by default, admins change them, the board and site settings carry them", async () => {
   const h = await harness({ env: { BOARD_CACHE_SECS: "0" } });
@@ -160,5 +161,98 @@ Deno.test("after the deadline to qualify, only initiatives on the real ballot st
     initiatives: { slug: string; status: string }[];
   };
   assertEquals(feed.initiatives.find((x) => x.slug === qualified.slug)?.status, "open");
+  h.close();
+});
+
+Deno.test("once the real vote has closed, the board has no ballot and carries what the vote gave", async () => {
+  const h = await harness({ env: { BOARD_CACHE_SECS: "0" } });
+  const admin = await h.mint(ADMIN, true);
+  const insert = (title: string) =>
+    h.db.initiatives.insert({ title, summary: "s", status: "approved", goalUsd: 1000 });
+  const funded = await insert("Funded");
+  const not = await insert("Not funded");
+  await h.req("/api/admin/vote-settings", {
+    method: "POST",
+    token: admin,
+    json: { show: true, floorPct: 25, capUsd: 200_000, qualifyBy: null },
+  });
+  const manifest: VoteManifest = {
+    ...NO_ROUND,
+    kind: "real",
+    chainId: 1,
+    badge: "0x3B49f45EC8796F64feBB1Ae0f5661791845ce35C",
+    contract: "0x1000000000000000000000000000000000000001",
+    slugs: [funded.slug, not.slug],
+    projects: [{ goalUsd: "1", rfp: false, groups: [] }, { goalUsd: "1", rfp: false, groups: [] }],
+  };
+  h.deps.vote = { manifest } as VoteRound;
+  const board = async () =>
+    (await j(await h.req("/api/board"))) as {
+      cards: { vote?: string; voteAward?: unknown; initiative: { id: string } }[];
+      flags: { voteClosed?: boolean };
+    };
+  const of = (b: Awaited<ReturnType<typeof board>>, id: string) =>
+    b.cards.find((c) => c.initiative.id === id)!;
+  // Still running: on the ballot, nothing awarded.
+  let b = await board();
+  assertEquals(of(b, funded.id).vote, "ballot");
+  assertEquals(b.flags.voteClosed, undefined);
+  // A closed body whose settlements a full replay hasn't confirmed is not kept.
+  const tiers = (confirmed: boolean) =>
+    [
+      { tier: "S", status: "settled", confirmed, awards: { [funded.slug]: "400000000" } },
+      { tier: "A", status: "settled", confirmed, awards: { [not.slug]: "0" } },
+      { tier: "B", status: "settled", confirmed, awards: {} },
+    ] as const;
+  assertEquals(finalAwards({ closed: true, tiers: tiers(false) }), null);
+  assertEquals(finalAwards({ closed: false, tiers: tiers(true) }), null);
+  await storeFinalAwards(
+    h.deps.db.kv,
+    manifest,
+    finalAwards({ closed: true, tiers: tiers(true) })!,
+  );
+  b = await board();
+  assertEquals(b.flags.voteClosed, true);
+  assertEquals(of(b, funded.id).vote, "closed");
+  assertEquals(of(b, funded.id).voteAward, { tier: "S", micro: "400000000" });
+  assertEquals(of(b, not.id).vote, "closed");
+  assertEquals(of(b, not.id).voteAward, undefined);
+  h.close();
+});
+
+Deno.test("past the latest the real vote could end, the board has no ballot even before its result is kept", async () => {
+  const h = await harness({ env: { BOARD_CACHE_SECS: "0" } });
+  const admin = await h.mint(ADMIN, true);
+  const one = await h.db.initiatives.insert({
+    title: "One",
+    summary: "s",
+    status: "approved",
+    goalUsd: 1000,
+  });
+  await h.req("/api/admin/vote-settings", {
+    method: "POST",
+    token: admin,
+    json: { show: true, floorPct: 25, capUsd: 200_000, qualifyBy: null },
+  });
+  const manifest: VoteManifest = {
+    ...NO_ROUND,
+    kind: "real",
+    chainId: 1,
+    badge: "0x3B49f45EC8796F64feBB1Ae0f5661791845ce35C",
+    contract: "0x1000000000000000000000000000000000000001",
+    slugs: [one.slug],
+    projects: [{ goalUsd: "1", rfp: false, groups: [] }],
+    closesAt: h.clock.now + 60,
+  };
+  h.deps.vote = { manifest } as VoteRound;
+  const board = async () =>
+    (await j(await h.req("/api/board"))) as {
+      cards: { vote?: string }[];
+      flags: { voteClosed?: boolean };
+    };
+  assertEquals((await board()).cards[0].vote, "ballot");
+  h.clock.now += 60;
+  const b = await board();
+  assertEquals([b.cards[0].vote, b.flags.voteClosed], ["closed", true]);
   h.close();
 });

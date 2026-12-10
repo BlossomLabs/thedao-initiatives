@@ -377,8 +377,8 @@ it("the final result: tier sections, then not funded", async () => {
   expect(screen.queryByText("Type")).toBeNull();
 });
 
-it.each(["/", "/?view=cards"])("cards show the final amount only in %s", async (url) => {
-  await showClosed({}, url);
+it("the rows show the final amount only", async () => {
+  await showClosed({});
   const card = (await screen.findAllByText("Alpha fuzzing"))[0].closest(
     "li, [data-initiative-id]",
   )!;
@@ -448,18 +448,10 @@ function plainFigures(el: HTMLElement) {
   expect(el.querySelector(".cursor-help, .underline, .decoration-dotted")).toBeNull();
 }
 
-it("a result card funded from $0 shows its final amount in green", async () => {
-  await showClosed({
-    tiers: [
-      settled("S", ["alpha", "beta"], { alpha: usdMicro(50_000), beta: usdMicro(30_000) }),
-      settled("A", [], {}),
-      settled("B", [], {}),
-    ],
-  }, "/?view=cards");
-  const beta = (await screen.findAllByText("Beta audits"))[0].closest("[data-initiative-id]")!;
-  const amount = within(beta as HTMLElement).getByText("$30k");
-  expect(amount).toHaveClass("text-dao-green");
-  expect(amount).not.toHaveClass("text-white/40");
+it("the final result is always a list, even with ?view=cards", async () => {
+  await showClosed({}, "/?view=cards");
+  await screen.findAllByText("Alpha fuzzing");
+  expect(document.querySelector(".card-grid")).toBeNull();
 });
 
 it("a closed round shows no gap", async () => {
@@ -472,7 +464,7 @@ it("a closed round shows no gap", async () => {
   expect(document.querySelector("[data-what-if]")).toBeNull();
 });
 
-it.each(["/", "/?view=cards"])("not funded: its gap to B-Tier, no needed, in %s", async (url) => {
+it("not funded: no needed, no tick or callout", async () => {
   await showClosed({
     final: {
       next: {
@@ -485,43 +477,33 @@ it.each(["/", "/?view=cards"])("not funded: its gap to B-Tier, no needed, in %s"
       },
       lead: {},
     },
-  }, url);
+  });
   const row = rowOf("Beta audits");
   expect(row).not.toHaveTextContent(/needed/i);
-  // Raised $0 of a $30k ask, $12k to B-Tier: the tick at (0 + 12k) / 30k.
-  expect(tickAt(row)).toBeCloseTo(40, 5);
-  const callout = hover(row);
-  expect(callout).toHaveTextContent("$12k to B-Tier");
-  expect(callout).toHaveTextContent("Drops out of B-Tier: Alpha fuzzing");
+  // The vote has ended: the bar has no what-if tick, and hovering opens nothing.
+  expect(tickAt(row)).toBeNull();
+  expect(hover(row)).toBeNull();
   plainFigures(document.body);
 });
 
-it("not funded and out of reach: no tick, the callout at the bar's end", async () => {
+it("not funded and out of reach: no tick or callout", async () => {
   await showClosed({
     final: { next: { beta: gap({ tier: "B", gap: null }) }, lead: {} },
   });
   const row = rowOf("Beta audits");
   expect(row).not.toHaveTextContent(/needed/i);
   expect(tickAt(row)).toBeNull();
-  const callout = hover(row);
-  expect(callout).toHaveTextContent("Out of reach for B-Tier");
-  expect(callout.style.right).toBe("calc(0% - 14px)");
+  expect(hover(row)).toBeNull();
 });
 
-it.each(["/", "/?view=cards"])(
-  "closed S-Tier shows its lead in place of the chip in %s",
-  async (url) => {
-    await showClosed({ final: { next: {}, lead: { alpha: "46000000000" } } }, url);
+it(
+  "closed S-Tier: no chip, tick or callout",
+  async () => {
+    await showClosed({ final: { next: {}, lead: { alpha: "46000000000" } } });
     const row = rowOf("Alpha fuzzing");
     expect(within(row).queryByText("S-Tier")).toBeNull();
-    // No tick for S-Tier: the callout sits at the bar's end.
     expect(tickAt(row)).toBeNull();
-    const callout = hover(row);
-    expect(callout).toHaveTextContent("$46k ahead");
-    expect(callout).toHaveTextContent(
-      "Its backers could give this much less between them and it would still be funded in S-Tier.",
-    );
-    expect(callout.style.right).toBe("calc(0% - 14px)");
+    expect(hover(row)).toBeNull();
     plainFigures(document.body);
   },
 );

@@ -8,7 +8,7 @@ import { confettiBurst } from "~/components/donate/Celebration";
 import { encodeBallot } from "../../../shared/vote/ballot";
 import { useRound } from "~/lib/vote-round";
 const ROUND = useRound();
-import VoteResults from "./VoteResults";
+import VoteResults, { overAlready } from "./VoteResults";
 import { liveInputsFrom, liveInputsJson } from "../../../shared/vote/live-inputs";
 import { withGift } from "../../../shared/vote/next-tier";
 import { jumps, threatOf } from "../../../shared/vote/threat";
@@ -2080,4 +2080,22 @@ it("an open row plays the initiative's video, over its sentence", async () => {
   } finally {
     delete alpha.videos;
   }
+});
+
+it("a real round is over before its figures load when the board says so, or past its latest end", () => {
+  const real = (
+    closesAt: number,
+  ) => ({ kind: "real", closesAt } as unknown as Parameters<typeof overAlready>[0]);
+  const now = Date.now() / 1000;
+  expect(overAlready(real(now + 3600), true)).toBe(true);
+  expect(overAlready(real(now - 60))).toBe(true);
+  expect(overAlready(real(now + 3600))).toBe(false);
+  // No closing time set yet, and test rounds: never assumed over.
+  expect(overAlready(real(0))).toBe(false);
+  expect(
+    overAlready(
+      { kind: "test", closesAt: 1 } as unknown as Parameters<typeof overAlready>[0],
+      true,
+    ),
+  ).toBe(false);
 });

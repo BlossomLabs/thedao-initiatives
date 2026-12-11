@@ -11,6 +11,7 @@ import type { BallotItem } from "./TierBallot";
 import VoteVideo from "./VoteVideo";
 import BoardPage from "~/components/board/BoardPage";
 import Hero from "~/components/board/Hero";
+import { ListSkeleton } from "~/components/board/BoardSkeleton";
 import PledgeBand from "~/components/board/PledgeBand";
 import PageMain from "~/components/layout/PageMain";
 import StickyAside from "~/components/layout/StickyAside";
@@ -598,6 +599,20 @@ export default function VoteResults(
     [cards, R, asks],
   );
 
+  // Over before its figures land: the board knows (the stored final result), or the
+  // latest the round could end has passed. Its frame then, not the open vote's page for a
+  // moment before the final one.
+  if (!rv && !example && overAlready(R, board.data?.flags.voteClosed)) {
+    return (
+      <>
+        <Hero kicker={<span className="text-vote">TheDAO vote</span>} sub={"\u00a0"} />
+        <PageMain>
+          <ListSkeleton />
+        </PageMain>
+      </>
+    );
+  }
+
   if (isClosed && rv) {
     return (
       <ClosedResults
@@ -1030,6 +1045,13 @@ function ClosedResults(
       defaultSort="closest"
     />
   );
+}
+
+/** The real round is over before its figures load: the board says so, or the latest it
+ * could end has passed. */
+export function overAlready(R: VoteManifest, boardSaysClosed?: boolean): boolean {
+  if (R.kind !== "real") return false;
+  return Boolean(boardSaysClosed) || (R.closesAt > 0 && Date.now() / 1000 >= R.closesAt);
 }
 
 /** How long a donation's preview is held, at most, waiting for the figures to count it. */

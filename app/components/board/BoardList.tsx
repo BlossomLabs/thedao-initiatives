@@ -15,9 +15,10 @@ import { whatIf, WhatIfCallout, whatIfText, whatIfTick } from "~/components/vote
 import type { NextTierEntry } from "~/hooks/use-vote";
 import RatingChip, { RatingForm } from "~/components/ratings/RatingChip";
 import Reveal from "~/components/ui/Reveal";
-import { fullyFunded, type Ratings } from "~/lib/board-view";
+import { fundedOrVoted, type Ratings } from "~/lib/board-view";
 import type { Card } from "~/lib/api-types";
 import { pctText, plural, usd, usdShort } from "~/lib/format";
+import { dollars } from "~/lib/vote-results";
 import { usePrefetchInitiative } from "~/hooks/use-initiative";
 import { cn } from "~/lib/utils";
 import { voteFloorPct, type VoteSettings } from "@shared/vote";
@@ -60,8 +61,10 @@ const ROW =
 const NUM = "text-right tnum whitespace-nowrap";
 /** The row's own funding bar: 3px, rounded, a faint track and the funded part in green. */
 function FundingBar(
-  { pct, tick, whatIf, votePct, votePendingPct, className, children }: {
+  { pct, tick, whatIf, votePct, votePendingPct, className, children, title }: {
     pct: number;
+    /** On hover over the bar (what its gold is). */
+    title?: string;
     tick?: number;
     /** The tick marks where the vote results' next tier is reached, not the floor. */
     whatIf?: boolean;
@@ -76,7 +79,7 @@ function FundingBar(
 ) {
   const seg = voteSegments(pct, votePct, votePendingPct);
   return (
-    <span className={cn("relative block", className)} aria-hidden="true">
+    <span className={cn("relative block", className)} aria-hidden="true" title={title}>
       <span
         data-funding-track
         className="relative block h-[3px] overflow-hidden rounded-full bg-white/[.08]"
@@ -151,6 +154,11 @@ function Row(
   },
 ) {
   const { initiative: r, summary, pct, backers, logos } = card;
+  // What the closed vote gave it (the board's own rows; the vote's result page has `final`).
+  const fromVote = final === undefined && card.voteAward ? dollars(card.voteAward.micro) : 0;
+  // The amount counts the vote's share; the bar's gold names it on hover (and to
+  // screen readers, with the amount).
+  const voteShare = fromVote > 0 ? `${usd(Math.round(fromVote))} from TheDAO vote` : undefined;
   // With the vote display on, the % turns green at the vote floor, where the tick is.
   // Past the deadline to qualify (the server's "closed", or this clock), no vote mark.
   const standing = vote?.show && card.vote !== "closed"
@@ -159,7 +167,7 @@ function Row(
   // The Backers column: every pledger's logo (up to four), then "+N" for the rest.
   const more = backers - logos.length;
   const pctOn = standing ? standing.kind !== "near" : pct >= 1;
-  const full = fullyFunded(card, votePct);
+  const full = fundedOrVoted(card, votePct, voteTier);
   const votedFull = (votePct ?? 0) > 0 && full;
   const pctShown = withdrawn
     ? <WithdrawnChip />
@@ -196,8 +204,12 @@ function Row(
   const logoStack = (small = false) => (
     <>
       {logos.map((l, i) => (
-        <span key={i} className={cn("flex first:ml-0", small ? "-ml-1" : "-ml-1.5")}>
+        <span
+          key={i}
+          className={cn("relative flex first:ml-0 hover:z-10", small ? "-ml-1" : "-ml-1.5")}
+        >
           <BackerLogo
+            tip
             logoUrl={l.logoUrl}
             company={l.company}
             url={l.url}
@@ -229,7 +241,10 @@ function Row(
         // Open, the row stacks above the rows after it, so the callout is never under them.
         reveal.open && "relative z-10",
         "gap-y-1.5 border-b border-white/[.07] pb-2.5 pt-2 last:border-b-0 @max-[720px]/list:gap-y-1 @max-[720px]/list:py-2.5",
+        // Awarded by TheDAO vote: a faint gold row; on hover its tier chip shines.
+        fromVote > 0 && "group/award bg-vote/[.07]",
       )}
+      data-awarded={fromVote > 0 || undefined}
     >
       <span className="-ml-1.5 @max-[720px]/list:row-span-3 @max-[720px]/list:self-start">
         {watch && (
@@ -251,6 +266,7 @@ function Row(
           categories={r.categories}
           onPrefetch={prefetch}
           className="min-w-0 pr-0 text-[14px] leading-[1.3]"
+          awarded={fromVote > 0}
         />
         {label.map((k) => (
           <CardLabel
@@ -339,14 +355,33 @@ function Row(
           <span className="@max-[720px]/list:hidden">
             {/* The final amount is short everywhere ("$279k"), as on the cards. */}
             <b className="font-medium text-white/90">
-              {final === undefined ? usd(summary.total) : usdShort(final)}
+              {final === undefined ? usd(summary.total + fromVote) : usdShort(final)}
             </b>
-            {final === undefined && <>{" "}of {usd(r.goalUsd)}</>}
+            {/* The amount, then the goal under it; funded with the vote, "funded" beside it. */}
+            {final === undefined && (fromVote > 0
+              ? " funded"
+              : <span className="block text-[11.5px]">{" "}of {usd(r.goalUsd)}</span>)}
+            {fromVote > 0 && (
+              // Where it came from: raised in green, the vote's in gold.
+              <span data-split className="block text-[11.5px]">
+                (<span className="text-dao-green">{usdShort(summary.total)} raised</span> +{" "}
+                <span className="text-vote">{usdShort(fromVote)} vote</span>)
+              </span>
+            )}
           </span>
           {/* Phones: the short form. */}
           <span className="hidden @max-[720px]/list:inline" aria-hidden="true">
-            <b className="font-medium text-white/90">{usdShort(final ?? summary.total)}</b>
-            {final === undefined && <>{" "}of {usdShort(r.goalUsd)}</>}
+            <b className="font-medium text-white/90">
+              {usdShort(final ?? summary.total + fromVote)}
+            </b>
+            {final === undefined && (fromVote > 0 ? " funded" : <>{" "}of {usdShort(r.goalUsd)}</>)}
+            {fromVote > 0 && (
+              <>
+                {" "}(<span className="text-dao-green">{usdShort(summary.total)} raised</span> +
+                {" "}
+                <span className="text-vote">{usdShort(fromVote)} vote</span>)
+              </>
+            )}
           </span>
           {backers > 0 && <span className="sr-only">, {plural(backers, "backer")}</span>}
         </span>
@@ -414,6 +449,7 @@ function Row(
               pct={pct}
               votePct={votePct}
               votePendingPct={votePendingPct}
+              title={voteShare}
               className="flex-1"
             />
           )}
@@ -527,7 +563,10 @@ export default function BoardList(
           {ratings && <span className="hidden @min-[880px]/list:block">Rating</span>}
           {!voteResults && <span className="text-right">Funded</span>}
           <span className="text-right">Backers</span>
-          <span className="text-right">{finals && !unfunded ? "Final" : "Raised"}</span>
+          {/* The board's amount counts what the vote gave too, so not only what was raised. */}
+          <span className="text-right">
+            {finals && !unfunded ? "Final" : voteResults ? "Raised" : "Amount"}
+          </span>
         </div>
         <ul className="col-span-full m-0 grid list-none grid-cols-subgrid p-0">
           <AnimatePresence>

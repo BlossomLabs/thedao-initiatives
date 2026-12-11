@@ -291,6 +291,26 @@ describe("board view", () => {
     );
   });
 
+  it("by category, each orders by how funded: awarded by tier, funded, then the most raised", () => {
+    const at = (title: string, raised: number, extra: Partial<Card> = {}) => ({
+      ...card(title, { cats: ["opsec"], raised, goal: 100_000 }),
+      ...extra,
+    });
+    const award = (tier: "S" | "A" | "B", usd: number) => ({
+      voteAward: { tier, micro: String(usd * 1_000_000) },
+    });
+    const sorted = sortCards([
+      at("ten", 10_000),
+      at("a-tier", 40_000, award("A", 60_000)),
+      at("sixty", 60_000),
+      at("full", 100_000, { funded: true }),
+      at("s-tier", 20_000, award("S", 80_000)),
+      at("none", 0),
+      at("ninety", 90_000),
+    ], "category");
+    expect(titles(sorted)).toEqual(["s-tier", "a-tier", "full", "ninety", "sixty", "ten", "none"]);
+  });
+
   it("facet counts apply the other filters", () => {
     const f = facetCounts(board, { ...DEFAULT_VIEW, type: "rfp", cats: ["opsec"] });
     expect(f.type).toEqual({ all: 1, rfp: 0, grant: 1 });

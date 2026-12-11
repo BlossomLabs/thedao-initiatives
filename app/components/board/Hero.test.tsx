@@ -82,3 +82,9 @@ it("elsewhere (the vote results) it waits for the amount and counts from 0", () 
   expect(amount).toHaveAttribute("data-from", "0");
   expect(amount).toHaveAttribute("data-start", "false");
 });
+
+it("the homepage hero is visible from the first paint, not faded in once the app runs", async () => {
+  const { renderToString } = await import("react-dom/server");
+  const html = renderToString(<Hero countFrom={1_000_000} countEarly />);
+  expect(html).not.toContain("opacity-0");
+});

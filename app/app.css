@@ -549,6 +549,36 @@
   .card-hover:hover {
     @apply border-[rgba(92,183,90,.4)] shadow-card-hover;
   }
+  /* Awarded by TheDAO vote: hovering the card or row (`group/award`) sends one shine
+     across its gold (the card's border, the tier chip), left to right. */
+  .award-sheen {
+    background-image: linear-gradient(
+      110deg,
+      transparent 40%,
+      rgba(255, 246, 214, 0.9) 50%,
+      transparent 60%
+    );
+    background-size: 300% 100%;
+    background-repeat: no-repeat;
+    background-position: 100% 0;
+  }
+  /* It crosses on the way in only; leaving, it goes back unseen. */
+  .group\/award:hover .award-sheen {
+    background-position: 0 0;
+    transition: background-position 0.8s ease-out;
+  }
+  /* Only the border's 1px ring shows the shine. */
+  .award-border {
+    padding: 1px;
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .award-sheen {
+      display: none;
+    }
+  }
   /* The board's two columns: the cards of a row share a height, except beside one with a
      video, where a card without keeps its own (no gap in the middle of it). */
   .card-grid > :nth-child(odd):not(:has(video)):has(+ * video),

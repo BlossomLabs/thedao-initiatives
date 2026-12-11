@@ -75,7 +75,7 @@ it("one row per initiative: type, linked title, funded %, raised of goal", () =>
 
 it("the columns are named once, above the rows", () => {
   mount();
-  for (const name of ["Type", "Initiative", "Funded", "Backers", "Raised"]) {
+  for (const name of ["Type", "Initiative", "Funded", "Backers", "Amount"]) {
     expect(screen.getByText(name)).toBeInTheDocument();
   }
 });

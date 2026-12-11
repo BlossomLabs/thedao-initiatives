@@ -23,8 +23,10 @@ export function voteSegments(pct: number, votePct = 0, pendingPct = 0) {
 /** Progress bar; `tick` marks the vote floor (a percentage), or with `whatIf` where the vote
  * results' next tier is reached; `label` is what a screen reader hears. */
 export default function Bar(
-  { pct, big, tick, whatIf, label, className, children, votePct, votePendingPct }: {
+  { pct, big, tick, whatIf, label, className, children, votePct, votePendingPct, title }: {
     pct: number;
+    /** On hover over the bar (what its gold is). */
+    title?: string;
     /** The vote's share (% of the goal), drawn in gold after the raised part. */
     votePct?: number;
     /** The part of `votePct` a settling tier would add if it settled now (lighter gold). */
@@ -57,6 +59,7 @@ export default function Bar(
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuetext={label}
+      title={title}
     >
       <i style={{ width: `${clamp(pct)}%` }} />
       {seg?.settled && (

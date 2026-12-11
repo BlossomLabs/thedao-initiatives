@@ -88,7 +88,9 @@ it("draws a silhouette for each pledger the board sends without a logo", () => {
   expect(screen.getByText("Pledged by")).toBeInTheDocument();
   expect(screen.queryByText("Backed by")).not.toBeInTheDocument();
   expect(container.querySelectorAll("svg circle")).toHaveLength(2);
-  expect(screen.getByTitle("Beta Org")).toBeInTheDocument();
+  // Each named on hover in a label of its own, not the browser's slow tooltip.
+  expect(screen.getByText("Beta Org")).toBeInTheDocument();
+  expect(screen.queryByTitle("Beta Org")).toBeNull();
 });
 
 it("pledgers' logos: one alone, two or more overlap, under a caption that fits or is read out", () => {

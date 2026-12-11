@@ -247,13 +247,29 @@ const KEYS: Record<Exclude<BoardSort, "category">, SortKey | null> = {
   "rating-mine": (c, r) => -(r[c.initiative.id]?.mine ?? -1),
 };
 
+/** What the closed vote gave it, in dollars (0 without an award). */
+export const awardUsd = (c: Card): number =>
+  c.voteAward ? Number(BigInt(c.voteAward.micro) / 10_000n) / 100 : 0;
+
+/** How funded it is, for the order within a category (lower first, under 1e5): fully
+ * funded first (those the vote awarded by tier, S-Tier first), then those on the ballot
+ * while the vote runs, then the rest, most funded first (the vote's share counted). */
+export function fundedRank(c: Card): number {
+  const goal = c.initiative.goalUsd;
+  const award = awardUsd(c);
+  const pct = goal > 0 ? Math.min(100, ((c.summary.total + award) / goal) * 100) : 0;
+  const rest = 1000 - Math.round(pct * 10); // 0 (all of it) … 1000 (nothing yet)
+  if (c.voteAward) return TIERS.indexOf(c.voteAward.tier) * 1000;
+  if (c.funded || pct >= 100) return 3 * 1000;
+  return (c.vote === "ballot" ? 4 : 5) * 10_000 + rest;
+}
+
 /** Sorted copy; ties keep the Recommended order the cards arrived in. */
 export function sortCards(cards: Card[], sort: BoardSort, ratings: Ratings = {}): Card[] {
   let key: SortKey | null;
   if (sort === "category") {
     const order = categoryOrder();
-    // Within a category, those on the ballot first.
-    key = (c) => order.indexOf(primary(c)) * 2 + (c.vote === "ballot" ? 0 : 1);
+    key = (c) => order.indexOf(primary(c)) * 1e5 + fundedRank(c);
   } else key = KEYS[sort];
   if (!key) return [...cards];
   return cards.map((c, i) => [c, key(c, ratings), i] as const)
@@ -286,11 +302,11 @@ export function facetCounts(cards: Card[], v: BoardView, watched?: string[]) {
 }
 
 /** "By category": sections by primary category in categoryOrder, untagged last, the cards
- * of each in the order they came (sortCards: those on the ballot first),
- * each with what its cards raised in total. */
+ * of each in the order they came (sortCards: by how funded, fundedRank),
+ * each with what its cards raised in total and what the closed vote gave them. */
 export function groupByPrimary(
   cards: Card[],
-): { slug: string | null; cards: Card[]; raised: number }[] {
+): { slug: string | null; cards: Card[]; raised: number; fromVote: number }[] {
   const groups = new Map<string | null, Card[]>();
   for (const c of cards) groups.set(primary(c), [...(groups.get(primary(c)) ?? []), c]);
   return categoryOrder()
@@ -299,6 +315,7 @@ export function groupByPrimary(
       slug,
       cards: groups.get(slug)!,
       raised: groups.get(slug)!.reduce((sum, c) => sum + c.summary.total, 0),
+      fromVote: groups.get(slug)!.reduce((sum, c) => sum + awardUsd(c), 0),
     }));
 }
 
@@ -331,6 +348,11 @@ export const fullyFunded = (c: Card, votePct = 0): boolean => {
   return goal > 0 && (c.summary.total / goal) * 100 + votePct >= 100 - 1e-6;
 };
 
+/** Fully funded, or funded by the vote: a tier gave it its share (`tier` with a vote share
+ * above 0), even if what was raised has since dipped under the goal (a price move). */
+export const fundedOrVoted = (c: Card, votePct = 0, tier?: Tier): boolean =>
+  fullyFunded(c, votePct) || (Boolean(tier) && votePct > 0);
+
 export type FundingSection = "funded" | "ballot" | "qualified" | "open";
 
 /** "Closest to funded" in sections, as the Funding filter names them: Fully funded,
@@ -344,7 +366,7 @@ export function groupByFunding(
   voteTiers?: ReadonlyMap<string, Tier>,
 ): { key: FundingSection; cards: Card[] }[] {
   const sectionOf = (c: Card): FundingSection =>
-    fullyFunded(c, votePct.get(c.initiative.id))
+    fundedOrVoted(c, votePct.get(c.initiative.id), voteTiers?.get(c.initiative.id))
       ? "funded"
       : c.vote === "ballot"
       ? "ballot"

@@ -11,7 +11,7 @@ import { Link, useSearchParams } from "react-router";
 import PageMain from "~/components/layout/PageMain";
 import SectionHeading from "~/components/layout/SectionHeading";
 import Hero from "~/components/board/Hero";
-import { HERO_COUNT_FROM } from "~/lib/hero-count";
+import { HERO_COUNT_FROM, HERO_VOTE_OVER } from "~/lib/hero-count";
 import BoardSearch from "~/components/board/BoardSearch";
 import InitiativeCard from "~/components/board/InitiativeCard";
 import { useWatchlist } from "~/hooks/use-watchlist";
@@ -33,6 +33,7 @@ import { StarRow } from "~/components/ratings/Stars";
 import {
   aiPicks,
   applyView,
+  awardUsd,
   type BoardSort,
   type BoardView,
   cardSearchRank,
@@ -196,6 +197,11 @@ export default function BoardPage(
   );
   // Once the real vote has closed, the board's own bars show what it gave each initiative
   // (gold), and its tier once that funds it in full.
+  // What the closed vote gave, all told (the hero's total counts it).
+  const fromVote = useMemo(
+    () => voteOver ? (data?.cards ?? []).reduce((sum, c) => sum + awardUsd(c), 0) : 0,
+    [data, voteOver],
+  );
   const awarded = useMemo(() => {
     if (votePctIn || !voteOver || !data) return undefined;
     const pct = new Map<string, number>();
@@ -329,7 +335,15 @@ export default function BoardPage(
                 </>
               )
               : "Untagged"}
-            <span className="small dim tnum">{usd(g.raised)} raised</span>
+            {g.fromVote > 0
+              ? (
+                // The closed vote's share counted: "funded", then its part in gold.
+                <span data-split className="small dim tnum">
+                  {usd(g.raised + g.fromVote)} funded ·{" "}
+                  <span className="text-vote">{usd(Math.round(g.fromVote))} from the vote</span>
+                </span>
+              )
+              : <span className="small dim tnum">{usd(g.raised)} raised</span>}
           </>
         ),
       }))
@@ -365,7 +379,24 @@ export default function BoardPage(
 
   return (
     <>
-      {hero ?? <Hero raised={data?.totals.raised} countFrom={HERO_COUNT_FROM} countEarly />}
+      {hero ?? (
+        <Hero
+          // The vote is over: the total counts what it allocated, and the line under it
+          // says where it came from (said from the first paint, while HERO_VOTE_OVER).
+          raised={data ? data.totals.raised + fromVote : undefined}
+          countFrom={HERO_COUNT_FROM}
+          countEarly
+          sub={(data ? fromVote > 0 : HERO_VOTE_OVER)
+            ? (
+              <>
+                raised by the <span className="text-dao-green">community</span> and allocated by
+                {" "}
+                <span className="whitespace-nowrap text-vote">badge holders'</span> vote
+              </>
+            )
+            : undefined}
+        />
+      )}
       <Sponsors
         sponsors={data?.sponsors}
         loading={isLoading}

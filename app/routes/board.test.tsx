@@ -68,7 +68,12 @@ vi.mock("~/hooks/use-board", () => ({
   }),
 }));
 vi.mock("~/context/session", () => ({ useSession: () => ({ session: null, me: null }) }));
-vi.mock("~/components/board/Hero", () => ({ default: () => null }));
+// The hero's amounts, without the count-up.
+vi.mock("~/components/board/Hero", () => ({
+  default: ({ raised, sub }: { raised?: number; sub?: React.ReactNode }) => (
+    <div data-hero={raised}>{sub}</div>
+  ),
+}));
 vi.mock("~/components/board/PledgeBand", () => ({ default: () => null }));
 vi.mock("~/hooks/use-initiative", () => ({ usePrefetchInitiative: () => () => {} }));
 vi.mock("~/components/donate/DonateWidget", () => ({ default: () => null }));
@@ -211,12 +216,12 @@ describe("layout", () => {
 
   it("the list is the plain URL, and the Cards button writes ?view=cards", async () => {
     const router = at("/?sort=newest");
-    expect(await screen.findByText("Raised")).toBeInTheDocument();
+    expect(await screen.findByText("Amount")).toBeInTheDocument();
     expect(screen.getAllByRole("listitem").length).toBe(3);
     expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "Cards" }));
     await waitFor(() => expect(router.state.location.search).toBe("?sort=newest&view=cards"));
-    expect(screen.queryByText("Raised")).toBeNull();
+    expect(screen.queryByText("Amount")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "List" }));
     await waitFor(() => expect(router.state.location.search).toBe("?sort=newest"));
   });
@@ -408,26 +413,55 @@ it("an open vote leaves the front page as the board (its results are on /vote)",
   expect(api).not.toHaveBeenCalledWith("/api/vote/round", expect.anything());
 });
 
-it("once the vote has closed: no ballot marks, and the vote's share in gold", async () => {
-  moreFlags.value = {
-    vote: { show: true, floorPct: 25, capUsd: 200_000, qualifyBy: null },
-    voteClosed: true,
-  };
-  // The vote gave Alpha $400 of its $1,000; Beta nothing.
-  cards[0].vote = "closed";
-  cards[0].voteAward = { tier: "S", micro: "400000000" };
-  cards[1].vote = "closed";
-  cards[2].vote = "closed";
-  at("/");
-  await screen.findAllByText("Beta wallets");
-  expect(screen.queryByText(/On the ballot|to qualify|Qualified for the vote/)).toBeNull();
-  expect(document.querySelector("[data-vote-tick]")).toBeNull();
-  expect(document.querySelector("[data-vote-callout]")).toBeNull();
-  const row = (t: string) => screen.getAllByText(t)[0].closest("li, [data-initiative-id]")!;
-  const gold = row("Alpha fuzzing").querySelector<HTMLElement>("[data-vote-fill]");
-  expect(gold?.style.width).toBe("40%");
-  expect(row("Beta wallets").querySelector("[data-vote-fill]")).toBeNull();
-});
+it.each(["/", "/?view=cards"])(
+  "once the vote has closed: no ballot marks, the vote's share in gold and its tier, in %s",
+  async (url) => {
+    moreFlags.value = {
+      vote: { show: true, floorPct: 25, capUsd: 200_000, qualifyBy: null },
+      voteClosed: true,
+    };
+    // The vote gave Alpha $400 of its $1,000; Beta nothing.
+    cards[0].vote = "closed";
+    cards[0].voteAward = { tier: "S", micro: "400000000" };
+    cards[1].vote = "closed";
+    cards[2].vote = "closed";
+    at(url);
+    await screen.findAllByText("Beta wallets");
+    expect(screen.queryByText(/On the ballot|to qualify|Qualified for the vote/)).toBeNull();
+    expect(document.querySelector("[data-vote-tick]")).toBeNull();
+    expect(document.querySelector("[data-vote-callout]")).toBeNull();
+    const row = (t: string) => screen.getAllByText(t)[0].closest("li, [data-initiative-id]")!;
+    const gold = row("Alpha fuzzing").querySelector<HTMLElement>("[data-vote-fill]");
+    expect(gold?.style.width).toBe("40%");
+    // Funded by the vote, though short of its goal (raised since dipped): its tier, not a %,
+    // and in Fully funded.
+    expect(row("Alpha fuzzing")).toHaveTextContent("S-Tier");
+    // Its amount counts the vote's share, of the goal as any other's; where it came from
+    // follows ($0 raised + $400 from the vote; cents only under $1,000).
+    expect(row("Alpha fuzzing")).toHaveTextContent("$400.00 funded");
+    expect(row("Alpha fuzzing")).not.toHaveTextContent("of $1,000");
+    expect(row("Alpha fuzzing").querySelector("[data-split]")).toHaveTextContent(
+      "($0 raised + $400 vote)",
+    );
+    expect(row("Beta wallets")).toHaveTextContent("of $1,000");
+    expect(row("Beta wallets").querySelector("[data-split]")).toBeNull();
+    // Awarded: the card or row is marked (gold frame or tint).
+    expect(row("Alpha fuzzing")).toHaveAttribute("data-awarded");
+    expect(row("Beta wallets")).not.toHaveAttribute("data-awarded");
+    expect(row("Alpha fuzzing")).not.toHaveTextContent("0%");
+    expect(row("Beta wallets")).not.toHaveTextContent("S-Tier");
+    expect(row("Beta wallets").querySelector("[data-vote-fill]")).toBeNull();
+    // The hero's total counts the vote's share, its line says where it came from; the
+    // category it went to says "funded"; the others still say "raised".
+    const hero = document.querySelector("[data-hero]")!;
+    expect(hero).toHaveAttribute("data-hero", "400");
+    expect(hero).toHaveTextContent("raised by the community and allocated by badge holders' vote");
+    const headings = [...document.querySelectorAll("h2, h3")].map((h) => h.textContent ?? "");
+    expect(headings.some((t) => t.includes("$400.00 funded · $400.00 from the vote")))
+      .toBe(true);
+    expect(headings.some((t) => t.includes("$0 raised") && !t.includes("funded"))).toBe(true);
+  },
+);
 
 it("past the latest the real vote could end, no card is on the ballot, even if the board says so", async () => {
   moreFlags.value = { vote: { show: true, floorPct: 25, capUsd: 200_000, qualifyBy: null } };

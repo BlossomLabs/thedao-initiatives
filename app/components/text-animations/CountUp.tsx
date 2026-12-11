@@ -102,5 +102,11 @@ export default function CountUp({
     return () => unsubscribe();
   }, [motionValue, formatValue]);
 
-  return <span className={className} ref={ref} />;
+  // The start value is in the markup too, so a prerendered page shows a number before the
+  // app runs; from then on the effects above write the text.
+  return (
+    <span className={className} ref={ref}>
+      {formatValue(direction === "down" ? to : from)}
+    </span>
+  );
 }

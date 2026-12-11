@@ -3,7 +3,7 @@ import type { Tier } from "@shared/vote/ballot";
 import BackerLogo from "~/components/ui/BackerLogo";
 import { ArrowRight } from "lucide-react";
 import { TypeBadge } from "~/components/ui/Badge";
-import { fullyFunded } from "~/lib/board-view";
+import { fundedOrVoted } from "~/lib/board-view";
 import CardTitle from "./CardTitle";
 import WatchlistButton from "~/components/board/WatchlistButton";
 import FundingStatus from "~/components/board/FundingStatus";
@@ -28,6 +28,7 @@ import Reveal from "~/components/ui/Reveal";
 import InitiativeVideo from "~/components/ui/InitiativeVideo";
 import type { Card } from "~/lib/api-types";
 import { pctText, plural, usd, usdShort } from "~/lib/format";
+import { dollars } from "~/lib/vote-results";
 import { usePrefetchInitiative } from "~/hooks/use-initiative";
 import { cn } from "~/lib/utils";
 import RatingChip, { RatingForm } from "~/components/ratings/RatingChip";
@@ -103,6 +104,11 @@ export default function InitiativeCard({
   style?: React.CSSProperties;
 }) {
   const { initiative: r, summary, pct, backers, logos, funded, donationsEnabled } = card;
+  // What the closed vote gave it (the board's own cards; the vote's result page has `final`).
+  const fromVote = final === undefined && card.voteAward ? dollars(card.voteAward.micro) : 0;
+  // The amount counts the vote's share; the bar's gold names it on hover (and to
+  // screen readers, with the amount).
+  const voteShare = fromVote > 0 ? `${usd(Math.round(fromVote))} from TheDAO vote` : undefined;
   // On TheDAO's ballot (the board's own word for it), so the mark says so.
   const onBallot = card.vote === "ballot";
   // Past the deadline to qualify, one not on the ballot is Open for funding: no vote mark.
@@ -139,9 +145,19 @@ export default function InitiativeCard({
         "card card-hover flex flex-col",
         aiTop &&
           "border-[rgba(92,183,90,.5)] shadow-[0_0_0_1px_rgba(92,183,90,.25),0_14px_30px_rgba(0,0,0,.35)]",
+        // Awarded by TheDAO vote: a thin gold frame, kept on hover, where its gold shines.
+        fromVote > 0 &&
+          "group/award border-vote/60 shadow-[0_0_0_1px_rgba(233,185,73,.18),0_14px_30px_rgba(0,0,0,.35)] hover:border-vote/60",
       )}
       data-initiative-id={r.id}
+      data-awarded={fromVote > 0 || undefined}
     >
+      {fromVote > 0 && (
+        <span
+          aria-hidden="true"
+          className="award-sheen award-border pointer-events-none absolute -inset-px rounded-[inherit]"
+        />
+      )}
       {label.length > 0 && (
         <span className="absolute -top-2.5 left-3.5 flex items-center gap-1.5">
           {label.map((k) => <CardLabel key={k} kind={k} aiScore={aiScore} />)}
@@ -159,18 +175,18 @@ export default function InitiativeCard({
       {/* Its own box, so the type badge and the bookmark stay by the title under a video. */}
       <div className="relative">
         {(final === undefined || watch) && (
-          // Centred on the title's first line, the bookmark at the right, so the action line
-          // has room for the pledgers.
+          // Centred on the title's first line, the bookmark before the type badge, so the
+          // action line has room for the pledgers.
           <span className="absolute right-0 top-2.5 flex -translate-y-1/2 items-center gap-1">
-            {final === undefined && <TypeBadge type={r.type} inline />}
             {watch && (
               <WatchlistButton
                 on={watch.on}
                 onToggle={watch.toggle}
                 title={r.title}
-                className="-mr-1.5 size-7"
+                className="size-7"
               />
             )}
+            {final === undefined && <TypeBadge type={r.type} inline />}
           </span>
         )}
         <CardTitle
@@ -179,6 +195,7 @@ export default function InitiativeCard({
           categories={r.categories}
           onPrefetch={prefetch}
           className={watch ? "pr-[100px]" : undefined}
+          awarded={fromVote > 0}
         />
       </div>
       <p className="mb-5 mt-2.5 line-clamp-3 min-h-[42px] text-[13px] leading-[1.6] text-white/55">
@@ -212,25 +229,50 @@ export default function InitiativeCard({
             </Bar>
           </div>
         )
-        : <Bar pct={pct} votePct={votePct} votePendingPct={votePendingPct} className="mt-auto" />}
+        : (
+          <Bar
+            pct={pct}
+            votePct={votePct}
+            votePendingPct={votePendingPct}
+            title={voteShare}
+            className="mt-auto"
+          />
+        )}
       <div
         className={cn(
-          "mt-2 flex justify-between gap-2.5 text-[13px]",
+          "mt-2 flex items-start justify-between gap-2.5 text-[13px]",
           zero ? "text-white/40" : "text-dao-green",
         )}
       >
-        <span className="whitespace-nowrap">
+        {/* One line; on a narrow card, funded with the vote, its parts wrap whole. */}
+        <span className={fromVote > 0 ? "min-w-0" : "whitespace-nowrap"}>
           <b
             className={cn(
-              "font-inter-tight font-normal",
-              zero ? "text-white/40" : "text-dao-green",
+              "whitespace-nowrap font-inter-tight font-normal",
+              zero ? "text-white/40" : "text-white/90",
             )}
           >
-            {final === undefined ? <Money value={summary.total} /> : usdShort(final)}
+            {final !== undefined ? usdShort(final) : <Money value={summary.total + fromVote} />}
           </b>
-          {final === undefined && <>{" "}of {usd(r.goalUsd)}</>}
+          {
+            /* The amount white (grey at zero), the goal quiet beside it. Funded with the
+            vote, "funded", then where it came from: raised in green, the vote's in gold. */
+          }
+          {final === undefined && (
+            <span className="whitespace-nowrap text-white/40">
+              {fromVote > 0 ? " funded" : <>{" "}of {usd(r.goalUsd)}</>}
+            </span>
+          )}
+          {fromVote > 0 && (
+            <span data-split className="whitespace-nowrap text-white/40">
+              {" "}(<span className="text-dao-green">{usdShort(summary.total)} raised</span> +{" "}
+              <span className="text-vote">{usdShort(fromVote)} vote</span>)
+            </span>
+          )}
           {backers > 0 && (
-            <span className="text-[12px] text-white/30">· {plural(backers, "backer")}</span>
+            <span className="whitespace-nowrap text-[12px] text-white/30">
+              {" "}· {plural(backers, "backer")}
+            </span>
           )}
         </span>
         {withdrawn ? <WithdrawnChip /> : w && final !== undefined
@@ -244,7 +286,7 @@ export default function InitiativeCard({
               <WhatIfFigure w={w} />
             </span>
           )
-          : funded || fullyFunded(card, votePct) || (final !== undefined && voteTier)
+          : funded || fundedOrVoted(card, votePct, voteTier) || (final !== undefined && voteTier)
           ? <FundingStatus tier={voteTier} byVote={(votePct ?? 0) > 0 || final !== undefined} />
           : final !== undefined
           // Not funded and nothing computed for it yet: the final amount says it all.
@@ -320,6 +362,7 @@ export default function InitiativeCard({
                 className={cn("relative flex hover:z-10", i > 0 && "-ml-4")}
               >
                 <BackerLogo
+                  tip
                   logoUrl={l.logoUrl}
                   company={l.company}
                   url={l.url}

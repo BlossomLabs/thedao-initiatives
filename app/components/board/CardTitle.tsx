@@ -32,6 +32,9 @@ const CategoryDots = dots.Component;
 
 const LINK =
   "text-white no-underline hover:text-dao-green hover:no-underline focus-visible:text-dao-green";
+/** Awarded by the vote: the title turns the vote's gold on hover instead. */
+const AWARDED_LINK =
+  "text-white no-underline hover:text-vote hover:no-underline focus-visible:text-vote";
 
 /**
  * The card title, led by its primary category's icon. The icon is one button
@@ -44,6 +47,7 @@ export default function CardTitle({
   categories,
   onPrefetch,
   className,
+  awarded = false,
 }: {
   title: string;
   href: string;
@@ -51,6 +55,8 @@ export default function CardTitle({
   onPrefetch?: () => void;
   /** List rows: a smaller title with no room kept for the type badge. */
   className?: string;
+  /** Awarded by the vote: the title turns gold on hover, not green. */
+  awarded?: boolean;
 }) {
   return (
     <div
@@ -66,7 +72,7 @@ export default function CardTitle({
         prefetch="intent"
         onMouseEnter={onPrefetch}
         onFocus={onPrefetch}
-        className={LINK}
+        className={awarded ? AWARDED_LINK : LINK}
       >
         {title}
       </Link>

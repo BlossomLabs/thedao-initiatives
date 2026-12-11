@@ -358,9 +358,13 @@ function Row(
               {final === undefined ? usd(summary.total + fromVote) : usdShort(final)}
             </b>
             {/* The amount, then the goal under it; funded with the vote, "funded" beside it. */}
-            {final === undefined && (fromVote > 0
-              ? " funded"
-              : <span className="block text-[11.5px]">{" "}of {usd(r.goalUsd)}</span>)}
+            {final === undefined &&
+              (fromVote > 0 ? " funded" : (
+                <span className="block text-[11.5px]">
+                  {" "}
+                  of {usd(r.goalUsd)}
+                </span>
+              ))}
             {fromVote > 0 && (
               // Where it came from: raised in green, the vote's in gold.
               <span data-split className="block text-[11.5px]">

@@ -265,13 +265,15 @@ export default function InitiativeCard({
           )}
           {fromVote > 0 && (
             <span data-split className="whitespace-nowrap text-white/40">
-              {" "}(<span className="text-dao-green">{usdShort(summary.total)} raised</span> +{" "}
+              {" "}
+              (<span className="text-dao-green">{usdShort(summary.total)} raised</span> +{" "}
               <span className="text-vote">{usdShort(fromVote)} vote</span>)
             </span>
           )}
           {backers > 0 && (
             <span className="whitespace-nowrap text-[12px] text-white/30">
-              {" "}· {plural(backers, "backer")}
+              {" "}
+              · {plural(backers, "backer")}
             </span>
           )}
         </span>

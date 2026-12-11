@@ -605,7 +605,7 @@ export default function VoteResults(
   if (!rv && !example && overAlready(R, board.data?.flags.voteClosed)) {
     return (
       <>
-        <Hero kicker={<span className="text-vote">TheDAO vote</span>} sub={"\u00a0"} />
+        <Hero kicker={<span className="text-vote">TheDAO vote</span>} sub="&nbsp;" />
         <PageMain>
           <ListSkeleton />
         </PageMain>

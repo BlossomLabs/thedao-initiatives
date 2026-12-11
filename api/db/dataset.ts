@@ -12,6 +12,7 @@ const REVISION = [ROOT, "revision"] as const;
 const MAX_SCOPE_MS = 10 * 60_000;
 const RETAIN_MS = 60 * 60_000;
 const DURABLE = new Set([
+  "ballot_rating_v1",
   "checkbox_acceptance",
   "comment",
   "comment_ref",

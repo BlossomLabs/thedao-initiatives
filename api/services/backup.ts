@@ -19,6 +19,7 @@ export const BACKUP_FORMAT = "thedao-kv-backup/1";
 /** The prefixes a backup carries, alphabetical. Everything else is a TTL row,
  * a session secret, a derived index rebuilt on restore, or a dead shape. */
 export const BACKUP_PREFIXES = [
+  "ballot_rating_v1",
   "checkbox_acceptance",
   "comment",
   "comment_ref",

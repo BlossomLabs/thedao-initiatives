@@ -43,6 +43,7 @@ import {
 } from "../../shared/vote/replay-round.ts";
 import { rulesRound } from "../../shared/vote/manifest.ts";
 import { finalAwards, storeFinalAwards } from "../services/vote-final-awards.ts";
+import { closedAt, storeBallotRatings } from "../services/vote-ballot-ratings.ts";
 import { checkBallot, findProof } from "../../shared/vote/rules.ts";
 
 const PER_MINUTE = 30;
@@ -916,6 +917,16 @@ export function voteRoutes(deps: Deps) {
     if (awards) {
       await storeFinalAwards(deps.db.kv, d.manifest, awards)
         .catch((e) => deps.log(`vote final awards: ${errorText(e)}`));
+      // And each badge's ballot as its star ratings of what it placed.
+      const at = closedAt(body.tiers);
+      if (at !== null) {
+        await storeBallotRatings(deps.db.kv, d.manifest, {
+          accepted: st.accepted,
+          withdrawn: withdrawnIn(d, st),
+          at,
+          idBySlug: async (slug) => (await deps.db.initiatives.bySlug(slug))?.id ?? null,
+        }).catch((e) => deps.log(`vote ballot ratings: ${errorText(e)}`));
+      }
     }
     const fk = await finalDigest(d, st);
     const ik = st.liveInputs

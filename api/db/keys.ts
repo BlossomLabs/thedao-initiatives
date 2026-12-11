@@ -39,6 +39,10 @@ export const K = {
   rating: (rfpId: string, tokenId: string) => ["nft_rating_v1", rfpId, tokenId] as const,
   ratingsFor: (rfpId: string) => ["nft_rating_v1", rfpId] as const,
   ratings: ["nft_rating_v1"] as const,
+  /** A closed round's ballots as star ratings of one initiative, by voting NFT
+   * (services/vote-ballot-ratings.ts): they count unless that NFT reviewed it later. */
+  ballotRatings: (rfpId: string) => ["ballot_rating_v1", rfpId] as const,
+  allBallotRatings: ["ballot_rating_v1"] as const,
   nonce: (nonce: string) => ["nonce", nonce] as const,
   session: (tokenHash: string) => ["session", tokenHash] as const,
   sessionsByAddr: (addr: string, tokenHash: string) =>

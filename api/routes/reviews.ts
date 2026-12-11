@@ -78,7 +78,7 @@ export function reviewRoutes(deps: Deps) {
     }
     return initiative;
   };
-  const reviewJson = (row: Review, current: boolean) => ({
+  const reviewJson = (row: Review, current: boolean, byBallot = false) => ({
     id: row.id,
     address: row.address,
     tokenId: row.tokenId,
@@ -86,6 +86,8 @@ export function reviewRoutes(deps: Deps) {
     body: row.body,
     createdAt: row.createdAt,
     current,
+    // Its badge's ballot placed the initiative after it: the ballot's stars count.
+    ...(byBallot ? { replacedBy: "ballot" as const } : {}),
   });
 
   /** Every initiative's summary, for the board: { [id]: RatingSummary }. */
@@ -113,8 +115,11 @@ export function reviewRoutes(deps: Deps) {
       db.reviews.ratingsFor(initiative.id),
     ]);
     const current = new Set(ratings.map((x) => x.reviewId));
+    const byBallot = new Set(ratings.filter((x) => x.source === "ballot").map((x) => x.tokenId));
     return c.json({
-      reviews: rows.map((row) => reviewJson(row, current.has(row.id))),
+      reviews: rows.map((row) =>
+        reviewJson(row, current.has(row.id), !current.has(row.id) && byBallot.has(row.tokenId))
+      ),
       summary: summarize(ratings, c.req.query("tokenId")),
     });
   });

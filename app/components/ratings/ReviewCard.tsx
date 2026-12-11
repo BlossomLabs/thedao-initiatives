@@ -43,7 +43,13 @@ export default function ReviewCard(
         </div>
       )}
       <div className="flex flex-wrap items-center gap-3 text-[12px] text-muted">
-        {!r.current && <span>Replaced by a newer review: it no longer counts.</span>}
+        {!r.current && (
+          <span>
+            {r.replacedBy === "ballot"
+              ? "Replaced by this badge’s ballot in the vote: it no longer counts."
+              : "Replaced by a newer review: it no longer counts."}
+          </span>
+        )}
         {mine && (
           <button
             type="button"

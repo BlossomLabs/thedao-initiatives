@@ -3,25 +3,39 @@ import { Star } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { STARS, type Stars as StarCount } from "@shared/ratings";
 
-/** Five stars, the first `value` lit (rounded to whole stars). */
+/** Five stars, the first `value` lit, to the nearest half (averages, and ballots if BALLOT_STARS gives halves). */
 export function StarRow(
   { value, className, size = "size-3.5" }: { value: number; className?: string; size?: string },
 ) {
-  const lit = Math.round(value);
+  const lit = Math.round(value * 2) / 2;
   return (
     <span
       className={cn("inline-flex items-center gap-0.5", className)}
       role="img"
       aria-label={`${value} of 5 stars`}
     >
-      {STARS.map((n) => (
-        <Star
-          key={n}
-          className={cn(size, n <= lit ? "text-dao-amber" : "text-white/20")}
-          fill={n <= lit ? "currentColor" : "none"}
-          aria-hidden="true"
-        />
-      ))}
+      {STARS.map((n) =>
+        n - 0.5 === lit
+          ? (
+            // Half lit: the outline, with a lit star clipped to its left half on top.
+            <span key={n} className="relative inline-flex">
+              <Star className={cn(size, "text-white/20")} fill="none" aria-hidden="true" />
+              <Star
+                className={cn(size, "absolute inset-0 text-dao-amber [clip-path:inset(0_50%_0_0)]")}
+                fill="currentColor"
+                aria-hidden="true"
+              />
+            </span>
+          )
+          : (
+            <Star
+              key={n}
+              className={cn(size, n <= lit ? "text-dao-amber" : "text-white/20")}
+              fill={n <= lit ? "currentColor" : "none"}
+              aria-hidden="true"
+            />
+          )
+      )}
     </span>
   );
 }

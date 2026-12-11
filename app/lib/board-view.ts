@@ -406,7 +406,8 @@ export function groupByRating(
       { key: "none", label: "Not rated yet", hint: `No ${REVIEWER} rated these`, stars: null },
     ]
     : [
-      ...[5, 4, 3, 2, 1].map((n) => ({
+      // 4.5: only if BALLOT_STARS gives a tier half stars (empty sections are not shown).
+      ...[5, 4.5, 4, 3, 2, 1].map((n) => ({
         key: String(n),
         label: plural(n, "star"),
         hint: "",

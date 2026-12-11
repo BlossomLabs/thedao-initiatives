@@ -14,6 +14,8 @@ export interface AdminReview {
   createdAt: number;
   /** The NFT's latest: the one their rating counts. */
   current: boolean;
+  /** Its badge's ballot placed the initiative after it: the ballot's stars count instead. */
+  replacedBy?: "ballot";
 }
 
 // Under "admin": signing out clears them with the other private queries.

@@ -8,7 +8,7 @@ import { usePostReview } from "~/hooks/use-admin-ratings";
 import type { Note } from "~/components/comments/FormFeedback";
 import { COMMENT_BODY_MAX } from "@shared/comments";
 import { inputMax, tooLong } from "@shared/draft/caps";
-import type { RatingSummary, Stars } from "@shared/ratings";
+import { type RatingSummary, type Stars, wholeStars } from "@shared/ratings";
 
 /**
  * A rating being made on the board, under the card or row: the
@@ -23,13 +23,13 @@ export function useRatingDraft(
   },
 ) {
   const post = usePostReview();
-  const [stars, setStars] = useState<Stars | null>(summary.mine);
+  const [stars, setStars] = useState<Stars | null>(wholeStars(summary.mine));
   const [text, setText] = useState("");
   const [writing, setWriting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<Note>(null);
   // A rating saved elsewhere (the comment box) becomes the starting point.
-  useEffect(() => setStars(summary.mine), [summary.mine]);
+  useEffect(() => setStars(wholeStars(summary.mine)), [summary.mine]);
 
   async function submit() {
     const t = text.trim();
@@ -62,7 +62,7 @@ export function useRatingDraft(
     note,
     submit,
     /** The viewer's pick moves the average from the saved one. */
-    preview: stars !== summary.mine,
+    preview: stars !== wholeStars(summary.mine),
   };
 }
 

@@ -6,6 +6,7 @@ import PledgeRequestLink from "./PledgeRequestLink";
 import { LinkButton } from "~/components/ui/Button";
 import RevisionPanel, { type ViewMode } from "~/components/initiative/RevisionBar";
 import KeyFacts from "~/components/initiative/KeyFacts";
+import WithdrawalBox from "~/components/withdrawals/WithdrawalBox";
 import Skeleton from "~/components/ui/Skeleton";
 import { useSession } from "~/context/session";
 import type { Initiative, InitiativePage, Summary } from "~/lib/api-types";
@@ -24,13 +25,15 @@ const noDonations = (r: Initiative) => r.status === "pending" ? DONATE_PENDING :
  * renders them from the API, the submit preview from the draft.
  */
 export function PublicCards(
-  { r, summary, links, donate = noDonations(r), rating, placeholder = false }: {
+  { r, summary, links, donate = noDonations(r), withdrawal, rating, placeholder = false }: {
     r: Initiative;
     summary: Summary;
     /** The links of the text on screen; defaults to the initiative's. */
     links?: string[];
     /** The donate card's body: the widget, or a line saying why there is none. */
     donate?: React.ReactNode;
+    /** The withdrawal box, in place of pledging and donating once donations are returned. */
+    withdrawal?: React.ReactNode;
     /** The rating card, under the key facts (only admins get one for now). */
     rating?: React.ReactNode;
     placeholder?: boolean;
@@ -40,7 +43,7 @@ export function PublicCards(
     <>
       {
         // Pledging comes first, above donating. An archived initiative takes no pledges (#87).
-        r.status !== "archived" && (
+        r.status !== "archived" && !withdrawal && (
           <div className="panel border-[rgba(255,59,56,.35)]">
             <span className="k">Pledge to this initiative</span>
             <p className="m-0 small dim">
@@ -50,10 +53,12 @@ export function PublicCards(
           </div>
         )
       }
-      <div className="panel border-[rgba(92,183,90,.35)] shadow-[0_0_34px_rgba(92,183,90,.07)]">
-        <span className="k">Donate to this initiative</span>
-        {typeof donate === "string" ? <p className="m-0 small">{donate}</p> : donate}
-      </div>
+      {withdrawal || (
+        <div className="panel border-[rgba(92,183,90,.35)] shadow-[0_0_34px_rgba(92,183,90,.07)]">
+          <span className="k">Donate to this initiative</span>
+          {typeof donate === "string" ? <p className="m-0 small">{donate}</p> : donate}
+        </div>
+      )}
       {placeholder
         ? <Skeleton className="h-28" />
         : <KeyFacts r={r} summary={summary} links={links} />}
@@ -74,8 +79,8 @@ export function PublicCards(
         </div>
       )}
       {
-        // An archived initiative has no next step (#87).
-        r.status !== "archived" && (
+        // An archived initiative has no next step (#87), nor one whose donations go back.
+        r.status !== "archived" && !withdrawal && (
           <>
             <div className="panel">
               <span className="k">What happens next</span>
@@ -117,6 +122,7 @@ export default function SideCards(
         r={r}
         summary={page.summary}
         links={links}
+        withdrawal={page.returning && <WithdrawalBox slug={r.slug} />}
         placeholder={placeholder}
         rating={(r.status === "approved" || r.status === "archived") && (
           <RatingCard initiativeId={r.id} canRate={r.status === "approved"} />

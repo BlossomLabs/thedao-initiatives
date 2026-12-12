@@ -29,10 +29,13 @@ export default function PledgeSupportForm(
   },
 ) {
   const { data, isPending, isError, refetch } = useBoard();
-  const initiatives = useMemo(() =>
-    (data?.cards ?? []).map((c) => c.initiative)
-      .filter((i) => i.status === "approved")
-      .sort((a, b) => a.title.localeCompare(b.title)), [data]);
+  const initiatives = useMemo(
+    () =>
+      (data?.cards ?? []).filter((c) => !c.returning).map((c) => c.initiative)
+        .filter((i) => i.status === "approved")
+        .sort((a, b) => a.title.localeCompare(b.title)),
+    [data],
+  );
   const [initiative, setInitiative] = useState<CardInitiative | null>(null);
   const [search, setSearch] = useState("");
   const [amount, setAmount] = useState(

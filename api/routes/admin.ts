@@ -1478,6 +1478,9 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
 
   r.post("/initiatives/:id/pledges", async (c) => {
     const initiative = await initiativeOr404(c.req.param("id"), true);
+    if (initiative.withdrawalsOpen) {
+      throw new HttpError(409, "Its withdrawals are open: it takes no more pledges.");
+    }
     const chainAt = await pledges.onChainFor(initiative);
     const { patch, status, signed, awaiting } = await readPledge(
       c,

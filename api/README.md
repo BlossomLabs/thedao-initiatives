@@ -225,6 +225,15 @@ The account watchlist: `GET /api/watchlist` (the account's `{ids}`, 404 when it 
 `PUT /api/watchlist/:id` and `DELETE /api/watchlist/:id` (add or remove one; 404 when the account
 has no list). The writes share a limit of 60 per minute per account.
 
+Donor withdrawals: `GET /api/withdrawals` (the contract, deadline and pause; `contract: null` until
+it is deployed), `GET /api/withdrawals/:address` (plus the wallet's donations to take back, with
+proofs, what was paid and what was given; public like the chain, 503 when the chain can't be read),
+`POST /api/withdrawals/gifts` (`{slug, address, signedAt, signature}` over `giftMessage` in
+`shared/withdrawals.ts`; 20 per hour per IP). Donors see an initiative here once an admin opened it:
+`POST /api/admin/withdrawals/:id` (`{open}`; needs the Safe ready to pay everyone).
+`GET /api/admin/withdrawals` lists the initiatives with trees on-chain, and every gift with what is
+left to pay.
+
 Admin (`/api/admin/...`): `GET todo` (the dashboard's first paint: pending submissions, waiting
 edits, moderation queues and an index of every initiative, from KV only), `GET status` (Safe API,
 chain and signer snapshots, no live chain call), `GET initiatives` (the full table, card summaries

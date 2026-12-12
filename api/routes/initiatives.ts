@@ -284,8 +284,10 @@ export function initiativeRoutes(deps: Deps) {
       swaps: swapsJson(rows.filter((d) => d.status === "swap"), decimalsOf),
       funded: Boolean(initiative.goalUsd && summary.total >= initiative.goalUsd),
       donationsEnabled: Boolean(
-        tokensUsable(chainState) && initiative.safeAddress && initiative.status === "approved",
+        tokensUsable(chainState) && initiative.safeAddress && initiative.status === "approved" &&
+          !initiative.withdrawalsOpen,
       ),
+      returning: Boolean(initiative.withdrawalsOpen),
       ledger: paused && ledger ? { ...ledger, refreshDue: false } : ledger,
     });
   });

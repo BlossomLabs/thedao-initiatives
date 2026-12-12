@@ -57,6 +57,9 @@ export interface Initiative {
   videos?: Video[];
   /** IPFS CID of their thumbnail; "" or absent for none. */
   videoThumbnail?: string;
+  /** An admin opened withdrawals (Admin → Donor withdrawals): the vote did not fund it and
+   * its donors take their donations back, so it takes no more money. Absent: not open. */
+  withdrawalsOpen?: boolean;
   /** Structured body (submission redesign, Sep 2026): one answer per section
    * of the type, milestone rows, links. A structured row stores `details: ""`
    * (structured XOR details, enforced by `revise`). Rows written before it

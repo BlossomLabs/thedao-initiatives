@@ -27,6 +27,7 @@ export const BACKUP_PREFIXES = [
   "donation",
   "donation_association",
   "donation_by_tx",
+  "donor_gift",
   "meta",
   "nft_rating_v1",
   "nft_review_v1",

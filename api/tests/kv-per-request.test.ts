@@ -126,7 +126,13 @@ Deno.test("per request: public reads polled by open pages read no session, signe
   const auth = { authorization: `Bearer ${token}`, origin: "http://localhost:5173" };
   const sessionReads = () => use.read.filter((k) => k.startsWith("session"));
   for (
-    const path of ["/api/board/settings", "/api/vote/round", "/api/vote/manifest", "/api/board"]
+    const path of [
+      "/api/board/settings",
+      "/api/vote/round",
+      "/api/vote/manifest",
+      "/api/board",
+      `/api/withdrawals/${PLAIN}`,
+    ]
   ) {
     reset();
     const res = await req(path, { headers: auth });

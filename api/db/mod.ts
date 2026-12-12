@@ -7,6 +7,7 @@ import { donationsRepo } from "./donations.ts";
 import { commentsRepo } from "./comments.ts";
 import { profilesRepo } from "./profiles.ts";
 import { watchlistsRepo } from "./watchlists.ts";
+import { giftsRepo } from "./gifts.ts";
 import { reviewsRepo } from "./reviews.ts";
 import { sessionsRepo } from "./sessions.ts";
 import { rateLimiter, type RateLimiterOptions } from "./ratelimit.ts";
@@ -45,6 +46,7 @@ export function createDb(
     comments: commentsRepo(kv, now, read),
     profiles: profilesRepo(kv, now),
     watchlists: watchlistsRepo(kv, now),
+    gifts: giftsRepo(kv),
     reviews: reviewsRepo(kv, now),
     sessions: sessionsRepo(kv, now),
     meta: metaRepo(kv, now, read),

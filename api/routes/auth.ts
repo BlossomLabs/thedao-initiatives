@@ -8,6 +8,7 @@ import { auditContext } from "../services/audit.ts";
 import { verifySiwe } from "../chain/siwe.ts";
 import { MAX_CONTRACT_SIGNATURE_BYTES } from "../chain/sign.ts";
 import { displayProfile } from "../services/profile.ts";
+import { hasWithdrawals } from "../services/withdrawals.ts";
 import { clearSessionCookie, setSessionCookie } from "../lib/session-cookie.ts";
 import {
   CHAIN_ID,
@@ -29,16 +30,18 @@ export function authRoutes(deps: Deps) {
 
   /** What /me tells about an account beyond its session (also sent by /verify). */
   async function accountOf(address: string) {
-    const [p, hasWatchlist, isBadgeHolder] = await Promise.all([
+    const [p, hasWatchlist, isBadgeHolder, withdrawals] = await Promise.all([
       displayProfile(deps, address),
       db.watchlists.has(address),
       // The same check that tags comments EXPERT (cached an hour); a chain error reads as "no badge".
       deps.chain.hasBadge(address).catch(() => false),
+      hasWithdrawals(deps, address),
     ]);
     return {
       isBadgeHolder,
       ...p,
       hasWatchlist,
+      hasWithdrawals: withdrawals,
     };
   }
 

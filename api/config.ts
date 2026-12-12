@@ -55,6 +55,9 @@ export const DEFAULT_RPC_ENDPOINTS = [
   "https://eth.drpc.org",
 ];
 
+/** Hosts that serve /ipfs/<cid>, for files checked against their CID (lib/ipfs.ts). */
+export const IPFS_GATEWAYS = ["ipfs.blossom.software", "gateway.pinata.cloud", "ipfs.io"];
+
 export const SUBMISSIONS_PER_HOUR_PER_IP = 5;
 export const REVISIONS_PER_HOUR_PER_ADDRESS = 20;
 /** Backer logos pinned before a submission (POST /api/uploads/logo). */

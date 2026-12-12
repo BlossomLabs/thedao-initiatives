@@ -1,7 +1,8 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { VoteEnvironmentContext } from "~/lib/vote-round";
+import { item, token, withdrawals } from "~/components/withdrawals/fixtures";
 import TopBar from "./TopBar";
 
 const state = vi.hoisted(() => ({
@@ -9,6 +10,8 @@ const state = vi.hoisted(() => ({
   badges: [7] as number[],
   /** The most initiatives new to a badge since its last send, as /api/vote/mine says. */
   fresh: 0,
+  /** What the wallet can withdraw, as /api/withdrawals says. */
+  withdrawals: undefined as import("@shared/withdrawals").Withdrawals | undefined,
 }));
 vi.mock("~/components/wallet/ConnectButton", () => ({ default: () => null }));
 vi.mock("~/components/wallet/WatchlistOfferSlot", () => ({ default: () => null }));
@@ -16,6 +19,10 @@ vi.mock("~/context/session", () => ({ useSession: () => ({ session: { address: "
 vi.mock("~/hooks/use-vote", () => ({
   useMyBadges: () => ({ data: state.badges }),
   useBallotNews: () => ({ data: state.fresh }),
+}));
+vi.mock("~/hooks/use-withdrawals", () => ({
+  useDonorAddress: () => "0x1",
+  useWithdrawals: () => ({ data: state.withdrawals }),
 }));
 vi.mock("~/lib/vote-round", async (orig) => ({
   ...(await orig<typeof import("~/lib/vote-round")>()),
@@ -28,6 +35,7 @@ afterEach(() => {
   state.deployed = true;
   state.badges = [7];
   state.fresh = 0;
+  state.withdrawals = undefined;
 });
 
 const mount = (path: string, env: "production" | "test" = "production") =>
@@ -98,4 +106,31 @@ it("My ballot carries how many initiatives are new since the ballot was sent", (
 it("no chip with nothing new", () => {
   mount("/vote");
   expect(desktop().getByRole("link", { name: "My ballot" })).toBeInTheDocument();
+});
+
+it("links to the withdrawals of a wallet with donations to take back, and counts them", () => {
+  mount("/");
+  expect(desktop().queryByRole("link", { name: /Withdrawals/ })).toBeNull();
+  cleanup();
+  const far = { deadline: Date.now() / 1000 + 1000 };
+  state.withdrawals = withdrawals({
+    ...far,
+    items: [
+      item(),
+      item({ slug: "b" }),
+      item({ slug: "c", tokens: [token({ status: "withdrawn" })] }),
+    ],
+  });
+  mount("/");
+  expect(desktop().getByRole("link", { name: /^Withdrawals\s*2\s*to decide$/ })).toHaveAttribute(
+    "href",
+    "/withdrawals",
+  );
+  cleanup();
+  state.withdrawals = withdrawals({
+    ...far,
+    items: [item({ tokens: [token({ status: "withdrawn" })] })],
+  });
+  mount("/");
+  expect(desktop().getByRole("link", { name: "Withdrawals" })).toBeInTheDocument();
 });

@@ -66,6 +66,7 @@ contract HostileReadsTest is Test {
         blob = new BlobToken();
         round.registerCurrency(address(blob), address(0));
         for (uint256 i; i < M; ++i) {
+            // forge-lint: disable-next-line(unsafe-typecast)
             round.addInitiative(address(uint160(0x10000 + i)), 100_000e6, false, 0);
         }
         round.mint(voter, 1);

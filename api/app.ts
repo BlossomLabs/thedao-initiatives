@@ -23,6 +23,7 @@ import { supportRoutes } from "./routes/support.ts";
 import { adminRoutes } from "./routes/admin.ts";
 import { cspRoutes } from "./routes/csp.ts";
 import { reviewRoutes } from "./routes/reviews.ts";
+import { withdrawalAdminRoutes, withdrawalRoutes } from "./routes/withdrawals.ts";
 import { watchlistRoutes } from "./routes/watchlist.ts";
 import { healthRoutes } from "./routes/health.ts";
 import { uploadRoutes } from "./routes/uploads.ts";
@@ -55,6 +56,7 @@ const NO_CARD_WRITES = [
   "/api/ai-categories",
   "/api/support",
   "/api/watchlist",
+  "/api/withdrawals/",
   "/api/vote/ballot",
   "/api/vote/gas",
   "/api/vote-test/",
@@ -230,6 +232,7 @@ export function createApp(
   app.route("/api/donate", donateRoutes(deps));
   app.route("/api/uploads", uploadRoutes(deps));
   app.route("/api/watchlist", watchlistRoutes(deps));
+  app.route("/api/withdrawals", withdrawalRoutes(deps));
   app.route("/api/vote", votes);
   app.route("/api/vote-test", testVotes);
   app.route("/api", profileRoutes(deps));
@@ -237,6 +240,7 @@ export function createApp(
   app.route("/api", aiRoutes(deps));
   app.route("/api", supportRoutes(deps));
   app.route("/api/admin/audit", auditRoutes(deps));
+  app.route("/api/admin/withdrawals", withdrawalAdminRoutes(deps));
   app.route("/api/reviews", reviewRoutes(deps));
   app.route("/api/admin", adminRoutes(deps, votes.replay));
   // Reuse only vote administration and its auth middleware, never unrelated admin actions.

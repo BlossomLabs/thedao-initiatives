@@ -1,7 +1,18 @@
 import { receiptTransactionError } from "@shared/support";
 
+const SUPPORT_REQUEST = "thedao:support-request";
 const RECEIPT_REQUEST = "thedao:receipt-request";
 const PLEDGE_REQUEST = "thedao:pledge-request";
+
+/** Opens the Support panel on its list of topics. */
+export function openSupport(): void {
+  globalThis.dispatchEvent(new Event(SUPPORT_REQUEST));
+}
+
+export function onSupportRequest(open: () => void): () => void {
+  globalThis.addEventListener(SUPPORT_REQUEST, open);
+  return () => globalThis.removeEventListener(SUPPORT_REQUEST, open);
+}
 
 /** Opens the pledge form, on an initiative and with an amount (whole USD) when given. */
 export function openPledgeRequest(initiativeId?: string, amountUsd?: number): void {

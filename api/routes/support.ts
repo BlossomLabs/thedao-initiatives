@@ -114,7 +114,9 @@ export function supportRoutes(deps: Deps) {
     if (pledge) {
       const initiativeId = capped(body.initiativeId, 100, "The initiative ID");
       const initiative = initiativeId ? await db.initiatives.get(initiativeId) : null;
-      if (!initiative || initiative.status !== "approved") {
+      if (
+        !initiative || initiative.status !== "approved" || initiative.withdrawalsOpen
+      ) {
         throw new HttpError(400, "select an available initiative");
       }
       const amount = parsePledgeAmount(body.pledgeAmount);

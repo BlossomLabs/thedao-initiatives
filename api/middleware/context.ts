@@ -48,6 +48,8 @@ export interface Deps {
   /** Production resolver, or the environment resolver in a scoped request.
    * Wins over the fixed test dependency `vote`; use `currentVote(deps)`. */
   voteRound?: VoteRoundResolver;
+  /** The refund contract and its trees (services/withdrawals.ts); absent until deployed. */
+  withdrawals?: import("../services/withdrawals.ts").WithdrawalsData | null;
   /** Handed work a request starts but doesn't wait for (the vote's gap to the next
    * tier). Absent, it just runs; tests collect it so they can wait for it. */
   background?: (work: Promise<unknown>) => void;

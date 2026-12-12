@@ -73,6 +73,7 @@ contract CorrectionsTest is Fixture {
         MockToken token = new MockToken(6);
         uint256 id = ballots.registerCurrency(address(token), address(0));
         token.mint(INITIATIVE_A, 100e6);
+        // forge-lint: disable-next-line(unsafe-typecast)
         ballots.setPledge(bytes32("pledge"), 0, id, 50e6);
         ballots.setCurrency(id, address(0), true);
         (uint256 donated, uint256 pledged,,) = ballots.initiativeUsd(0);
@@ -81,6 +82,7 @@ contract CorrectionsTest is Fixture {
         (donated, pledged) = ballots.initiativeCurrencyAmounts(0, id);
         assertEq(donated + pledged, 150e6);
         vm.expectRevert(RoundAccounting.InvalidCurrency.selector);
+        // forge-lint: disable-next-line(unsafe-typecast)
         ballots.setPledge(bytes32("new"), 0, id, 1);
         ballots.setCurrency(id, address(0), false);
         (donated, pledged,,) = ballots.initiativeUsd(0);
@@ -110,6 +112,7 @@ contract CorrectionsTest is Fixture {
         vm.warp(ballots.hardDeadline());
         ballots.setGroupName(group, "corrected");
         ballots.setBaseURI("ipfs://corrected/");
+        // forge-lint: disable-next-line(unsafe-typecast)
         assertEq(ballots.groupName(group), bytes32("corrected"));
         assertEq(ballots.initiative(0).groups, 1);
         assertEq(ballots.tokenURI(1), "ipfs://corrected/1");

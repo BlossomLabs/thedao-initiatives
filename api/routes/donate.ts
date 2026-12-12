@@ -76,6 +76,12 @@ export function donateRoutes(deps: Deps) {
     if (!initiative || initiative.status !== "approved" || !initiative.safeAddress) {
       throw new HttpError(404, "not found");
     }
+    if (initiative.withdrawalsOpen) {
+      throw new HttpError(
+        409,
+        "The vote did not fund this initiative: it takes no more donations.",
+      );
+    }
     await assertInitiativeIdentity(db, initiative.slug, initiative, body.initiativeId);
     if (typeof body.recipient !== "string" || !addrEq(body.recipient, initiative.safeAddress)) {
       throw new HttpError(409, "Donation address changed. Refresh the page before continuing.");

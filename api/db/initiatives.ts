@@ -73,6 +73,7 @@ export const CARD_FIELDS = [
   "createdAt",
   "approvedAt",
   "pendingRevision",
+  "withdrawalsOpen",
 ] as const;
 export type CardRow = Pick<Initiative, typeof CARD_FIELDS[number]>;
 export function cardRow(r: Initiative): CardRow {
@@ -395,6 +396,7 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
     "affiliations",
     "videos",
     "videoThumbnail",
+    "withdrawalsOpen",
   ]);
 
   /** Patch allowed fields; keeps the Safe index in step. `allow` sees the row

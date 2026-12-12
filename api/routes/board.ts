@@ -47,6 +47,8 @@ export interface Card {
   logos: { company: string; logoUrl: string; url: string }[];
   funded: boolean;
   donationsEnabled: boolean;
+  /** An admin opened its withdrawals (`withdrawalsOpen`): it takes no more money. */
+  returning?: boolean;
   /** Where it stands for TheDAO's vote; only while the vote display is on. "closed": past
    * the deadline to qualify and not on the ballot, so Open for funding only. */
   vote?: ReturnType<typeof voteState>["kind"] | "ballot" | "closed";
@@ -171,7 +173,10 @@ export async function buildCard(
         url: p.url,
       })),
     funded: Boolean(r.goalUsd && summary.total >= r.goalUsd),
-    donationsEnabled: Boolean(tokensOk && r.safeAddress && r.status === "approved"),
+    donationsEnabled: Boolean(
+      tokensOk && r.safeAddress && r.status === "approved" && !r.withdrawalsOpen,
+    ),
+    ...(r.withdrawalsOpen ? { returning: true } : {}),
   };
 }
 
@@ -327,7 +332,9 @@ export async function patchBoardData(
         pct: pctOf(summary.total, x.goalUsd),
         ledger: x.safeAddress ? logsLedger(x.safeAddress, ledgers.scan) : null,
         funded: Boolean(x.goalUsd && summary.total >= x.goalUsd),
-        donationsEnabled: Boolean(tokensOk && x.safeAddress && x.status === "approved"),
+        donationsEnabled: Boolean(
+          tokensOk && x.safeAddress && x.status === "approved" && !c.returning,
+        ),
       };
     })),
   );

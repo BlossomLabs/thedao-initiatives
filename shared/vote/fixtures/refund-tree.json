@@ -1,0 +1,48 @@
+{
+  "slug": "thatsrekt-evm-exploit-alerts-for-the-public-good",
+  "safe": "0x558f33FeE0B02F1799B2EC7ba4A414b587A8271c",
+  "token": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+  "symbol": "WETH",
+  "id": null,
+  "wrapWei": "91854050000000000",
+  "leaves": [
+    {
+      "index": 0,
+      "account": "0xBcbC63d0841811f403fBb04CFA164806Bf189051",
+      "amount": "1854050000000000",
+      "proof": [
+        "0x595b5201831de2aa2e7630eeb047abd27ab75c690c5c11b8080c3542fc71cf28"
+      ],
+      "donations": [
+        "0xaa"
+      ],
+      "note": ""
+    },
+    {
+      "index": 1,
+      "account": "0x59E4DBc95BD312A882Bb36b7f3E8298682340679",
+      "amount": "90000000000000000",
+      "proof": [
+        "0x232e51c0b32d74a42fced8e42024ae4e1eb83f722911caf8f3e1f63b337a4297",
+        "0x97087b47ebcec8b2eb31d69252668bebccdf6873957e5caf19ee061f1c5e9372"
+      ],
+      "donations": [
+        "0xaa"
+      ],
+      "note": ""
+    },
+    {
+      "index": 2,
+      "account": "0xFcA8b2F5631FDc59De5dC17dF9bc58427768694f",
+      "amount": "7",
+      "proof": [
+        "0x72d20f5b0d698b81a13ac996b85b9b8c9b35b419591e06f36c163a4989cfb64b",
+        "0x97087b47ebcec8b2eb31d69252668bebccdf6873957e5caf19ee061f1c5e9372"
+      ],
+      "donations": [],
+      "note": ""
+    }
+  ],
+  "root": "0x15a4e96ec5947f973c787a80b7abe48d3b67f175c01783b4a1ded69820cd551c",
+  "total": "91854050000000007"
+}

@@ -28,6 +28,7 @@ contract GasTest is Test {
         round.registerCurrency(address(usdc), address(0));
         round.registerCurrency(address(eurc), address(new MockFeed(8, 1.08e8)));
         for (uint256 i; i < M; ++i) {
+            // forge-lint: disable-next-line(unsafe-typecast)
             address a = address(uint160(0x10000 + i));
             round.addInitiative(a, 100_000e6, false, 0);
             vm.deal(a, 1 ether);

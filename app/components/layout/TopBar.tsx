@@ -6,6 +6,8 @@ import Pop from "~/components/ui/Pop";
 import WatchlistOfferSlot from "~/components/wallet/WatchlistOfferSlot";
 import { useSession } from "~/context/session";
 import { useBallotNews, useMyBadges } from "~/hooks/use-vote";
+import { useDonorAddress, useWithdrawals } from "~/hooks/use-withdrawals";
+import { standing } from "@shared/withdrawals";
 import NewCount from "~/components/vote/NewCount";
 import { useRound, useRoundLoaded, useVoteBase } from "~/lib/vote-round";
 import { roundDeployed } from "../../../shared/vote/manifest";
@@ -35,6 +37,8 @@ type NavItem = {
   active?: (path: string) => boolean;
   /** My ballot: how many initiatives are new since the ballot was last sent. */
   fresh?: number;
+  /** Withdrawals: how many initiatives still wait for a decision. */
+  count?: number;
 };
 
 const LINKS: NavItem[] = [
@@ -70,10 +74,21 @@ function useVoteLinks(): NavItem[] {
   ];
 }
 
+/** Withdrawals, once the visitor's wallet has a donation to take back (or had one). */
+function useWithdrawalLinks(): NavItem[] {
+  const address = useDonorAddress();
+  const { data } = useWithdrawals(address, { enabled: Boolean(address) });
+  if (!data?.items.length) return [];
+  const now = Date.now() / 1000;
+  const count = data.items.filter((w) => standing(w, data.deadline, now).state === "open").length;
+  return [{ to: "/withdrawals", label: "Withdrawals", count }];
+}
+
 /** The site's links, then the vote's (in the full app; the static shell has no vote). */
 function NavLinks({ render }: { render: (l: NavItem) => React.ReactNode }) {
   const vote = useVoteLinks();
-  return <>{[...LINKS, ...vote].map(render)}</>;
+  const withdrawals = useWithdrawalLinks();
+  return <>{[...LINKS, ...vote, ...withdrawals].map(render)}</>;
 }
 
 const Fallback = () => (
@@ -115,6 +130,14 @@ export default function TopBar({ staticShell }: { staticShell?: boolean }) {
     <>
       {l.label}
       {l.fresh ? <NewCount n={l.fresh} className="ml-1.5 align-[1px]" /> : null}
+      {l.count
+        ? (
+          <span className="tnum ml-1.5 inline-block min-w-[18px] rounded-full bg-white/[.18] px-1.5 py-px text-center text-[11px] font-semibold text-white">
+            {l.count}
+            <span className="sr-only">to decide</span>
+          </span>
+        )
+        : null}
     </>
   );
   const item = (l: NavItem, style: typeof link) =>

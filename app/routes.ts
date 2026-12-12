@@ -8,6 +8,7 @@ export default [
   route("submit", "routes/submit.tsx"),
   route("submit/thanks", "routes/submitted.tsx"),
   route("mine", "routes/mine.tsx"),
+  route("withdrawals", "routes/withdrawals.tsx"),
   route("sessions", "routes/sessions.tsx"),
   // Each ballot has two pages: the one that counts (its path), and the editor (/edit).
   // One route each, so going between them keeps the page (and an example's send).
@@ -26,6 +27,7 @@ export default [
     index("routes/admin.dashboard.tsx"),
     route("initiatives/:slug", "routes/admin.initiative.tsx"),
     route("leads", "routes/admin.leads.tsx"),
+    route("withdrawals", "routes/admin.withdrawals.tsx", { id: "admin-withdrawals" }),
     route("maintenance", "routes/admin.maintenance.tsx"),
     route("vote", "routes/admin.vote.tsx"),
     route("vote-test", "routes/admin.vote.tsx", { id: "admin-test-vote" }),

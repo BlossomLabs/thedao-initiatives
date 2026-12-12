@@ -15,5 +15,7 @@ build
 .superpowers/
 # The old paper codes printed for test votes (kept locally, never committed)
 vote-codes/
+# The donors' claim trees (claims-deploy --publish puts them on IPFS, --pull gets them back)
+vote/claims/trees/
 # vote-sim's per-round logs and voter lists (addresses only; keys come from the seed)
 vote-sim/

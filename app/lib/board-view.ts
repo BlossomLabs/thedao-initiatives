@@ -182,8 +182,8 @@ type Facet = "type" | "status" | "cats" | "q";
 export function matches(c: Card, v: BoardView, skip?: Facet, watched?: string[]): boolean {
   if (v.watchlist && watched && !watched.includes(c.initiative.id)) return false;
   if (skip !== "type" && v.type !== "all" && c.initiative.type !== v.type) return false;
-  if (skip !== "status" && v.status === "open" && c.funded) return false;
-  if (skip !== "status" && v.status === "funded" && !c.funded) return false;
+  if (skip !== "status" && v.status === "open" && fundedOrVoted(c)) return false;
+  if (skip !== "status" && v.status === "funded" && !fundedOrVoted(c)) return false;
   // Qualified for the vote: past the vote floor (on the ballot counts). The cards carry it
   // only while the display is on. Past the deadline to qualify ("closed") only the ballot is.
   if (
@@ -348,10 +348,11 @@ export const fullyFunded = (c: Card, votePct = 0): boolean => {
   return goal > 0 && (c.summary.total / goal) * 100 + votePct >= 100 - 1e-6;
 };
 
-/** Fully funded, or funded by the vote: a tier gave it its share (`tier` with a vote share
- * above 0), even if what was raised has since dipped under the goal (a price move). */
+/** Fully funded, or funded by the vote: a saved award or a result tier with a positive
+ * vote share, even if what was raised has since dipped under the goal (a price move). */
 export const fundedOrVoted = (c: Card, votePct = 0, tier?: Tier): boolean =>
-  fullyFunded(c, votePct) || (Boolean(tier) && votePct > 0);
+  fullyFunded(c, votePct) || Boolean(c.voteAward && BigInt(c.voteAward.micro) > 0n) ||
+  (Boolean(tier) && votePct > 0);
 
 export type FundingSection = "funded" | "ballot" | "qualified" | "open";
 

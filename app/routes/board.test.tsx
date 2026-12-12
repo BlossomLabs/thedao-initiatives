@@ -463,6 +463,38 @@ it.each(["/", "/?view=cards"])(
   },
 );
 
+it.each(["/", "/?view=cards"])(
+  "funding search includes vote recipients in Fully funded and excludes them from Open for funding, in %s",
+  async (url) => {
+    moreFlags.value = { voteClosed: true };
+    cards[0].voteAward = { tier: "S", micro: "400000000" };
+    at(url);
+    await screen.findAllByText("Beta wallets");
+    const search = screen.getByRole("searchbox", { name: /Search initiatives/ });
+
+    fireEvent.change(search, { target: { value: "funding:funded" } });
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: /looking for funding/i })).toHaveTextContent(
+        "1 of 3 initiatives",
+      )
+    );
+    expect(screen.getAllByText("Alpha fuzzing")).not.toHaveLength(0);
+    expect(screen.queryByText("Beta wallets")).toBeNull();
+    expect(screen.queryByText("Gamma opsec")).toBeNull();
+    expect(screen.queryByText(/No Initiatives match/)).toBeNull();
+
+    fireEvent.change(search, { target: { value: "funding:open" } });
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: /looking for funding/i })).toHaveTextContent(
+        "2 of 3 initiatives",
+      )
+    );
+    await screen.findAllByText("Beta wallets");
+    expect(screen.queryByText("Alpha fuzzing")).toBeNull();
+    expect(screen.getAllByText("Gamma opsec")).not.toHaveLength(0);
+  },
+);
+
 it("past the latest the real vote could end, no card is on the ballot, even if the board says so", async () => {
   moreFlags.value = { vote: { show: true, floorPct: 25, capUsd: 200_000, qualifyBy: null } };
   flagRound.value = { kind: "real", chainId: 1, contract: "0x1", opensAt: 1, closesAt: 2 };

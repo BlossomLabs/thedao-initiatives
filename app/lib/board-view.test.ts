@@ -397,6 +397,35 @@ describe("Qualified for the vote filter", () => {
   });
 });
 
+describe("funding filters after the vote", () => {
+  it("counts awards in every tier as funded, even when current support has dipped below the goal", () => {
+    const awarded = (["S", "A", "B"] as const).map((tier) => ({
+      ...card(`${tier}-Tier recipient`, { cats: ["opsec"], raised: 20_000 }),
+      vote: "closed" as const,
+      voteAward: { tier, micro: "70000000000" },
+    }));
+    const funded = card("Community funded", { cats: ["opsec"], raised: 100_000 });
+    const open = card("Still raising", { type: "rfp", cats: ["defi"], raised: 20_000 });
+    const zeroAward: Card = {
+      ...card("No award", { type: "rfp", cats: ["defi"] }),
+      voteAward: { tier: "B", micro: "0" },
+    };
+    const cards = [...awarded, funded, open, zeroAward];
+    const view = { ...DEFAULT_VIEW, sort: "recommended" as const, status: "funded" as const };
+
+    expect(applyView(cards, view)).toEqual([...awarded, funded]);
+    expect(applyView(cards, { ...view, status: "open" })).toEqual([open, zeroAward]);
+    expect(facetCounts(cards, view)).toMatchObject({
+      type: { all: 4, grant: 4, rfp: 0 },
+      cats: { opsec: 4, defi: 0 },
+    });
+    expect(groupByFunding(cards)).toEqual([
+      { key: "funded", cards: [...awarded, funded] },
+      { key: "open", cards: [open, zeroAward] },
+    ]);
+  });
+});
+
 describe("On the ballot filter", () => {
   const below = { ...card("Below"), vote: "below" as const };
   const past = { ...card("Past"), vote: "eligible" as const };

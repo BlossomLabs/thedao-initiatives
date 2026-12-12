@@ -1,0 +1,24 @@
+load contracts
+load sim
+
+# vote/contracts/DonorClaims.sol, its OpenZeppelin imports pinned to one npm version.
+set $build @contracts:solidity("ipfs://bafkreigeuztenn7xrk4twiumdk5h7nqzwqmhlouzdhgrqh45fqxl72r4vi" version:0.8.28 runs:200 evm:cancun via-ir:true contract:DonorClaims)
+
+# Rehearsal on a fork: deploy, check the roles, check the source verifies.
+sim:fork (
+  contracts:deploy $claims $build --constructor "constructor(address,address[],address,uint64)" --constructor-args [0x558f33FeE0B02F1799B2EC7ba4A414b587A8271c [0xf632Ce27Ea72deA30d30C1A9700B6b3bCeAA05cF 0x839395e20bbB182fa440d08F850E6c7A8f6F0780] 0x5256d6d94eD14667fa1661a99F5B142B1e051B8e 1817078400]
+  sim:expect @bool(@get($claims "hasRole(bytes32,address)(bool)" 0x0000000000000000000000000000000000000000000000000000000000000000 0x558f33FeE0B02F1799B2EC7ba4A414b587A8271c) == true)
+  sim:expect @bool(@get($claims "hasRole(bytes32,address)(bool)" 0x65d7a28e3265b37a6474929f336521b332c1681b933f6cb9f3376673440d862a 0xf632Ce27Ea72deA30d30C1A9700B6b3bCeAA05cF) == true)
+  sim:expect @bool(@get($claims "hasRole(bytes32,address)(bool)" 0x65d7a28e3265b37a6474929f336521b332c1681b933f6cb9f3376673440d862a 0x839395e20bbB182fa440d08F850E6c7A8f6F0780) == true)
+  sim:expect @bool(@get($claims "hasRole(bytes32,address)(bool)" 0x0000000000000000000000000000000000000000000000000000000000000000 @me) == false)
+  sim:expect @bool(@get($claims "hasRole(bytes32,address)(bool)" 0x65d7a28e3265b37a6474929f336521b332c1681b933f6cb9f3376673440d862a @me) == false)
+  sim:expect @bool(@get($claims "sweepRecipient()(address)") == 0x5256d6d94eD14667fa1661a99F5B142B1e051B8e)
+  sim:expect @bool(@get($claims "deadline()(uint64)") == 1817078400)
+  sim:expect @bool(@get($claims "treeCount()(uint256)") == 0)
+  contracts:verify $claims --source $build --constructor "constructor(address,address[],address,uint64)" --constructor-args [0x558f33FeE0B02F1799B2EC7ba4A414b587A8271c [0xf632Ce27Ea72deA30d30C1A9700B6b3bCeAA05cF 0x839395e20bbB182fa440d08F850E6c7A8f6F0780] 0x5256d6d94eD14667fa1661a99F5B142B1e051B8e 1817078400]
+)
+
+# The real deployment, then the source on Etherscan.
+contracts:deploy $claims $build --constructor "constructor(address,address[],address,uint64)" --constructor-args [0x558f33FeE0B02F1799B2EC7ba4A414b587A8271c [0xf632Ce27Ea72deA30d30C1A9700B6b3bCeAA05cF 0x839395e20bbB182fa440d08F850E6c7A8f6F0780] 0x5256d6d94eD14667fa1661a99F5B142B1e051B8e 1817078400]
+print $claims
+contracts:verify $claims --source $build --constructor "constructor(address,address[],address,uint64)" --constructor-args [0x558f33FeE0B02F1799B2EC7ba4A414b587A8271c [0xf632Ce27Ea72deA30d30C1A9700B6b3bCeAA05cF 0x839395e20bbB182fa440d08F850E6c7A8f6F0780] 0x5256d6d94eD14667fa1661a99F5B142B1e051B8e 1817078400]

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "~/lib/api";
 import ConnectButton from "./ConnectButton";
 import { glowBadge } from "~/lib/badge-glow";
+import { item, withdrawals } from "~/components/withdrawals/fixtures";
 
 const ME = "0x1111111111111111111111111111111111111111";
 const round = vi.hoisted(() => ({ contract: "0x1000000000000000000000000000000000000001" }));
@@ -13,7 +14,7 @@ vi.mock("~/lib/vote-round", async (original) => ({
   useRoundLoaded: () => true,
 }));
 const navigate = vi.fn();
-const me = vi.hoisted(() => ({ isBadgeHolder: false }));
+const me = vi.hoisted(() => ({ isBadgeHolder: false, hasWithdrawals: false }));
 
 vi.mock("../../../shared/vote/manifest", async (original) => {
   const m = await original<typeof import("../../../shared/vote/manifest")>();
@@ -72,6 +73,7 @@ beforeEach(() => {
   vi.mocked(api).mockReset();
   navigate.mockReset();
   me.isBadgeHolder = false;
+  me.hasWithdrawals = false;
   who.avatarFromBadge = false;
 });
 afterEach(cleanup);
@@ -126,4 +128,34 @@ it("a ballot of theirs counted: the badge holder mark glows again", async () => 
   act(() => glowBadge());
   expect(mark()).toBeNull();
   await waitFor(() => expect(mark()).not.toBeNull());
+});
+
+it("links to the withdrawals only for an account that has some, and asks only for it", async () => {
+  const asked = () =>
+    vi.mocked(api).mock.calls.filter(([path]) => path.startsWith("/api/withdrawals")).length;
+  vi.mocked(api).mockResolvedValue({ ids: [] });
+  show();
+  expect(await screen.findByText("My initiatives")).toBeInTheDocument();
+  expect(screen.queryByText("Withdrawals")).toBeNull();
+  expect(asked()).toBe(0);
+  cleanup();
+  me.hasWithdrawals = true;
+  const gift = { signedAt: 1, team: "", leaves: [{ id: 0, index: 0 }, { id: 1, index: 0 }] };
+  const menu = (items: ReturnType<typeof item>[]) => {
+    const data = withdrawals({ deadline: Date.now() / 1000 + 1000, items });
+    vi.mocked(api).mockImplementation((path) =>
+      Promise.resolve(path.startsWith("/api/withdrawals") ? data : { ids: [] }) as never
+    );
+    show();
+  };
+  // The one given already is decided.
+  menu([item(), item({ slug: "b" }), item({ slug: "c", gift })]);
+  expect(await screen.findByRole("menuitem", { name: /^Withdrawals\s*2\s*to decide$/ }))
+    .toBeInTheDocument();
+  expect(asked()).toBe(1);
+  cleanup();
+  menu([item({ gift })]);
+  await waitFor(() => expect(asked()).toBe(2));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Withdrawals" }));
+  expect(navigate).toHaveBeenCalledWith("/withdrawals");
 });

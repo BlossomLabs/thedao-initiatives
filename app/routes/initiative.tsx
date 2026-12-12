@@ -241,6 +241,7 @@ export default function Initiative() {
             funded={page.funded}
             vote={r.status === "approved" ? site?.vote : undefined}
             onBallot={onBallot}
+            returning={page.returning}
           />
           {r.videos?.length > 0 && (
             <div className="mt-6">

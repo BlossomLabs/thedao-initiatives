@@ -46,6 +46,7 @@ contract WithdrawnTest is Test {
             round.addGroup(bytes32(g + 1));
         }
         for (uint256 i; i < goals.length; ++i) {
+            // forge-lint: disable-next-line(unsafe-typecast)
             round.addInitiative(address(uint160(0x1000 + i)), goals[i], false, masks[i]);
         }
         round.setPoolUsd(pool);

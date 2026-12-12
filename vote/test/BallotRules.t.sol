@@ -77,6 +77,7 @@ contract BallotRulesTest is Test {
     function unrelated() internal pure returns (uint256[4] memory masks) {}
 
     function test_fixtures() public {
+        // forge-lint: disable-next-line(unsafe-cheatcode)
         string memory json = vm.readFile(string.concat(vm.projectRoot(), "/../shared/vote/fixtures/ballot-rules.json"));
         uint256 n;
         while (vm.keyExistsJson(json, string.concat(".[", vm.toString(n), "]"))) ++n;
@@ -106,6 +107,7 @@ contract BallotRulesTest is Test {
         bool[] memory rfp = vm.parseJsonBoolArray(json, string.concat(c, ".sol.rfp"));
         uint256[] memory masks = vm.parseJsonUintArray(json, string.concat(c, ".sol.masks"));
         for (uint256 i; i < goals.length; ++i) {
+            // forge-lint: disable-next-line(unsafe-typecast)
             round.addInitiative(address(uint160(0x1000 + i)), goals[i], rfp[i], masks[i]);
             // A USD pledge converts 1:1, so goal minus ask of it leaves exactly the fixture's ask.
             if (goals[i] > asks[i]) round.setPledge(bytes32(i + 1), i, 0, goals[i] - asks[i]);
@@ -118,6 +120,7 @@ contract BallotRulesTest is Test {
             }
         }
         uint256 tiers = vm.parseJsonUint(json, string.concat(c, ".independentTiers"));
+        // forge-lint: disable-next-line(unsafe-typecast)
         if (tiers != 1) round.setIndependentTiers(uint8(tiers));
         round.setPoolUsd(vm.parseJsonUint(json, string.concat(c, ".sol.pool")));
         vm.warp(round.opensAt());

@@ -88,6 +88,7 @@ contract MockFeed is IPriceFeed {
 }
 
     contract OwnedWallet is IERC1271, IERC721Receiver {
+        // forge-lint: disable-next-line(screaming-snake-case-immutable)
         address public immutable owner;
 
         constructor(address owner_) {
@@ -166,6 +167,7 @@ contract MockFeed is IPriceFeed {
             proof = new uint8[](n < 3 ? n : 3);
             uint256 k;
             for (uint256 i; i < ballot.length && k < proof.length; ++i) {
+                // forge-lint: disable-next-line(unsafe-typecast)
                 if (uint8(ballot[i]) == 1) proof[k++] = uint8(i);
             }
         }

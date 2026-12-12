@@ -30,6 +30,7 @@
     "vote:replay": "deno run --allow-net --allow-read scripts/vote-replay.ts scripts/vote-sim.ts",
     "vote-sim": "deno run --allow-env=VOTE_RELAYER_KEY,SEPOLIA_RPC_URL,VOTE_SIM_SEED --allow-net --allow-read --allow-write=vote-sim scripts/vote-sim.ts",
     "refund-trees": "deno run --allow-read --allow-write=vote/refunds scripts/refund-trees.ts",
+    "refunds-deploy": "deno run --allow-env --allow-net --allow-read --allow-write=vote/refunds,vote/deployments scripts/refunds-deploy.ts",
     "vote-deploy": "deno run --allow-env=VOTE_RELAYER_KEY,DEVCON_RELAYER_KEY,SEPOLIA_RPC_URL,MAINNET_RPC_URL,ADMIN_ADDRESSES --allow-net --allow-read scripts/vote-deploy.ts"
   },
   "imports": {

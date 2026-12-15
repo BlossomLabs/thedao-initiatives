@@ -40,3 +40,34 @@ it("after it, one on the ballot still says so", () => {
   mount(now - 60, true);
   expect(screen.getByText("On the ballot")).toBeInTheDocument();
 });
+
+it("funded by the closed vote: funded, the vote's share gold on the bar, the tier chip", () => {
+  const { container } = render(
+    <FundingHead
+      summary={summary}
+      goal={240_000}
+      pct={25}
+      funded={false}
+      award={{ tier: "S", usd: 180_000 }}
+    />,
+  );
+  expect(screen.getByText("funded of $240,000")).toBeInTheDocument();
+  expect(screen.getAllByText("S-Tier").length).toBeGreaterThan(0);
+  expect(container.querySelector("[data-crown='S']")).not.toBeNull();
+  expect(container.querySelector("[data-vote-fill]")).not.toBeNull();
+  expect(screen.queryByText(/of goal/)).toBeNull();
+  expect(screen.queryByText("On the ballot")).toBeNull();
+});
+
+it("funded by the vote, what was raised counts the vote's share", () => {
+  render(
+    <FundingHead
+      summary={{ ...summary, pledged: 30_000, total: 30_000 }}
+      goal={60_000}
+      pct={50}
+      funded={false}
+      award={{ tier: "S", usd: 35_000 }}
+    />,
+  );
+  expect(screen.getByText(/raised of \$60,000/)).toHaveTextContent("$65,000 raised of $60,000");
+});

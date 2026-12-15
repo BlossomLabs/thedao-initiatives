@@ -8,13 +8,15 @@ import {
   voteFor,
   voteStanding,
 } from "~/components/board/VoteMark";
+import FundingStatus from "~/components/board/FundingStatus";
+import { type Tier, tierName } from "@shared/vote/ballot";
 import { capSetsFloor, voteFloorPct, voteFloorUsd, type VoteSettings } from "@shared/vote";
 import Money from "~/components/ui/Money";
 import type { Summary } from "~/lib/api-types";
 import { pctText, usd } from "~/lib/format";
 
 export default function FundingHead(
-  { summary, goal, pct, funded, vote: voteSettings, onBallot = false }: {
+  { summary, goal, pct, funded, vote: voteSettings, onBallot = false, award }: {
     summary: Summary;
     goal: number;
     pct: number;
@@ -23,19 +25,31 @@ export default function FundingHead(
     vote?: VoteSettings;
     /** It is on the production round's ballot: the page says so instead of how to qualify. */
     onBallot?: boolean;
+    /** What the closed vote gave it (dollars) and in which tier: funded, the gold on the bar. */
+    award?: { tier: Tier; usd: number };
   },
 ) {
+  const fromVote = award && award.usd > 0 ? award.usd : 0;
   // Past the deadline to qualify, one not on the ballot is Open for funding: no vote words.
   const vote = voteFor(voteSettings, onBallot);
   const standing = vote ? voteStanding(summary.total, goal, vote, onBallot) : null;
   const split = (
     <div className="mt-2.5 flex flex-wrap gap-[26px] text-[13px] text-muted">
-      {funded && (
+      {(funded || fromVote > 0) && (
         <span>
           <b className="text-white">
-            <Money value={summary.total} />
+            {/* The vote's share counts: what was raised with it, of the goal. */}
+            <Money value={summary.total + fromVote} />
           </b>{" "}
           raised of {usd(goal)}
+        </span>
+      )}
+      {fromVote > 0 && (
+        <span>
+          <b className="text-vote">
+            <Money value={fromVote} />
+          </b>{" "}
+          from TheDAO's vote
         </span>
       )}
       <span>
@@ -58,7 +72,7 @@ export default function FundingHead(
           already paid to the team
         </span>
       )}
-      {!funded && (
+      {!funded && !fromVote && (
         <span className="inline-flex flex-wrap items-center gap-x-2.5">
           <span>
             <b className="text-white">{pctText(pct)}</b> of goal
@@ -82,6 +96,34 @@ export default function FundingHead(
       )}
     </div>
   );
+  if (award && fromVote > 0) {
+    // Funded by TheDAO's vote: what was raised, then the vote's share in gold.
+    const voteShare = `${usd(Math.round(fromVote))} from TheDAO's vote`;
+    return (
+      <div className="panel mt-2 border-vote/40 px-6" data-awarded="">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="font-inter-tight text-[26px] font-light">
+            <b className="font-bold">
+              <Money value={summary.total + fromVote} />
+            </b>{" "}
+            <span className="text-muted">funded of {usd(goal)}</span>
+          </div>
+          <FundingStatus tier={award.tier} byVote />
+        </div>
+        <Bar
+          pct={pct}
+          big
+          votePct={goal > 0 ? (fromVote / goal) * 100 : 0}
+          title={voteShare}
+          label={`Fully funded: ${pctText(pct)} raised, ${voteShare}`}
+        />
+        {split}
+        <p className="m-0 mt-2.5 text-[12.5px] text-muted">
+          Funded! TheDAO's badge holders voted it into {tierName(award.tier)}.
+        </p>
+      </div>
+    );
+  }
   if (funded) {
     return (
       <>

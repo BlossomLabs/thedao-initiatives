@@ -307,6 +307,10 @@ export interface InitiativePage {
   /** On the production ballot (#149): its goal waits for a round admin; its type and
    * affiliations change only with the round. */
   onBallot?: boolean;
+  /** The real vote is over: nothing is on a ballot or qualifying any more. */
+  voteClosed?: boolean;
+  /** Once the real vote has closed: what it gave this initiative (as on the board). */
+  voteAward?: { tier: Tier; micro: string };
   goalRequest?: GoalRequestJson;
   pct: number;
   pledges: Pledge[];

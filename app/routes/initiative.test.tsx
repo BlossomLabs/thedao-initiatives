@@ -329,3 +329,32 @@ it("an initiative's videos play on its page, with their thumbnail; none, no play
   show({ videos: [], videoThumbnail: mp4 });
   expect(screen.queryByLabelText(/^Video:/)).toBeNull();
 });
+
+it("awarded by the closed vote: funded with its tier, no pledge or donate card, not on the ballot", () => {
+  vi.mocked(useInitiative).mockReturnValue({
+    data: { ...page(), voteClosed: true, voteAward: { tier: "A", micro: "50000000000" } },
+    isLoading: false,
+    isPlaceholderData: false,
+    error: null,
+    isUpdatingLedger: false,
+  } as unknown as ReturnType<typeof useInitiative>);
+  render(tree(new QueryClient()));
+  expect(screen.getAllByText("A-Tier").length).toBeGreaterThan(0);
+  expect(screen.getByText(/from TheDAO's vote/)).toBeInTheDocument();
+  expect(screen.queryByText("Pledge to this initiative")).toBeNull();
+  expect(screen.queryByText("Donate to this initiative")).toBeNull();
+  expect(screen.queryByText("On the ballot")).toBeNull();
+});
+
+it("fully funded from what was raised: no pledge or donate card", () => {
+  vi.mocked(useInitiative).mockReturnValue({
+    data: { ...page(), funded: true, pct: 100 },
+    isLoading: false,
+    isPlaceholderData: false,
+    error: null,
+    isUpdatingLedger: false,
+  } as unknown as ReturnType<typeof useInitiative>);
+  render(tree(new QueryClient()));
+  expect(screen.queryByText("Pledge to this initiative")).toBeNull();
+  expect(screen.queryByText("Donate to this initiative")).toBeNull();
+});

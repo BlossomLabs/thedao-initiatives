@@ -6,7 +6,8 @@
  */
 import type { Deps } from "../middleware/context.ts";
 import type { Initiative, Pledge } from "../db/types.ts";
-import type { Card } from "../routes/board.ts";
+import { type Card, pctOf } from "../routes/board.ts";
+import { type Tier, tierName } from "../../shared/vote/ballot.ts";
 import { CHAIN_ID, COUNTED_ONLY, NATIVE_ETH, TOKENS } from "../config.ts";
 import { FIELDS, milestonesToMd, SECTIONS } from "../../shared/draft/mod.ts";
 import { categoriesOf, categoryOf } from "../../shared/categories.ts";
@@ -14,8 +15,9 @@ import { pickText } from "../db/initiatives.ts";
 import { isStructured } from "../../shared/draft/normalise.ts";
 import { usd } from "../../shared/draft/amount.ts";
 
-/** 2: `status` gained "ballot". */
-export const FEED_SCHEMA_VERSION = 2;
+/** 2: `status` gained "ballot". 3: `fromVote`, TheDAO vote's award: one it gave a share is
+ * "funded", and `pctFunded` counts that share. */
+export const FEED_SCHEMA_VERSION = 3;
 
 const iso = (t: number | null) => (t ? new Date(t * 1000).toISOString() : null);
 
@@ -31,6 +33,9 @@ export interface FeedInitiative {
   summary: string;
   goalUsd: number;
   raisedUsd: number;
+  /** What TheDAO's closed vote gave it, and in which tier; null when it gave nothing. */
+  fromVote: { tier: Tier; usd: number } | null;
+  /** Raised plus the vote's share, of the goal. */
   pctFunded: number;
   backers: number;
   recipientTeam: string | null;
@@ -81,13 +86,20 @@ const TOKEN_LIST = [
 /** What a feed entry takes from its board card: it moves with prices and donations, so a
  * stored feed takes it from the board at every read (liveFeed). */
 export function liveFields(card: Card) {
+  const award = card.voteAward && BigInt(card.voteAward.micro) > 0n
+    ? { tier: card.voteAward.tier, usd: Number(BigInt(card.voteAward.micro) / 10_000n) / 100 }
+    : null;
+  const status: FeedInitiative["status"] = card.funded || award
+    ? "funded"
+    : card.vote === "ballot"
+    ? "ballot"
+    : "open";
   return {
-    status: (card.funded ? "funded" : card.vote === "ballot" ? "ballot" : "open") as FeedInitiative[
-      "status"
-    ],
+    status,
     goalUsd: card.initiative.goalUsd,
     raisedUsd: Math.round(card.summary.total * 100) / 100,
-    pctFunded: card.pct,
+    fromVote: award,
+    pctFunded: award ? pctOf(card.summary.total + award.usd, card.initiative.goalUsd) : card.pct,
     backers: card.backers,
   };
 }
@@ -224,6 +236,9 @@ function factLines(x: FeedInitiative): string[] {
       x.backers === 1 ? "" : "s"
     }`,
   ];
+  if (x.fromVote) {
+    lines.push(`- From TheDAO's vote: ${usd(x.fromVote.usd)} (${tierName(x.fromVote.tier)})`);
+  }
   if (x.recipientTeam) lines.push(`- Recipient team: ${x.recipientTeam}`);
   if (x.durationMonths) lines.push(`- Duration: ${x.durationMonths} months from funding`);
   if (x.donate) {
@@ -281,6 +296,7 @@ export function feedFrontMatter(x: FeedInitiative): string[] {
     `categories: ${x.categories.map((c) => c.slug).join(", ")}`,
     `funding_status: ${x.status}`,
     `raised: ${x.raisedUsd}`,
+    ...(x.fromVote ? [`from_vote: ${x.fromVote.usd}`, `vote_tier: ${x.fromVote.tier}`] : []),
     `funded_pct: ${x.pctFunded}`,
     `backer_count: ${x.backers}`,
   ];

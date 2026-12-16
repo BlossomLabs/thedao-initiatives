@@ -557,6 +557,27 @@ describe("past the deadline to qualify for the ballot", () => {
       .toBeInTheDocument();
   });
 
+  it("once the vote has closed, its award counts as funding and nothing is On the ballot", async () => {
+    realRound(now - 3600);
+    current = {
+      ...page({
+        status: "approved",
+        approvedAt: 1,
+        safeAddress: SAFE,
+        slug: "acme",
+        goalUsd: 60_000,
+      }),
+      summary: { ...current.summary, pledged: 30_000, donated: 5_000, total: 35_000 },
+      voteClosed: true,
+      voteAward: { tier: "A", micro: "25000000000" },
+    };
+    renderPage();
+    expect(await screen.findByText("funded of $60,000")).toBeInTheDocument();
+    expect(screen.getAllByText(/from TheDAO's vote/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/voted it into A-Tier/)).toBeInTheDocument();
+    expect(screen.queryByText("On the ballot")).toBeNull();
+  });
+
   it("before the deadline, under the floor, or once the round has closed: no such line", async () => {
     for (
       const [round, by, total] of [

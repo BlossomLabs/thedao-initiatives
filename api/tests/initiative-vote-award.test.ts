@@ -28,3 +28,47 @@ Deno.test("once the real vote has closed, the initiative page says so and carrie
     h.close();
   }
 });
+
+Deno.test("once the real vote has closed, the admin initiative page carries its award too", async () => {
+  const h = await harness({ env: { RATE_LIMIT_MODE: "off" } });
+  try {
+    const x = await approved(h);
+    const m = production([OTHER_SAFE, (await x.row()).safeAddress], {
+      slugs: ["other", x.slug],
+    });
+    await putRound(h, m);
+    const page = async () =>
+      (await j(await h.req(`/api/admin/initiatives/${x.id}`, { token: x.admin }))) as {
+        voteClosed?: boolean;
+        voteAward?: unknown;
+      };
+    let p = await page();
+    assertEquals([p.voteClosed, p.voteAward], [undefined, undefined]);
+    await storeFinalAwards(h.deps.db.kv, m, { [x.slug]: { tier: "S", micro: "25000000000" } });
+    p = await page();
+    assertEquals(p.voteClosed, true);
+    assertEquals(p.voteAward, { tier: "S", micro: "25000000000" });
+  } finally {
+    h.close();
+  }
+});
+
+Deno.test("once the real vote has closed, the admin table's rows carry their awards", async () => {
+  const h = await harness({ env: { RATE_LIMIT_MODE: "off" } });
+  try {
+    const x = await approved(h);
+    const m = production([OTHER_SAFE, (await x.row()).safeAddress], {
+      slugs: ["other", x.slug],
+    });
+    await putRound(h, m);
+    const awards = async () =>
+      ((await j(await h.req("/api/admin/initiatives", { token: x.admin }))) as {
+        rows: { initiative: { slug: string }; voteAward?: unknown }[];
+      }).rows.map((r) => [r.initiative.slug, r.voteAward]);
+    assertEquals(await awards(), [[x.slug, undefined]]);
+    await storeFinalAwards(h.deps.db.kv, m, { [x.slug]: { tier: "B", micro: "7000000000" } });
+    assertEquals(await awards(), [[x.slug, { tier: "B", micro: "7000000000" }]]);
+  } finally {
+    h.close();
+  }
+});

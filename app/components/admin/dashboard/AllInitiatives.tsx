@@ -14,6 +14,8 @@ import { errorMessage } from "~/lib/api";
 import { adminFacetCounts, filterAdminRows } from "~/lib/admin-rows";
 import { parseAdminQuery, setQualifier, UNTAGGED } from "~/lib/admin-query";
 import { usd } from "~/lib/format";
+import { dollars } from "~/lib/vote-results";
+import { tierName } from "@shared/vote/ballot";
 import { listKey, useAdminList } from "./queries";
 import Status from "~/components/ui/Status";
 import { type SummaryProgress, writeSummaries } from "./vote-summaries";
@@ -49,6 +51,8 @@ export default function AllInitiatives({ total }: { total: number }) {
     }, { replace: true, preventScrollReset: true });
   const parsed = useMemo(() => parseAdminQuery(q), [q]);
   const all = useMemo(() => data?.rows ?? [], [data?.rows]);
+  // The From vote column: only once the vote has finished and given awards.
+  const awarded = all.some((x) => x.voteAward);
   const rows = useMemo(() => filterAdminRows(all, parsed.query), [all, parsed]);
   const facetCounts = useMemo(() => adminFacetCounts(all, parsed.query), [all, parsed]);
   const inReview = all.filter((x) => x.initiative.pendingRevision).length;
@@ -185,6 +189,7 @@ export default function AllInitiatives({ total }: { total: number }) {
                       <th>Title</th>
                       <th className="amt">Goal</th>
                       <th className="amt">Raised</th>
+                      {awarded && <th className="amt whitespace-nowrap">From vote</th>}
                       <th>Contact</th>
                       <th className="whitespace-nowrap text-center">Safe sync</th>
                       <th></th>
@@ -193,7 +198,7 @@ export default function AllInitiatives({ total }: { total: number }) {
                   <tbody>
                     {!rows.length && (
                       <tr>
-                        <td colSpan={9} className="py-6 text-center text-muted">
+                        <td colSpan={awarded ? 10 : 9} className="py-6 text-center text-muted">
                           No initiatives match.{" "}
                           <button
                             type="button"
@@ -205,7 +210,7 @@ export default function AllInitiatives({ total }: { total: number }) {
                         </td>
                       </tr>
                     )}
-                    {rows.map(({ initiative: r, summary, safeSync }) => (
+                    {rows.map(({ initiative: r, summary, safeSync, voteAward }) => (
                       <tr key={r.id}>
                         <td>
                           <RowCheck selection={rowSel} id={r.id} label={`Select ${r.title}`} />
@@ -255,6 +260,18 @@ export default function AllInitiatives({ total }: { total: number }) {
                             ? <span className="dim ml-1">(ledger)</span>
                             : null}
                         </td>
+                        {awarded && (
+                          <td
+                            className="amt"
+                            title={voteAward
+                              ? `Given by TheDAO's vote in ${tierName(voteAward.tier)}`
+                              : undefined}
+                          >
+                            {voteAward
+                              ? <span className="text-vote">{usd(dollars(voteAward.micro))}</span>
+                              : <span className="dim">–</span>}
+                          </td>
+                        )}
                         <td className="small [overflow-wrap:anywhere]">
                           {r.contact === undefined
                             ? (

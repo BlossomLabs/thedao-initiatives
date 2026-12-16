@@ -14,6 +14,7 @@ import { StatusChip, TypeBadge } from "~/components/ui/Badge";
 import { Button } from "~/components/ui/Button";
 import Status from "~/components/ui/Status";
 import FundingHead from "~/components/initiative/FundingHead";
+import { dollars } from "~/lib/vote-results";
 import Donations from "~/components/admin/initiative/Donations";
 import InitiativeText from "~/components/admin/initiative/InitiativeText";
 import OpenPoints from "~/components/admin/initiative/OpenPoints";
@@ -137,7 +138,14 @@ export default function ManageInitiative() {
   // Deploy first, approve second: the wallet prompt is the admin's sign-off on the Safe.
   const canApprove = Boolean(r.safeAddress) || isConnected;
   const tagged = r.categories.length > 0;
-  const onBallot = onBallotSlugs(ROUND).has(r.slug);
+  // The real vote is over: the server says so, or the latest it could end has passed.
+  const voteOver = Boolean(data.voteClosed) ||
+    (ROUND.kind === "real" && ROUND.closesAt > 0 && Date.now() / 1000 >= ROUND.closesAt);
+  const onBallot = !voteOver && onBallotSlugs(ROUND).has(r.slug);
+  // What the closed vote gave it: funded in full, its share gold on the bar (as the public page).
+  const award = data.voteAward && BigInt(data.voteAward.micro) > 0n
+    ? { tier: data.voteAward.tier, usd: dollars(data.voteAward.micro) }
+    : undefined;
   // The queue's entry is the source of truth for Qualified and its blockers; a Put on the
   // ballot under way keeps its card until the page leaves.
   const ballotRun = runs.find((x) => x.ready.id === r.id);
@@ -190,6 +198,7 @@ export default function ManageInitiative() {
             goal={r.goalUsd}
             pct={pct}
             funded={r.goalUsd > 0 && data.summary.total >= r.goalUsd}
+            award={award}
           />
           {data.goalRequest && (
             <GoalAwaiting

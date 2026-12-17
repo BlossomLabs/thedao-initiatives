@@ -36,6 +36,7 @@ contract BatchExecutorTest is Test {
             calls[k++] = BatchExecutor.Call(
                 address(round),
                 0,
+                // forge-lint: disable-next-line(unsafe-typecast)
                 abi.encodeCall(round.addInitiative, (address(uint160(0x1000 + i)), 1_000e6, false, 0))
             );
         }

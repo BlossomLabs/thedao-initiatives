@@ -36,7 +36,7 @@ import { Button } from "~/components/ui/Button";
 import { Input, Textarea } from "~/components/ui/Field";
 import Pop from "~/components/ui/Pop";
 import { cn } from "~/lib/utils";
-import { onPledgeRequest, onReceiptRequest } from "~/lib/support";
+import { onPledgeRequest, onReceiptRequest, onSupportRequest } from "~/lib/support";
 import PledgeSupportForm from "./PledgeSupportForm";
 
 type View = "picker" | "form" | "success" | "error";
@@ -199,6 +199,13 @@ export function SupportPanel() {
       // Also focus when a receipt form is already open for another donation.
       formRef.current?.querySelector("input")?.focus();
     }), [sending]);
+
+  useEffect(() =>
+    onSupportRequest(() => {
+      if (sending) return;
+      reset();
+      setOpen(true);
+    }), [sending, reset]);
 
   useEffect(() =>
     onPledgeRequest((initiativeId, amountUsd) => {

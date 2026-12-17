@@ -16,7 +16,16 @@ import type { Summary } from "~/lib/api-types";
 import { pctText, usd } from "~/lib/format";
 
 export default function FundingHead(
-  { summary, goal, pct, funded, vote: voteSettings, onBallot = false, award }: {
+  {
+    summary,
+    goal,
+    pct,
+    funded,
+    vote: voteSettings,
+    onBallot = false,
+    returning = false,
+    award,
+  }: {
     summary: Summary;
     goal: number;
     pct: number;
@@ -25,13 +34,15 @@ export default function FundingHead(
     vote?: VoteSettings;
     /** It is on the production round's ballot: the page says so instead of how to qualify. */
     onBallot?: boolean;
+    /** The vote is over and gave it nothing: its donations are being returned. */
+    returning?: boolean;
     /** What the closed vote gave it (dollars) and in which tier: funded, the gold on the bar. */
     award?: { tier: Tier; usd: number };
   },
 ) {
   const fromVote = award && award.usd > 0 ? award.usd : 0;
   // Past the deadline to qualify, one not on the ballot is Open for funding: no vote words.
-  const vote = voteFor(voteSettings, onBallot);
+  const vote = returning ? undefined : voteFor(voteSettings, onBallot);
   const standing = vote ? voteStanding(summary.total, goal, vote, onBallot) : null;
   const split = (
     <div className="mt-2.5 flex flex-wrap gap-[26px] text-[13px] text-muted">
@@ -145,6 +156,12 @@ export default function FundingHead(
       </div>
       <Bar pct={pct} big tick={standing ? voteFloorPct(goal, vote!) : undefined} />
       {split}
+      {returning && (
+        <p className="m-0 mt-2.5 text-[12.5px] leading-[1.6] text-white/[.78]">
+          The vote is over and did not fund this initiative. It no longer takes donations or
+          pledges.
+        </p>
+      )}
       {standing && (
         // Once, where people read: what it takes to qualify and for what.
         <p className="m-0 mt-2.5 text-[12.5px] text-muted">

@@ -845,7 +845,7 @@
         "@reown/appkit-wallet",
         "@walletconnect/universal-provider@2.23.7_typescript@7.0.2",
         "bs58",
-        "semver@7.7.2",
+        "semver@7.8.6",
         "valtio",
         "viem"
       ],
@@ -4206,10 +4206,6 @@
       "integrity": "sha512-GYrCADwpu6yV5OAvchkQ27Z5wwMxWAEMg5NNWjyHh/5DboFFqbdbvYNIvZouQpxXyeMPoTOh0vdPYKlf0ZswdQ==",
       "bin": true
     },
-    "semver@7.7.2": {
-      "integrity": "sha512-RF0Fw+rO5AMf9MAyaRXI4AV0Ulj5lMHqVxxdSgiVbixSCXoEmmX/jk0CuJw4+3SqroYO9VoUh+HcuJivvtJemA==",
-      "bin": true
-    },
     "semver@7.8.6": {
       "integrity": "sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==",
       "bin": true
@@ -4830,6 +4826,9 @@
           "@walletconnect/universal-provider": "2.26.1",
           "lucide-react": "1.89.0",
           "viem": "^2.58.10"
+        },
+        "@reown/appkit": {
+          "semver": "^7.8.6"
         },
         "viem": {
           "ws": "^8.23.1"

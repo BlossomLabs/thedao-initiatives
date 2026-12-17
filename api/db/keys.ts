@@ -32,6 +32,10 @@ export const K = {
   nick: (nick: string) => ["nick", nick.toLowerCase()] as const,
   /** One account's watchlist (db/watchlists.ts): { ids, updatedAt }. */
   watchlist: (addr: string) => ["watchlist", addr.toLowerCase()] as const,
+  /** A donation its donor gave to the team (db/gifts.ts), by wallet and initiative. */
+  donorGift: (addr: string, slug: string) => ["donor_gift", addr.toLowerCase(), slug] as const,
+  donorGiftsOf: (addr: string) => ["donor_gift", addr.toLowerCase()] as const,
+  donorGifts: ["donor_gift"] as const,
   /** An NFT-backed review (db/reviews.ts): private stars and an optional note. */
   review: (rfpId: string, id: string) => ["nft_review_v1", rfpId, id] as const,
   reviews: (rfpId: string) => ["nft_review_v1", rfpId] as const,

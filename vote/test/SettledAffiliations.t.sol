@@ -12,6 +12,7 @@ contract SettledAffiliationsTest is Fixture {
         super.setUp();
         usd = new MockToken(6);
         ballots.registerCurrency(address(usd), address(0));
+        // forge-lint: disable-next-line(unsafe-typecast)
         ballots.addGroup(bytes32("Affiliation"));
         ballots.setInitiative(0, INITIATIVE_A, 100_000e6, false, 1);
         ballots.setInitiative(1, INITIATIVE_B, 50_000e6, false, 0);
@@ -40,7 +41,7 @@ contract SettledAffiliationsTest is Fixture {
         address donor = address(0xD010);
         usd.mint(donor, 1e6);
         vm.prank(donor);
-        usd.transfer(INITIATIVE_B, 1e6);
+        assertTrue(usd.transfer(INITIATIVE_B, 1e6));
         (,,, uint256 ask) = ballots.initiativeUsd(1);
         assertEq(ask, 49_999e6);
         revise();

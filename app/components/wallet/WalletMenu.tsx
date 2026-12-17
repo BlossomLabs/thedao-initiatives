@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import {
   Copy,
+  HandCoins,
   LayoutDashboard,
   List,
   LogOut,
@@ -19,7 +20,19 @@ export interface WalletMenuItem {
   key: string;
   label: string;
   icon?: string;
-  lucide?: "wallet" | "mail" | "edit" | "power" | "sign" | "admin" | "copy" | "list" | "vote";
+  lucide?:
+    | "wallet"
+    | "mail"
+    | "edit"
+    | "power"
+    | "sign"
+    | "admin"
+    | "copy"
+    | "list"
+    | "vote"
+    | "coins";
+  /** A chip after the label: how many still wait for the visitor. */
+  count?: number;
   active?: boolean;
   danger?: boolean;
   separator?: boolean;
@@ -42,6 +55,7 @@ const ICONS = {
   admin: LayoutDashboard,
   list: List,
   vote: Vote,
+  coins: HandCoins,
 };
 
 /** The MVP's wallet picker / account menu, anchored under the top-bar button. */
@@ -109,6 +123,14 @@ export default function WalletMenu(
             <span className={cn("flex-1 whitespace-nowrap", it.mono && "mono text-[12.5px]")}>
               {it.label}
               {it.active ? " ✓" : ""}
+              {it.count
+                ? (
+                  <span className="tnum ml-2 inline-block min-w-[18px] rounded-full bg-white/[.18] px-1.5 py-px text-center text-[11px] font-semibold text-white">
+                    {it.count}
+                    <span className="sr-only">to decide</span>
+                  </span>
+                )
+                : null}
             </span>
           </button>
         );

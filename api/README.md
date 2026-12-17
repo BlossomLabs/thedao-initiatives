@@ -207,7 +207,7 @@ includes its title, canonical link, Grant/RFP type, funding goal and Safe addres
 pledge details in the forwarded message. It sends an enquiry; it does not create a public pledge
 record. Other categories reject pledge fields.
 
-Signed in: `GET /api/auth/me` (includes `hasWatchlist`), `POST /api/auth/logout`,
+Signed in: `GET /api/auth/me` (includes `hasWatchlist` and `hasWithdrawals`), `POST /api/auth/logout`,
 `POST /api/auth/logout-all`, `POST /api/nickname`, `POST /api/pfp`, `POST /api/pfp/upload`,
 `POST /api/comments/:id/vote`, `POST /api/comments/:id/reply` (role-gated), `POST /api/uploads/logo`
 (multipart `image`, a backer logo pinned before submitting; returns `{cid, logoUrl}`, the CID is
@@ -224,6 +224,16 @@ The account watchlist: `GET /api/watchlist` (the account's `{ids}`, 404 when it 
 `POST /api/watchlist/import` (`{ids}`; adds the approved ones, creates the list, 200 at most),
 `PUT /api/watchlist/:id` and `DELETE /api/watchlist/:id` (add or remove one; 404 when the account
 has no list). The writes share a limit of 60 per minute per account.
+
+Donor withdrawals: `GET /api/withdrawals` (the contract, deadline and pause; `contract: null` until
+it is deployed), `GET /api/withdrawals/:address` (plus the wallet's donations to take back, with
+proofs, what was paid and what was given; public like the chain, 503 when the chain can't be read),
+`POST /api/withdrawals/gifts` (`{slug, address, signedAt, signature}` over `giftMessage` in
+`shared/withdrawals.ts`; 20 per hour per IP; an initiative without a
+team is given to TheDAO, kept as `team: ""`). Donors see an initiative here once an admin opened it:
+`POST /api/admin/withdrawals/:id` (`{open}`; needs the Safe ready to pay everyone).
+`GET /api/admin/withdrawals` lists the initiatives with trees on-chain, and every gift with what is
+left to pay.
 
 Admin (`/api/admin/...`): `GET todo` (the dashboard's first paint: pending submissions, waiting
 edits, moderation queues and an index of every initiative, from KV only), `GET status` (Safe API,

@@ -10,7 +10,7 @@ import { hasRecentAuth } from "../lib/private-fields.ts";
  * round every 5 s): no session is read for them, which was most of their KV cost. A route
  * added here must not use c.var.user; tests/kv-per-request.test.ts checks these read none. */
 export const PUBLIC_READS =
-  /^\/api\/(?:board(?:\/settings|\/vote-briefs)?|vote(?:-test)?\/(?:manifest|round|changes|ballots))\/?$/;
+  /^\/api\/(?:board(?:\/settings|\/vote-briefs)?|vote(?:-test)?\/(?:manifest|round|changes|ballots)|withdrawals(?:\/0x[0-9a-fA-F]{40})?)\/?$/;
 
 /** Reads the session token into c.var.user (null when absent/invalid): from
  * `Authorization: Bearer <token>` (scripts), else from the HttpOnly session

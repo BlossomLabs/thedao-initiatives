@@ -148,7 +148,7 @@ contract RoundAccountingTest is Fixture {
         assertEq(ask, 15_000e6);
         ethFeed.set(1_000e8, block.timestamp);
         vm.prank(INITIATIVE_A);
-        usdc.transfer(bob, 500e6);
+        assertTrue(usdc.transfer(bob, 500e6));
         (,, total, ask) = ballots.initiativeUsd(0);
         assertEq(total, 2_500e6);
         assertEq(ask, 17_500e6);
@@ -524,6 +524,7 @@ contract RoundAccountingTest is Fixture {
 contract PriceHarness is SignedBallots {
     constructor(address admin, Schedule memory s) SignedBallots(admin, address(0), "Harness", "HARN", s) {}
 
+    // forge-lint: disable-next-line(mixed-case-function)
     function exposed_storePrice(uint256 id, uint256 price, uint64 updatedAt) external {
         _storePrice(id, price, updatedAt);
     }

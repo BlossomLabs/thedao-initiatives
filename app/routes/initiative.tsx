@@ -252,6 +252,7 @@ export default function Initiative() {
             funded={page.funded}
             vote={r.status === "approved" && !voteOver ? site?.vote : undefined}
             onBallot={onBallot}
+            returning={page.returning}
             award={award}
           />
           {r.videos?.length > 0 && (

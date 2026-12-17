@@ -162,6 +162,9 @@ export default function Dashboard() {
             <Link className={menuItem} to="/admin/leads" onClick={() => setMenu(false)}>
               Funder leads <span className="small dim ml-auto">private</span>
             </Link>
+            <Link className={menuItem} to="/admin/withdrawals" onClick={() => setMenu(false)}>
+              Donor withdrawals
+            </Link>
             <Link className={menuItem} to="/admin/vote" onClick={() => setMenu(false)}>
               {vote && <Dot on={vote.show} color="gold" />}
               Vote{vote ? (vote.show ? ", on the site" : ", hidden") : ""}

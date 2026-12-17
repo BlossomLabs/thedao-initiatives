@@ -10,6 +10,8 @@ import { useProfileDialog } from "~/context/profile-dialog";
 import { useWalletPicker } from "~/context/wallet-picker";
 import { useIdentity } from "~/hooks/use-identity";
 import { useMyBadges } from "~/hooks/use-vote";
+import { useWithdrawals } from "~/hooks/use-withdrawals";
+import { standing } from "@shared/withdrawals";
 import { roundDeployed } from "../../../shared/vote/manifest";
 import { useRoundLoaded } from "~/lib/vote-round";
 import { Avatar } from "./Avatar";
@@ -40,6 +42,13 @@ export default function ConnectButton() {
     signedIn ? session!.address : null,
     roundKnown && roundDeployed(ROUND),
   );
+  // Asked only for an account with donations to take back. The withdrawals page changes the
+  // same data, so the count goes down with each decision.
+  const returning = signedIn && Boolean(me?.hasWithdrawals);
+  const { data: withdrawals } = useWithdrawals(address ?? null, { enabled: returning });
+  const undecided = withdrawals?.items.filter((w) =>
+    standing(w, withdrawals.deadline, Date.now() / 1000).state === "open"
+  ).length;
   const { profileOpen, openProfile } = useProfileDialog();
   const { openWalletPicker, walletPickerOpen } = useWalletPicker();
   const navigate = useNavigate();
@@ -158,6 +167,15 @@ export default function ConnectButton() {
         label: "Vote",
         lucide: "vote" as const,
         onClick: () => void navigate(`${voteBase}/ballot`),
+      }]
+      : []),
+    ...(returning
+      ? [{
+        key: "withdrawals",
+        label: "Withdrawals",
+        count: undecided,
+        lucide: "coins" as const,
+        onClick: () => void navigate("/withdrawals"),
       }]
       : []),
     // Voters can't change their name or picture (#140): no item for them.

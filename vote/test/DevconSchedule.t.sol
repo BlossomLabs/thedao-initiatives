@@ -4,7 +4,6 @@ pragma solidity ^0.8.28;
 import {Test} from "forge-std/Test.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 import {SignedBallots} from "../contracts/SignedBallots.sol";
-import {RoundAccounting} from "../contracts/RoundAccounting.sol";
 
 /// The Devcon 8 round as scripts/devcon-deploy.ts configures it: one 1-second
 /// window so registration closes exactly at C (2026-11-06 18:30:00 UTC).

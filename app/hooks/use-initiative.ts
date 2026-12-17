@@ -50,6 +50,7 @@ function fromBoard(board: Board | undefined, slug: string): InitiativePage | und
     pct: card.pct,
     funded: card.funded,
     donationsEnabled: card.donationsEnabled,
+    returning: card.returning,
     revisions: [],
     pledges: [],
     donations: [],

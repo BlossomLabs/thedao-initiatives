@@ -33,7 +33,7 @@ import {
   planGroups,
   planInitiatives,
 } from "../shared/vote/add-plan.ts";
-import { CHAINLINK_FEEDS, TOKENS } from "../api/config.ts";
+import { CHAINLINK_FEEDS, COUNTED_ONLY, TOKENS } from "../api/config.ts";
 
 // The plan (vote fact sheet): opens Nov 17, S-Tier Thu Dec 3, A-Tier Mon Dec 7,
 // B-Tier Wed Dec 9, every tally at 21:00 UTC.
@@ -493,15 +493,16 @@ Deno.test("registers the configured currencies before opening", () => {
   );
 });
 
-Deno.test("mainnet currencies cover every website asset with explicit USD and CHF pricing", () => {
+Deno.test("mainnet currencies cover every asset the website offers with explicit USD and CHF pricing", () => {
   const registered = new Map(MAINNET_CURRENCIES.map((c) => [c.symbol, c]));
+  const offered = Object.entries(TOKENS).filter(([symbol]) => !COUNTED_ONLY.has(symbol));
   assertEquals(
     [...registered.keys()].sort(),
-    ["ETH", ...Object.keys(TOKENS)].sort(),
+    ["ETH", ...offered.map(([symbol]) => symbol)].sort(),
   );
   assertEquals(registered.get("ETH")!.asset, ZERO_ADDR);
   assertEquals(registered.get("ETH")!.usdFeed, CHAINLINK_FEEDS.ETH);
-  for (const [symbol, [asset]] of Object.entries(TOKENS)) {
+  for (const [symbol, [asset]] of offered) {
     assertEquals(
       registered.get(symbol)!.asset.toLowerCase(),
       asset.toLowerCase(),
@@ -706,7 +707,7 @@ Deno.test("deploy: the currencies read back must be the manifest's, in order", (
 const ZERO_ADDR = "0x0000000000000000000000000000000000000000";
 
 // Admin → Vote's qualify settings (#99): raised at least 25% of the goal, $200,000 at most left.
-const QUALIFY = { show: true, floorPct: 25, capUsd: 200_000 };
+const QUALIFY = { show: true, floorPct: 25, capUsd: 200_000, qualifyBy: null };
 const card = (slug: string, goalUsd: number, raisedUsd: number, pledged = raisedUsd) => ({
   slug,
   goalUsd,

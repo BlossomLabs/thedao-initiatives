@@ -84,7 +84,6 @@ export default function WithdrawalBox({ slug }: { slug: string }) {
               Only the address that sent a donation can withdraw it. If you used another wallet,
               switch to that one.
             </p>
-            <Button onClick={openWalletPicker}>Switch wallet</Button>
             <SeeAll />
           </>
         )

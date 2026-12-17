@@ -179,7 +179,7 @@ it("asks for a wallet, or for the other wallet", async () => {
 it("says when this wallet did not donate here", async () => {
   show(withdrawals({ items: [item({ slug: "other" })], deadline: DEADLINE }));
   expect(await screen.findByText("This wallet did not donate here.")).toBeInTheDocument();
-  expect(button("Switch wallet")).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Switch wallet" })).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "See all your withdrawals" }))
     .toHaveAttribute("href", "/withdrawals");
 });

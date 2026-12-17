@@ -142,6 +142,21 @@ const goingOn = async <T>(r: Run, work: () => T | Promise<T>): Promise<T> => {
   }
 };
 
+/** The mark of a closed round whose log is whole and final: the checkpoint and the log's head
+ * it was judged from, by their versions. */
+type Over = { key: string; checkpoint: string | null; log: Token };
+const overKey = (m: VoteManifest): Deno.KvKey => [...roundPrefix(m), "changes_over"];
+
+/** Whether an earlier run found nothing left to do for the round, and neither its checkpoint
+ * nor its log was written since (a dropped checkpoint still has the log checked again): a
+ * run every minute then reads three keys, not the checkpoint. */
+export async function isOver({ db: { kv } }: JobDeps, m: VoteManifest): Promise<boolean> {
+  const mark = await kv.get<Over>(overKey(m));
+  if (mark.value?.key !== checkpointKey(m)) return false;
+  const [pointer, head] = await kv.getMany([checkpointPointer(m), changeLog(kv, m).at(null).key]);
+  return pointer.versionstamp === mark.value.checkpoint && head.versionstamp === mark.value.log;
+}
+
 /** The log, the checkpoint and the blocks a run goes by, or null: there is nothing to do. */
 export async function begin(deps: JobDeps, d: VoteRound): Promise<Run | null> {
   const { manifest: m } = d;
@@ -156,15 +171,22 @@ export async function begin(deps: JobDeps, d: VoteRound): Promise<Run | null> {
   const log = changeLog(kv, m);
   await log.tidy();
   const at = await log.head();
+  const pointer = await kv.get(checkpointPointer(m));
   const from = await loadCheckpoint(kv, m);
   const { entries: open, token } = await log.unfinal();
   if (token !== at.token) throw moved();
   const key = checkpointKey(m);
+  const over = async () => {
+    await kv.atomic().check(pointer, log.at(token))
+      .set(overKey(m), { key, checkpoint: pointer.versionstamp, log: token } satisfies Over)
+      .commit();
+    return null;
+  };
   // Closed, all of it final.
-  if (from?.fold.settled.length === 3 && !open.length) return null;
+  if (from?.fold.settled.length === 3 && !open.length) return await over();
   // Closed without a pool, all of it final: a tier that settled would be in the log.
   const { checked } = at;
-  if (!from && !at.moment && checked?.key === key && checked.ended) return null;
+  if (!from && !at.moment && checked?.key === key && checked.ended) return await over();
 
   const src = wholeSource(d);
   const final = await finalizedBlock(src, head);

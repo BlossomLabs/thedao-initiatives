@@ -27,6 +27,7 @@ import { changesLine } from "./vote-changes-line.ts";
 import {
   advance,
   begin,
+  isOver,
   type JobDeps,
   quiet,
   replayHead,
@@ -69,6 +70,7 @@ export async function runVoteChanges(
 ): Promise<JobResult> {
   const env = voteEnvironment(d.manifest);
   try {
+    if (await isOver(deps, d.manifest)) return "quiet";
     const unlock = await lock(deps, env);
     if (!unlock) return "locked";
     try {

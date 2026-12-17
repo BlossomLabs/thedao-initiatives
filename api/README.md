@@ -290,11 +290,23 @@ oldest first: `{ changes, next, head: { moment, checkedAt, block, rewrites } }`.
   was). `checkedAt: null`: the log is filling, or being written again; the first fill takes a few
   minutes. Stale: the job is stuck; its log lines begin with `vote changes (production):` or
   `vote changes (test):`.
+- **Over:** once a closed round's log is whole and final, the job marks it (`changes_over`) and its
+  runs stop there, after three KV reads. Dropping the checkpoint has the log checked again.
 - **Off:** set `VOTE_CHANGES_JOB=off` and redeploy. Both crons return at once; the log stays served.
 - **Reset:** with the job off, delete every KV key under `["vote_log", env, chainId, contract]`
   (`env` is `"production"` or `"test"`, `contract` in lower case), then turn the job on again: it
   fills from the opening. Deleting with the job on can leave old entries among the new ones.
   `rewrites` starts at 0 again, so tell whoever kept entries to read again from the start.
+
+## A finished vote's results
+
+`GET /api/vote/round` replays the vote from the chain until the vote is finished: closed, every
+tier's settlement confirmed in finalized blocks, and the final what-ifs found. The response is then
+kept in KV (`["vote_log", env, chainId, contract, "final_round"]`, `services/vote-final-round.ts`)
+and served as it is, with the asks, the pool and the prices of that moment. It is replayed and kept
+again when the round's configuration, a slug, `ENGINE_VERSION` or `WHAT_IFS_VERSION` changes; bump
+`BODY_VERSION` when the route's JSON changes, or delete the key to have it read again.
+`deno task vote:replay` checks the result against the chain.
 
 ## Maintenance mode, backup and restore
 

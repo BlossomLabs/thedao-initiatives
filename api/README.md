@@ -306,7 +306,8 @@ tier's settlement confirmed in finalized blocks, and the final what-ifs found. T
 kept in KV (`["vote_log", env, chainId, contract, "final_round"]`, `services/vote-final-round.ts`)
 and served as it is, with the asks, the pool and the prices of that moment. It is replayed and kept
 again when the round's configuration, a slug, `ENGINE_VERSION` or `WHAT_IFS_VERSION` changes; bump
-`BODY_VERSION` when the route's JSON changes, or delete the key to have it read again.
+`BODY_VERSION` when the route's JSON changes, or delete the key
+and redeploy (each isolate also keeps a copy in memory) to have it read again.
 `deno task vote:replay` checks the result against the chain.
 
 ## Maintenance mode, backup and restore

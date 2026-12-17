@@ -1,0 +1,12 @@
+{
+  "address": "0xab770C766f783770BD096575cD193D452953739b",
+  "block": "26617257",
+  "roles": {
+    "admin": "0x558f33FeE0B02F1799B2EC7ba4A414b587A8271c",
+    "pausers": [
+      "0xf632Ce27Ea72deA30d30C1A9700B6b3bCeAA05cF",
+      "0x839395e20bbB182fa440d08F850E6c7A8f6F0780"
+    ]
+  },
+  "trees": "bafkreiarxinl2lpqfb3tuzsbxpkh5oblnz76mhw57kwjv23zjonhjcplsa"
+}

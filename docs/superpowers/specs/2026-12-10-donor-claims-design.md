@@ -309,7 +309,7 @@ script the deploy script writes.
   `id` into its file, and checks the safe, token and root on-chain.
 - `--publish`: puts every on-chain tree, checked against its root on-chain, in one file on
   IPFS (`PINATA_JWT`), and its CID in `vote/deployments/claims-mainnet.json`. Refuses when a
-  tree on-chain has no file here. `--pull` writes the files back from that CID.
+  tree on-chain has no file here. The review's notes are left out. `--pull` writes the files back from that CID.
 - `--approve <slug>`: an EVML script for that initiative's Safe: `WETH.deposit` for the
   native ETH still owed beyond the WETH the Safe already holds (if any), then
   `approve(DonorClaims, amount)` for each token, where the amount is what its

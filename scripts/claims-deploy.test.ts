@@ -539,6 +539,10 @@ Deno.test("publishedTrees takes every tree on-chain, in order, and refuses a gap
   const usdc = tree("USDC", USDC, ["100"], "0", 1), weth = tree("WETH", WETH, ["5"], "0", 0);
   const ids = (JSON.parse(publishedTrees([usdc, weth], 2)) as { id: number }[]).map((t) => t.id);
   assertEquals(ids, [0, 1]);
+  // The review's notes stay here; the rest is as it was.
+  const noted = { ...weth, leaves: weth.leaves.map((l) => ({ ...l, note: "custody wallet" })) };
+  assertEquals(publishedTrees([usdc, noted], 2), publishedTrees([usdc, weth], 2));
+  assert(!publishedTrees([usdc, noted], 2).includes("custody"));
   // A tree missing here would leave its donors without proofs.
   assertThrows(() => publishedTrees([weth], 2), Error, "not the 2 trees on-chain");
   assertThrows(() => publishedTrees([usdc, weth], 1), Error, "not the 1 trees on-chain");

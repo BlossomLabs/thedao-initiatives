@@ -835,6 +835,12 @@ async function added(files: string[]) {
   }
 }
 
+/** A tree without the notes of the claim list's review, which are not for the public. */
+const withoutNotes = (t: TreeFile): TreeFile => ({
+  ...t,
+  leaves: t.leaves.map((l) => ({ ...l, note: "" })),
+});
+
 /** The one file the site reads the trees from: every tree on-chain, none left out. */
 export function publishedTrees(trees: TreeFile[], treeCount: number): string {
   requireUniquePairs(trees);
@@ -847,7 +853,7 @@ export function publishedTrees(trees: TreeFile[], treeCount: number): string {
       );
     }
   }
-  return JSON.stringify(sorted) + "\n";
+  return JSON.stringify(sorted.map(withoutNotes)) + "\n";
 }
 
 /** Puts the on-chain trees on IPFS, and their CID in the deployment file: the tree files
@@ -878,19 +884,22 @@ async function pull() {
   const { trees: cid } = loadDeployment();
   if (!cid) throw new Error(`${DEPLOYMENT_FILE} names no trees: nothing was published`);
   const trees = JSON.parse(await readIpfs(cid, IPFS_GATEWAYS)) as TreeFile[];
-  const files = trees.map((t) => [treePath(t), JSON.stringify(t, null, 2) + "\n"]);
-  for (const [path, text] of files) {
-    let mine: string | null = null;
+  const missing: TreeFile[] = [];
+  for (const t of trees) {
+    let mine: TreeFile;
     try {
-      mine = Deno.readTextFileSync(path);
+      mine = loadTree(treePath(t));
     } catch (e) {
       if (!(e instanceof Deno.errors.NotFound)) throw e;
+      missing.push(t);
+      continue;
     }
-    if (mine !== null && mine !== text) {
-      throw new Error(`${path} differs from the published tree: move it away first`);
+    // The same tree here is kept: it has the notes.
+    if (JSON.stringify(withoutNotes(mine)) !== JSON.stringify(t)) {
+      throw new Error(`${treePath(t)} differs from the published tree: move it away first`);
     }
   }
-  for (const [path, text] of files) write(path, text);
+  for (const t of missing) write(treePath(t), JSON.stringify(t, null, 2) + "\n");
 }
 
 async function approve(slug: string) {

@@ -7,7 +7,9 @@ import { boardKey } from "./use-board";
 import { cachedFunding } from "~/lib/cached-funding";
 
 export const initiativeKey = (slug: string) => ["initiative", slug] as const;
-export const PAGE_POLL_MS = 15_000;
+/** As the board: the server reads the balances and donations every two minutes, and a
+ * donation made on the page refreshes it at once. */
+export const PAGE_POLL_MS = 30_000;
 
 const fetchPage = (slug: string, qc: QueryClient, signal: AbortSignal, who: string | null) =>
   cachedFunding<InitiativePage>(

@@ -638,13 +638,13 @@ export function voteRoutes(deps: Deps) {
    * and how many initiatives joined the ballot since each last sent its own (`fresh`, only
    * those with some): the menu's chip, in the same request. The count comes from the
    * replay this isolate already keeps for a few seconds; a failed replay leaves it out and
-   * never fails the badges. */
+   * never fails the badges. A finished vote takes no ballot: no count, no replay. */
   r.get("/mine", requireAuth, async (c) => {
     const d = await dc();
     await limit("mine", c.var.ip);
     const [ids, st] = await Promise.all([
       d.chain.idsOf(c.var.user!.address as Hex),
-      recentRound(d).catch(() => null),
+      finishedRound(d).then((over) => over === null ? recentRound(d) : null).catch(() => null),
     ]);
     const sorted = [...ids].sort((a, b) => a - b);
     return c.json({
@@ -889,7 +889,8 @@ export function voteRoutes(deps: Deps) {
 
   /** This isolate's copy of a finished round's results, by what they were judged by. */
   let finished: { key: string; text: string } | null = null;
-  const finishedRound = async ({ manifest: m }: VoteRound, key: string) => {
+  const finishedRound = async ({ manifest: m }: VoteRound) => {
+    const key = finalRoundKey(m, WHAT_IFS_VERSION);
     if (finished?.key === key) return finished.text;
     // Nothing is finished before the last tier's first tally: no read until then.
     if (deps.now() < m.schedule.firstTallyAt[2]) return null;
@@ -904,14 +905,15 @@ export function voteRoutes(deps: Deps) {
   /** The quiet ending: each tier's state, the accepted ballots, refusals, and what the
    * open tiers would fund if they settled now. Polled; read at most once per window.
    * Finished (closed, confirmed, its final what-ifs found), it is kept and no longer
-   * replayed (services/vote-final-round.ts). */
+   * replayed (services/vote-final-round.ts). That never waits for the chain: the manifest
+   * last read from it names the kept results, and a correction since is seen by the next
+   * requests, as the read this one starts ends. */
   r.get("/round", async (c) => {
-    const d = await dc();
-    const finalId = finalRoundKey(d.manifest, WHAT_IFS_VERSION);
-    const kept = await finishedRound(d, finalId);
+    const kept = await finishedRound(await dc({ stale: true }));
     if (kept !== null) {
       return c.body(kept, 200, { "Content-Type": "application/json; charset=utf-8" });
     }
+    const d = await dc();
     /** The round with the gaps known for its open tier. Gaps searched on earlier inputs
      * (before the latest ballot, donation, pledge or pool change) are still served while
      * the new search runs, marked `aheadStale`: the page says they are being updated. */
@@ -964,6 +966,7 @@ export function voteRoutes(deps: Deps) {
     const final = await finalFor(d, st, fk);
     const out = withAhead(body, await nextFor(d, st), final, ik);
     if (stored && final) {
+      const finalId = finalRoundKey(d.manifest, WHAT_IFS_VERSION);
       const text = JSON.stringify(out);
       await keepFinalRound(deps.db.kv, d.manifest, finalId, text).then(
         () => (finished = { key: finalId, text }),

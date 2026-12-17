@@ -276,23 +276,23 @@ records are deleted by this API cleanup.
 
 ## The vote's change log
 
-`server.ts` registers two crons, once a minute each: `log-vote-changes` (the vote) and
-`log-test-vote-changes` (the test vote). They write every change to TheDAO's ballot into KV
-(`services/vote-changes-job.ts`); only the `production` timeline does anything, and never in
-maintenance. No result depends on the log. Design:
-`docs/superpowers/specs/2026-12-01-vote-change-log-design.md`.
+`server.ts` registers the cron `log-vote-changes`, which writes every change to TheDAO's ballot into
+KV (`services/vote-changes-job.ts`); only the `production` timeline does anything, and never in
+maintenance. It runs hourly while no vote is open: **set it back to every minute (`* * * * *`) before
+the next vote opens**. The test vote has no cron (a comment in `server.ts` says how to add it). No
+result depends on the log. Design: `docs/superpowers/specs/2026-12-01-vote-change-log-design.md`.
 
 `GET /api/vote/changes` and `GET /api/vote-test/changes` (`?after=<moment>&limit=<1-500>`) serve it,
 oldest first: `{ changes, next, head: { moment, checkedAt, block, rewrites } }`. A page is kept for
 5 seconds in each isolate's memory.
 
-- **Healthy:** `head.checkedAt` is within about two minutes of now (a closed round's stays where it
+- **Healthy:** in an open vote, `head.checkedAt` is within about two minutes of now (a closed round's stays where it
   was). `checkedAt: null`: the log is filling, or being written again; the first fill takes a few
   minutes. Stale: the job is stuck; its log lines begin with `vote changes (production):` or
   `vote changes (test):`.
 - **Over:** once a closed round's log is whole and final, the job marks it (`changes_over`) and its
   runs stop there, after three KV reads. Dropping the checkpoint has the log checked again.
-- **Off:** set `VOTE_CHANGES_JOB=off` and redeploy. Both crons return at once; the log stays served.
+- **Off:** set `VOTE_CHANGES_JOB=off` and redeploy. The cron returns at once; the log stays served.
 - **Reset:** with the job off, delete every KV key under `["vote_log", env, chainId, contract]`
   (`env` is `"production"` or `"test"`, `contract` in lower case), then turn the job on again: it
   fills from the opening. Deleting with the job on can leave old entries among the new ones.

@@ -1187,6 +1187,18 @@ Deno.test("a finished round is kept once its final what-ifs are in, and replayed
   assertEquals(await later.text(), whole);
   assertEquals(state.ballotReads, reads);
 
+  // The badges no longer ask for a replay either.
+  state.owners.set(17n, PLAIN);
+  const mine = await h.req(voteRequestPath(h.deps, "/api/vote/mine"), {
+    token: await h.mint(PLAIN),
+  });
+  assertEquals(await j(mine), { ids: [17], fresh: {} });
+  assertEquals(state.ballotReads, reads);
+  // Nor is the chain's copy of the manifest waited for.
+  const { vote: set } = h.deps;
+  h.deps.voteRound = (o) => o?.stale ? Promise.resolve(set) : Promise.reject(new Error("RPC down"));
+  assertEquals(await (await round()).text(), whole);
+
   // Another isolate, with nothing in memory: from KV.
   const other = await finalSetup();
   for (const e of await kept()) await other.h.kv.set(e.key, e.value);

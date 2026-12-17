@@ -212,13 +212,15 @@ export async function scanDonations(
       state.cursor = oldest - 1;
       delete state.firstStart;
     }
-    await save();
+    // Every Safe's address is in the state (several write units): a quiet run saves it once,
+    // at the end, and another only what a run cut short must not lose.
+    if (firstRun || fresh.length) await save();
 
-    // The shared cursor, for every known Safe; saved after each call so a cut-short run keeps it.
+    // The shared cursor, for every known Safe; saved after each call but the last.
     while (state.cursor < safeHead && !overBudget()) {
       const to = Math.min(state.cursor + MAX_SPAN, safeHead);
       state.cursor = await scan(state.known, state.cursor + 1, to);
-      await save();
+      if (state.cursor < safeHead) await save();
     }
     for (const [safe, b] of Object.entries(state.backfills)) {
       if (overBudget()) break;

@@ -3,8 +3,13 @@ import { type Harness, harness, SAFE_ADDR } from "./app-helpers.ts";
 import { fakeRpc, transferLog } from "./helpers.ts";
 import { TOKENS } from "../config.ts";
 import { SAFE_RECEIVED_TOPIC } from "../chain/verify.ts";
-import { deployBlock, SAFE_V130_FLOOR_BLOCK, scanDonations } from "../services/donation-scan.ts";
-import { refreshLedgers } from "../services/ledger.ts";
+import {
+  deployBlock,
+  SAFE_V130_FLOOR_BLOCK,
+  SCAN_STATE_KEY,
+  scanDonations,
+} from "../services/donation-scan.ts";
+import { refreshLedgers, scanState } from "../services/ledger.ts";
 
 const USDC = TOKENS.USDC[0];
 const DONOR = "0x4444444444444444444444444444444444444444";
@@ -308,4 +313,23 @@ Deno.test("the initiative page groups a TWAP's parts and keeps them out of the d
   } finally {
     h.close();
   }
+});
+
+Deno.test("donation scan: a quiet run saves its state once", async () => {
+  const { h } = await setup();
+  await scanDonations(h.deps);
+  h.script.head += 10;
+  h.clock.now += 120;
+  const { meta } = h.deps.db;
+  const set = meta.set.bind(meta);
+  let saves = 0;
+  meta.set = ((...a: Parameters<typeof meta.set>) => {
+    if (a[0] === SCAN_STATE_KEY) saves++;
+    return set(...a);
+  }) as typeof meta.set;
+  const before = (await scanState(h.deps))!.cursor;
+  const { state, touched } = await scanDonations(h.deps);
+  assertEquals([state!.cursor, touched, saves], [before + 10, [], 1]);
+  assertEquals((await scanState(h.deps))!.cursor, before + 10);
+  h.close();
 });

@@ -276,11 +276,11 @@ records are deleted by this API cleanup.
 
 ## The vote's change log
 
-`server.ts` registers the cron `log-vote-changes`, which writes every change to TheDAO's ballot into
-KV (`services/vote-changes-job.ts`); only the `production` timeline does anything, and never in
-maintenance. It runs hourly while no vote is open: **set it back to every minute (`* * * * *`) before
-the next vote opens**. The test vote has no cron (a comment in `server.ts` says how to add it). No
-result depends on the log. Design: `docs/superpowers/specs/2026-12-01-vote-change-log-design.md`.
+`server.ts` registers the cron `log-vote-changes`, once a minute, which writes every change to
+TheDAO's ballot into KV (`services/vote-changes-job.ts`); only the `production` timeline does
+anything, and never in maintenance. The test vote has no cron (a comment in `server.ts` says how to
+add it). No result depends on the log. Design:
+`docs/superpowers/specs/2026-12-01-vote-change-log-design.md`.
 
 `GET /api/vote/changes` and `GET /api/vote-test/changes` (`?after=<moment>&limit=<1-500>`) serve it,
 oldest first: `{ changes, next, head: { moment, checkedAt, block, rewrites } }`. A page is kept for
@@ -291,7 +291,8 @@ oldest first: `{ changes, next, head: { moment, checkedAt, block, rewrites } }`.
   minutes. Stale: the job is stuck; its log lines begin with `vote changes (production):` or
   `vote changes (test):`.
 - **Over:** once a closed round's log is whole and final, the job marks it (`changes_over`) and its
-  runs stop there, after three KV reads. Dropping the checkpoint has the log checked again.
+  runs stop there, after a few KV reads and none of the chain. It goes on by itself once admins set
+  the next round. Dropping the checkpoint has the log checked again.
 - **Off:** set `VOTE_CHANGES_JOB=off` and redeploy. The cron returns at once; the log stays served.
 - **Reset:** with the job off, delete every KV key under `["vote_log", env, chainId, contract]`
   (`env` is `"production"` or `"test"`, `contract` in lower case), then turn the job on again: it

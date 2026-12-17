@@ -40,12 +40,12 @@ Deno.cron("scan-donation-logs", "*/5 * * * *", async () => {
   });
 });
 
-// The vote's change log. No result depends on it. Hourly while the vote is over, to write it
-// again should a new engine version ask for it: SET IT BACK TO "* * * * *" BEFORE THE NEXT
-// VOTE OPENS, or its log runs up to an hour behind. The test vote's log is off (its
+// The vote's change log. No result depends on it. Every minute for a vote that runs: once
+// one is over and its log final, a run ends after a few small KV reads, until admins set
+// the next round. The test vote's log is off (its
 // minute runs cost KV reads for a round nobody follows); to turn it back on, add a cron
 // calling logVoteChanges(deps, Deno.env.get("DENO_TIMELINE"), "test").
-Deno.cron("log-vote-changes", "7 * * * *", async () => {
+Deno.cron("log-vote-changes", "* * * * *", async () => {
   await logVoteChanges(deps, Deno.env.get("DENO_TIMELINE"), "production");
 });
 

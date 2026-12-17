@@ -13,6 +13,7 @@ import {
 } from "../../shared/vote/replay-round.ts";
 import { pledgeChainId } from "../../shared/vote/typed-data.ts";
 import { createDb } from "../db/mod.ts";
+import { voteSettingKey } from "../services/vote-active.ts";
 import { logVoteChanges, runVoteChanges } from "../services/vote-changes-job.ts";
 import { changeLog, type Entry } from "../services/vote-change-log.ts";
 import { firstUnlike } from "../services/vote-changes-checks.ts";
@@ -2102,6 +2103,45 @@ Deno.test("cron: production timeline only, never in maintenance, each environmen
   const wrong = { ...deps.changesRounds, test: deps.changesRounds.production };
   await logVoteChanges({ ...deps, changesRounds: wrong }, "production", "test");
   assertEquals(await w.stored(), before);
+});
+
+Deno.test("cron: a vote that is over isn't read from the chain, and the next one is logged", async () => {
+  using w = await world();
+  story(w.chain);
+  w.chain.finalize();
+  w.chain.add();
+  let asked = 0;
+  let round = w.chain.round();
+  const deps = {
+    ...w.deps,
+    maintenance: { on: () => Promise.resolve(false) } as never,
+    changesRounds: {
+      production: () => (asked++, Promise.resolve(round)),
+      test: () => Promise.resolve(undefined),
+    },
+  };
+  const setRound = (manifest: typeof round.manifest) =>
+    w.db.meta.set(voteSettingKey("production"), { round: { manifest, at: 0, by: "" } });
+  const job = () => logVoteChanges(deps, "production", "production");
+  await setRound(round.manifest);
+  // While it isn't done, every run asks for the round.
+  for (let i = 1; i <= 6; i++) {
+    await job();
+    w.chain.add();
+    round = w.chain.round();
+  }
+  await assertWhole(w);
+  asked = 0;
+  await job();
+  await job();
+  assertEquals(asked, 0);
+  // The round corrected, or another one set.
+  await setRound({ ...round.manifest, configRevision: "99" });
+  await job();
+  assertEquals(asked, 1);
+  await setRound({ ...round.manifest, contract: `0x${"9".repeat(40)}` });
+  await job();
+  assertEquals(asked, 2);
 });
 
 Deno.test("cron: the job's memo shares no read with the site's", async () => {

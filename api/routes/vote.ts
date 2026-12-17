@@ -43,6 +43,7 @@ import {
 } from "../../shared/vote/replay-round.ts";
 import { rulesRound } from "../../shared/vote/manifest.ts";
 import { finalAwards, storeFinalAwards } from "../services/vote-final-awards.ts";
+import { finalRoundKey, keepFinalRound, readFinalRound } from "../services/vote-final-round.ts";
 import { closedAt, storeBallotRatings } from "../services/vote-ballot-ratings.ts";
 import { checkBallot, findProof } from "../../shared/vote/rules.ts";
 
@@ -637,13 +638,13 @@ export function voteRoutes(deps: Deps) {
    * and how many initiatives joined the ballot since each last sent its own (`fresh`, only
    * those with some): the menu's chip, in the same request. The count comes from the
    * replay this isolate already keeps for a few seconds; a failed replay leaves it out and
-   * never fails the badges. */
+   * never fails the badges. A finished vote takes no ballot: no count, no replay. */
   r.get("/mine", requireAuth, async (c) => {
     const d = await dc();
     await limit("mine", c.var.ip);
     const [ids, st] = await Promise.all([
       d.chain.idsOf(c.var.user!.address as Hex),
-      recentRound(d).catch(() => null),
+      finishedRound(d).then((over) => over === null ? recentRound(d) : null).catch(() => null),
     ]);
     const sorted = [...ids].sort((a, b) => a - b);
     return c.json({
@@ -886,9 +887,32 @@ export function voteRoutes(deps: Deps) {
     return c.json({ hash });
   });
 
+  /** This isolate's copy of a finished round's results, by what they were judged by. */
+  let finished: { key: string; text: string } | null = null;
+  const finishedRound = async ({ manifest: m }: VoteRound) => {
+    const key = finalRoundKey(m, WHAT_IFS_VERSION);
+    if (finished?.key === key) return finished.text;
+    // Nothing is finished before the last tier's first tally: no read until then.
+    if (deps.now() < m.schedule.firstTallyAt[2]) return null;
+    const text = await readFinalRound(deps.db.kv, m, key).catch((e) => {
+      deps.log(`vote final round: not read (${errorText(e)})`);
+      return null;
+    });
+    if (text !== null) finished = { key, text };
+    return text;
+  };
+
   /** The quiet ending: each tier's state, the accepted ballots, refusals, and what the
-   * open tiers would fund if they settled now. Polled; read at most once per window. */
+   * open tiers would fund if they settled now. Polled; read at most once per window.
+   * Finished (closed, confirmed, its final what-ifs found), it is kept and no longer
+   * replayed (services/vote-final-round.ts). That never waits for the chain: the manifest
+   * last read from it names the kept results, and a correction since is seen by the next
+   * requests, as the read this one starts ends. */
   r.get("/round", async (c) => {
+    const kept = await finishedRound(await dc({ stale: true }));
+    if (kept !== null) {
+      return c.body(kept, 200, { "Content-Type": "application/json; charset=utf-8" });
+    }
     const d = await dc();
     /** The round with the gaps known for its open tier. Gaps searched on earlier inputs
      * (before the latest ballot, donation, pledge or pool change) are still served while
@@ -914,9 +938,13 @@ export function voteRoutes(deps: Deps) {
     const body = roundJson(st, d.manifest.slugs);
     // Closed: what each initiative got, kept for the front page.
     const awards = finalAwards(body);
+    // What is derived here from a closed round is stored: until it is, replay again.
+    let stored = awards !== null;
     if (awards) {
-      await storeFinalAwards(deps.db.kv, d.manifest, awards)
-        .catch((e) => deps.log(`vote final awards: ${errorText(e)}`));
+      await storeFinalAwards(deps.db.kv, d.manifest, awards).catch((e) => {
+        stored = false;
+        deps.log(`vote final awards: ${errorText(e)}`);
+      });
       // And each badge's ballot as its star ratings of what it placed.
       const at = closedAt(body.tiers);
       if (at !== null) {
@@ -925,14 +953,27 @@ export function voteRoutes(deps: Deps) {
           withdrawn: withdrawnIn(d, st),
           at,
           idBySlug: async (slug) => (await deps.db.initiatives.bySlug(slug))?.id ?? null,
-        }).catch((e) => deps.log(`vote ballot ratings: ${errorText(e)}`));
+        }).catch((e) => {
+          stored = false;
+          deps.log(`vote ballot ratings: ${errorText(e)}`);
+        });
       }
     }
     const fk = await finalDigest(d, st);
     const ik = st.liveInputs
       ? await inputsKey(roundId(d.manifest), st.liveInputs, st.firstOpen)
       : undefined;
-    return c.json(withAhead(body, await nextFor(d, st), await finalFor(d, st, fk), ik));
+    const final = await finalFor(d, st, fk);
+    const out = withAhead(body, await nextFor(d, st), final, ik);
+    if (stored && final) {
+      const finalId = finalRoundKey(d.manifest, WHAT_IFS_VERSION);
+      const text = JSON.stringify(out);
+      await keepFinalRound(deps.db.kv, d.manifest, finalId, text).then(
+        () => (finished = { key: finalId, text }),
+        (e) => deps.log(`vote final round: not kept (${errorText(e)})`),
+      );
+    }
+    return c.json(out);
   });
 
   /** A page of the change log as the route serves it. */

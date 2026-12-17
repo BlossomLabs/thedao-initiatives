@@ -21,12 +21,13 @@ import { type VoteEnvironment, voteEnvironment } from "../../shared/vote/environ
 import { withDataset } from "../db/dataset.ts";
 import { K } from "../db/keys.ts";
 import type { Deps } from "../middleware/context.ts";
-import { currentVote } from "./vote-active.ts";
+import { currentVote, roundOf, type VoteRoundSetting, voteSettingKey } from "./vote-active.ts";
 import type { VoteRound } from "./vote-chain.ts";
 import { changesLine } from "./vote-changes-line.ts";
 import {
   advance,
   begin,
+  isOver,
   type JobDeps,
   quiet,
   replayHead,
@@ -53,6 +54,10 @@ export async function logVoteChanges(
     try {
       if (await deps.maintenance.on()) return;
       const voteRound = deps.changesRounds?.[env];
+      // The round as stored, before the chain is asked for it: one that is over has nothing
+      // to log, until admins set the next one (or a visit finds this one corrected).
+      const set = roundOf(await deps.db.meta.get<VoteRoundSetting>(voteSettingKey(env)));
+      if (set && await isOver(deps, set.manifest)) return;
       const d = voteRound && await currentVote({ voteRound, voteEnvironment: env });
       if (d) await runVoteChanges(deps, d);
     } catch (e) {
@@ -69,6 +74,7 @@ export async function runVoteChanges(
 ): Promise<JobResult> {
   const env = voteEnvironment(d.manifest);
   try {
+    if (await isOver(deps, d.manifest)) return "quiet";
     const unlock = await lock(deps, env);
     if (!unlock) return "locked";
     try {

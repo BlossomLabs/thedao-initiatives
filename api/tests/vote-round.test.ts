@@ -1143,6 +1143,95 @@ Deno.test("a closed round serves the final what-ifs", async () => {
   h.close();
 });
 
+/** The closed round on a chain whose finalized block is `at` (seconds), past every tally. */
+async function finalSetup(at = NOW + 7000) {
+  const got = await closedSetup();
+  const vote = got.h.deps.vote!;
+  const no = () => Promise.reject(new Error("not read here"));
+  const final = { block: 5, timestamp: at, hash: `0x${"5".repeat(64)}` as Hex };
+  const source = {
+    ...{ head: no, blockBefore: no, stateAt: no, accountingEventBlocks: no },
+    ...{ balanceChangeBlocks: no },
+    finalized: () => Promise.resolve(final),
+    blockAt: () => Promise.resolve(final),
+  } as unknown as NonNullable<typeof vote.source>;
+  got.h.deps.vote = { ...vote, source };
+  const round = () => got.h.req(voteRequestPath(got.h.deps, "/api/vote/round"));
+  const kept = async () => {
+    const out: Deno.KvEntry<unknown>[] = [];
+    for await (const e of got.h.kv.list({ prefix: ["vote_log"] })) {
+      if (e.key.at(-1) === "final_round") out.push(e);
+    }
+    return out;
+  };
+  return { ...got, round, kept };
+}
+
+Deno.test("a finished round is kept once its final what-ifs are in, and replayed no more", async () => {
+  const { h, state, chain, round, kept } = await finalSetup();
+  const first = await j(await round()) as { final?: unknown; tiers: { confirmed: boolean }[] };
+  assertEquals(first.tiers.map((t) => t.confirmed), [true, true, true]);
+  assertEquals(first.final, undefined);
+  assertEquals(await kept(), [], "not before the final what-ifs");
+  await h.settle();
+  const whole = await (await round()).text();
+  assertEquals(JSON.parse(whole).final !== undefined, true);
+  assertEquals((await kept()).length, 1);
+  const reads = state.ballotReads;
+  // Long after, with the chain unreadable.
+  chain.ballots = () => Promise.reject(new Error("RPC down"));
+  h.clock.now += 24 * 60 * 60;
+  const later = await round();
+  assertEquals(later.status, 200);
+  assertEquals(later.headers.get("content-type"), "application/json; charset=utf-8");
+  assertEquals(await later.text(), whole);
+  assertEquals(state.ballotReads, reads);
+
+  // The badges no longer ask for a replay either.
+  state.owners.set(17n, PLAIN);
+  const mine = await h.req(voteRequestPath(h.deps, "/api/vote/mine"), {
+    token: await h.mint(PLAIN),
+  });
+  assertEquals(await j(mine), { ids: [17], fresh: {} });
+  assertEquals(state.ballotReads, reads);
+  // Nor is the chain's copy of the manifest waited for.
+  const { vote: set } = h.deps;
+  h.deps.voteRound = (o) => o?.stale ? Promise.resolve(set) : Promise.reject(new Error("RPC down"));
+  assertEquals(await (await round()).text(), whole);
+
+  // Another isolate, with nothing in memory: from KV.
+  const other = await finalSetup();
+  for (const e of await kept()) await other.h.kv.set(e.key, e.value);
+  assertEquals(await (await other.round()).text(), whole);
+  assertEquals(other.state.ballotReads, 0);
+  // The round was corrected, or an initiative's slug changed: what was kept isn't served.
+  const vote = other.h.deps.vote!;
+  for (const x of [{ configRevision: "2" }, { slugs: ["a", "b", "renamed"] }]) {
+    const before = other.state.ballotReads;
+    other.h.deps.vote = { ...vote, manifest: { ...vote.manifest, ...x } };
+    assertEquals((await other.round()).status, 200);
+    assertEquals(other.state.ballotReads, before + 1, JSON.stringify(x));
+    await other.h.settle();
+  }
+  h.close();
+  other.h.close();
+});
+
+Deno.test("a closed round isn't kept while a settlement isn't in final blocks", async () => {
+  const { h, state, round, kept } = await finalSetup(NOW - 50);
+  await round();
+  await h.settle();
+  const body = await j(await round()) as { closed: boolean; final?: unknown };
+  assertEquals([body.closed, body.final !== undefined], [true, true]);
+  assertEquals(await kept(), []);
+  const reads = state.ballotReads;
+  h.clock.now += 60;
+  await round();
+  assertEquals(state.ballotReads, reads + 1);
+  await h.settle();
+  h.close();
+});
+
 Deno.test("round: a round too large for one KV value is served, just not cached", async () => {
   const { h, state } = await qeSetup();
   // Thousands of accepted ballots: the round's JSON is well over KV's 64 KiB.

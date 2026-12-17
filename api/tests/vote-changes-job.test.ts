@@ -13,6 +13,7 @@ import {
 } from "../../shared/vote/replay-round.ts";
 import { pledgeChainId } from "../../shared/vote/typed-data.ts";
 import { createDb } from "../db/mod.ts";
+import { voteSettingKey } from "../services/vote-active.ts";
 import { logVoteChanges, runVoteChanges } from "../services/vote-changes-job.ts";
 import { changeLog, type Entry } from "../services/vote-change-log.ts";
 import { firstUnlike } from "../services/vote-changes-checks.ts";
@@ -1597,6 +1598,8 @@ Deno.test("log: a round that closed without a pool is left alone, once it was lo
   assertEquals((await w.head()).moment, 0);
   chain.add();
   chain.taken();
+  // The first run with nothing to do marks the round as over.
+  assertEquals(await w.run(), "quiet");
   const before = await w.stored();
   assertEquals(await w.run(), "quiet");
   assertEquals(chain.taken(), {});
@@ -1913,12 +1916,41 @@ Deno.test("log: a closed round is left alone, without a read of the chain", asyn
   await w.run();
   const { checkpoint } = await assertWhole(w);
   assertEquals(checkpoint!.fold.settled.length, 3);
-  const before = await w.stored();
   w.chain.taken();
-  w.chain.add([give(0, 10)]);
+  // The first run with nothing to do marks the round as over.
   assertEquals(await w.run(), "quiet");
+  const before = await w.stored();
+  w.chain.add([give(0, 10)]);
+  // From then on a run reads the mark and what it names, and takes no lock.
+  const { kv } = w.db;
+  const read: Deno.KvKeyPart[] = [];
+  const [get, getMany, list] = [kv.get.bind(kv), kv.getMany.bind(kv), kv.list.bind(kv)];
+  kv.get = ((key: Deno.KvKey) => (read.push(key.at(-1)!), get(key))) as typeof kv.get;
+  kv.getMany = ((keys: Deno.KvKey[]) => {
+    read.push(...keys.map((k) => k.at(-1)!));
+    return getMany(keys);
+  }) as typeof kv.getMany;
+  kv.list =
+    ((...a: Parameters<typeof kv.list>) => (read.push("list"), list(...a))) as typeof kv.list;
+  assertEquals(await w.run(), "quiet");
+  assertEquals(read, ["changes_over", "checkpoint", "changes_head"]);
+  Object.assign(kv, { get, getMany, list });
   assertEquals(w.chain.taken(), {});
   assertEquals(await w.stored(), before);
+});
+
+Deno.test("log: a closed round's log is checked again once its checkpoint is dropped", async () => {
+  using w = await world();
+  story(w.chain);
+  w.chain.finalize(150);
+  await w.run();
+  w.chain.add();
+  w.chain.finalize();
+  for (let i = 0; i < 4 && await w.run() !== "quiet"; i++) w.chain.add();
+  assertEquals(await w.run(), "quiet");
+  await dropCheckpoint(w.kv, w.m);
+  assertEquals(await w.run(), "replayed");
+  await assertWhole(w);
 });
 
 Deno.test("log: a manifest that isn't pinned stops the run", async () => {
@@ -2071,6 +2103,45 @@ Deno.test("cron: production timeline only, never in maintenance, each environmen
   const wrong = { ...deps.changesRounds, test: deps.changesRounds.production };
   await logVoteChanges({ ...deps, changesRounds: wrong }, "production", "test");
   assertEquals(await w.stored(), before);
+});
+
+Deno.test("cron: a vote that is over isn't read from the chain, and the next one is logged", async () => {
+  using w = await world();
+  story(w.chain);
+  w.chain.finalize();
+  w.chain.add();
+  let asked = 0;
+  let round = w.chain.round();
+  const deps = {
+    ...w.deps,
+    maintenance: { on: () => Promise.resolve(false) } as never,
+    changesRounds: {
+      production: () => (asked++, Promise.resolve(round)),
+      test: () => Promise.resolve(undefined),
+    },
+  };
+  const setRound = (manifest: typeof round.manifest) =>
+    w.db.meta.set(voteSettingKey("production"), { round: { manifest, at: 0, by: "" } });
+  const job = () => logVoteChanges(deps, "production", "production");
+  await setRound(round.manifest);
+  // While it isn't done, every run asks for the round.
+  for (let i = 1; i <= 6; i++) {
+    await job();
+    w.chain.add();
+    round = w.chain.round();
+  }
+  await assertWhole(w);
+  asked = 0;
+  await job();
+  await job();
+  assertEquals(asked, 0);
+  // The round corrected, or another one set.
+  await setRound({ ...round.manifest, configRevision: "99" });
+  await job();
+  assertEquals(asked, 1);
+  await setRound({ ...round.manifest, contract: `0x${"9".repeat(40)}` });
+  await job();
+  assertEquals(asked, 2);
 });
 
 Deno.test("cron: the job's memo shares no read with the site's", async () => {

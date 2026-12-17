@@ -70,6 +70,7 @@ import type { VoteReplay } from "./vote.ts";
 import { roundStanding } from "../services/round-standing.ts";
 import { goalStop } from "../../shared/vote/ballot-facts.ts";
 import { readRoundOnChain } from "../services/vote-round-read.ts";
+import { readFinalAwards, voteOutcomeFor } from "../services/vote-final-awards.ts";
 import { errorText, sendNext, withRelayer } from "./vote.ts";
 import { TEST_USD_MAX_MINT } from "../../shared/vote/test-usd.ts";
 import { parseEther } from "viem";
@@ -841,10 +842,15 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
     const rank = { pending: 0, approved: 1, rejected: 2, archived: 2 } as const;
     rows.sort((a, b) => rank[a.status] - rank[b.status]);
     const ids = rows.map((x) => x.id);
-    const [summaries, syncs] = await Promise.all([
+    const [summaries, syncs, manifest] = await Promise.all([
       db.cards.summaries(ids),
       db.meta.safeSyncs(ids),
+      productionManifest(db),
     ]);
+    // What the real vote gave each one, once it has closed (as on the board).
+    const awards = manifest?.kind === "real"
+      ? await readFinalAwards(db.kv, manifest).catch(() => null)
+      : null;
     const now = deps.now();
     return c.json({
       rows: await Promise.all(rows.map(async (initiative, i) => {
@@ -862,6 +868,7 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
             ledger: s.donatedUsd,
           }),
           safeSync: initiative.safeAddress ? syncs[i] : null,
+          ...(awards?.[initiative.slug] ? { voteAward: awards[initiative.slug] } : {}),
         };
       })),
     });
@@ -974,6 +981,13 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
       : [];
     // Once the vote has closed they can't be signed: saved as they are, or discarded.
     const awaitingClosed = awaitingPledges.length > 0 && !(await pledges.onChainFor(initiative));
+    // The real vote, once closed: what it gave this initiative (as the public page has it).
+    const { voteClosed, voteAward } = await voteOutcomeFor(
+      db.kv,
+      round.manifest,
+      initiative.slug,
+      deps.now(),
+    );
     return c.json({
       initiative: adminInitiative(
         initiative,
@@ -986,6 +1000,8 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
       awaitingPledges,
       awaitingClosed,
       onBallot: round.slot >= 0,
+      ...(voteClosed ? { voteClosed: true } : {}),
+      ...(voteAward ? { voteAward } : {}),
       goalRequest: goalRequestJson(settled.request),
       donations: (await db.donations.list(initiative.id, false)).map((d) =>
         donationJson(d, decimalsOf)

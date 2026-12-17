@@ -8,7 +8,8 @@ import { K } from "../db/keys.ts";
 import type { Initiative } from "../db/types.ts";
 import { FEED_JSON_SCHEMA } from "../services/feed-schema.ts";
 import { parseInitiativeFile } from "../services/content.ts";
-import { NO_ROUND } from "../../shared/vote/manifest.ts";
+import { NO_ROUND, type VoteManifest } from "../../shared/vote/manifest.ts";
+import { storeFinalAwards } from "../services/vote-final-awards.ts";
 import type { VoteRound } from "../services/vote-chain.ts";
 
 const HOST = "https://initiatives.thedao.fund";
@@ -142,7 +143,7 @@ Deno.test("initiatives.json: shape, totals, filters by type, category and status
       initiatives: Record<string, unknown>[];
     };
     const all = await (await t.req("/api/initiatives.json")).json() as J;
-    assertEquals(all.schemaVersion, 2);
+    assertEquals(all.schemaVersion, 3);
     assertEquals(all.count, 2);
     assertEquals(all.totals, { ...all.totals, goalUsd: 150_000, rfps: 1, grants: 1 });
     const one = all.initiatives.find((x) => x.slug === t.live.slug)!;
@@ -194,6 +195,40 @@ Deno.test("feeds: an initiative on the real round's ballot is On the ballot, unl
     const md = await (await t.req(`/initiative/${t.rfp.slug}.md`)).text();
     assertStringIncludes(md, "funding_status: ballot");
     assertStringIncludes(await (await t.req("/llms-full.txt")).text(), "- Status: On the ballot");
+  } finally {
+    await t.close();
+  }
+});
+
+Deno.test("feeds: one that TheDAO's closed vote funded is Fully funded, with the vote's share", async () => {
+  const t = await setup();
+  try {
+    const manifest = {
+      ...NO_ROUND,
+      kind: "real",
+      chainId: 1,
+      badge: "0x3B49f45EC8796F64feBB1Ae0f5661791845ce35C",
+      slugs: [t.rfp.slug],
+      projects: [{ goalUsd: "1", rfp: true, groups: [] }],
+    } as unknown as VoteManifest;
+    t.h.deps.vote = { manifest } as unknown as VoteRound;
+    await t.h.deps.db.meta.set("vote_settings", { show: true, floorPct: 25, capUsd: 200_000 });
+    const goal = (await t.h.db.initiatives.get(t.rfp.id))!.goalUsd;
+    await storeFinalAwards(t.h.deps.db.kv, manifest, {
+      [t.rfp.slug]: { tier: "A", micro: String(BigInt(goal) * 1_000_000n) },
+    });
+    const res = await t.req("/api/initiatives.json?status=funded");
+    const got = (await res.json() as {
+      initiatives: { slug: string; fromVote: unknown; pctFunded: number }[];
+    }).initiatives.find((x) => x.slug === t.rfp.slug);
+    assertEquals(got?.fromVote, { tier: "A", usd: goal });
+    assertEquals(got?.pctFunded, 100);
+    const md = await (await t.req(`/initiative/${t.rfp.slug}.md`)).text();
+    assertStringIncludes(md, "funding_status: funded");
+    assertStringIncludes(md, "vote_tier: A");
+    const full = await (await t.req("/llms-full.txt")).text();
+    assertStringIncludes(full, "- From TheDAO's vote: ");
+    assertStringIncludes(full, "(A-Tier)");
   } finally {
     await t.close();
   }

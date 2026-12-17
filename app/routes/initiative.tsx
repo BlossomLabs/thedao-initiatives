@@ -14,6 +14,7 @@ import Markdown from "~/components/Markdown";
 import FundingHead from "~/components/initiative/FundingHead";
 import { useRound } from "~/lib/vote-round";
 import { onBallotSlugs } from "@shared/vote/manifest";
+import { dollars } from "~/lib/vote-results";
 import Backers from "~/components/initiative/Backers";
 import DonationsTable from "~/components/initiative/DonationsTable";
 import SideCards from "~/components/initiative/SideCards";
@@ -65,7 +66,12 @@ export default function Initiative() {
   const older = useRevision(slug, viewing !== current ? viewing : null);
   const { data: site } = useSiteSettings();
   // The production round (the page is public); empty until TopBar has loaded it.
-  const onBallot = onBallotSlugs(useRound()).has(slug);
+  const round = useRound();
+  // The real vote is over: the server says so, or the latest it could end has passed (a
+  // page served before it knew). Nothing is on a ballot or qualifying any more.
+  const voteOver = Boolean(page?.voteClosed) ||
+    (round.kind === "real" && round.closesAt > 0 && Date.now() / 1000 >= round.closesAt);
+  const onBallot = !voteOver && onBallotSlugs(round).has(slug);
   const revisions = page?.revisions ?? [];
   const idx = revisions.findIndex((v) => v.n === viewing);
   const [mode, setMode] = useState<ViewMode>("rendered");
@@ -126,6 +132,11 @@ export default function Initiative() {
   // revision (or one side of a diff) still shows the details blob.
   const structured = isStructured(text) || Boolean(diff?.structured);
   const showBar = revisions.length > 1 || viewing !== current;
+  // What the closed vote gave it: funded in full, its share gold on the bar.
+  const award = page.voteAward && BigInt(page.voteAward.micro) > 0n
+    ? { tier: page.voteAward.tier, usd: dollars(page.voteAward.micro) }
+    : undefined;
+  const funded = page.funded || Boolean(award);
   return (
     <PageMain detail>
       {/* Only approved pages are for search engines: pending ones open by link (#73), archived ones stay as a record (#87). */}
@@ -239,9 +250,10 @@ export default function Initiative() {
             goal={r.goalUsd}
             pct={page.pct}
             funded={page.funded}
-            vote={r.status === "approved" ? site?.vote : undefined}
+            vote={r.status === "approved" && !voteOver ? site?.vote : undefined}
             onBallot={onBallot}
             returning={page.returning}
+            award={award}
           />
           {r.videos?.length > 0 && (
             <div className="mt-6">
@@ -345,6 +357,7 @@ export default function Initiative() {
           page={page}
           placeholder={isPlaceholderData}
           onDonated={refresh}
+          funded={funded}
           links={structured ? text.links ?? [] : []}
           revisions={showBar ? { viewing, current, mode, onMode: setMode } : undefined}
         />

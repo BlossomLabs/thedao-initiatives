@@ -26,6 +26,7 @@ import {
 } from "../lib/json.ts";
 import { cleanText, parseGoal, validateForumUrl } from "../lib/validate.ts";
 import { pctOf } from "./board.ts";
+import { voteOutcomeFor } from "../services/vote-final-awards.ts";
 import {
   MAX_FUNDERS,
   REVISIONS_PER_HOUR_PER_ADDRESS,
@@ -258,6 +259,13 @@ export function initiativeRoutes(deps: Deps) {
       ballot.goalRequest,
     );
     initiative = settled.row;
+    // The real vote, once closed: what it gave this initiative (the board's voteAward).
+    const { voteClosed, voteAward } = await voteOutcomeFor(
+      db.kv,
+      ballot.manifest,
+      initiative.slug,
+      deps.now(),
+    );
     // While the Safe API is rate limiting us, the ledger is not due (ledgerStatus).
     if (ledger && pausedUntil > deps.now()) ledger.refreshDue = false;
     const summary = await deps.funding.summaryFrom(initiative, pledges, donations, refresh);
@@ -273,6 +281,8 @@ export function initiativeRoutes(deps: Deps) {
       revisions: revisions.map(revisionMeta),
       summary,
       onBallot: ballot.slot >= 0,
+      ...(voteClosed ? { voteClosed: true } : {}),
+      ...(voteAward ? { voteAward } : {}),
       // Who asked is an admin's wallet: for the team and the proposer only.
       goalRequest: goalRequestJson(
         settled.request,

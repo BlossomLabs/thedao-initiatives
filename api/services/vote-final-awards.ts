@@ -69,3 +69,18 @@ export async function storeFinalAwards(
   await kv.set(finalAwardsKey(m), awards);
   known.set(id, awards);
 }
+
+/** The real vote's outcome for one initiative's page: over (its final result is kept, or
+ * the latest it could end has passed), and what it gave this initiative, if anything. */
+export async function voteOutcomeFor(
+  kv: Deno.Kv,
+  m: VoteManifest | null | undefined,
+  slug: string,
+  now: number,
+): Promise<{ voteClosed: boolean; voteAward?: FinalAwards[string] }> {
+  if (m?.kind !== "real") return { voteClosed: false };
+  const final = await readFinalAwards(kv, m).catch(() => null);
+  const voteClosed = Boolean(final) || (m.closesAt > 0 && now >= m.closesAt);
+  const voteAward = final?.[slug];
+  return voteAward ? { voteClosed, voteAward } : { voteClosed };
+}

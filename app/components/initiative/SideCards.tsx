@@ -25,7 +25,16 @@ const noDonations = (r: Initiative) => r.status === "pending" ? DONATE_PENDING :
  * renders them from the API, the submit preview from the draft.
  */
 export function PublicCards(
-  { r, summary, links, donate = noDonations(r), withdrawal, rating, placeholder = false }: {
+  {
+    r,
+    summary,
+    links,
+    donate = noDonations(r),
+    withdrawal,
+    rating,
+    placeholder = false,
+    funded = false,
+  }: {
     r: Initiative;
     summary: Summary;
     /** The links of the text on screen; defaults to the initiative's. */
@@ -37,13 +46,15 @@ export function PublicCards(
     /** The rating card, under the key facts (only admins get one for now). */
     rating?: React.ReactNode;
     placeholder?: boolean;
+    /** Fully funded (raised, or by TheDAO's vote): no pledge or donate card. */
+    funded?: boolean;
   },
 ) {
   return (
     <>
       {
         // Pledging comes first, above donating. An archived initiative takes no pledges (#87).
-        r.status !== "archived" && !withdrawal && (
+        r.status !== "archived" && !withdrawal && !funded && (
           <div className="panel border-[rgba(255,59,56,.35)]">
             <span className="k">Pledge to this initiative</span>
             <p className="m-0 small dim">
@@ -53,12 +64,13 @@ export function PublicCards(
           </div>
         )
       }
-      {withdrawal || (
-        <div className="panel border-[rgba(92,183,90,.35)] shadow-[0_0_34px_rgba(92,183,90,.07)]">
-          <span className="k">Donate to this initiative</span>
-          {typeof donate === "string" ? <p className="m-0 small">{donate}</p> : donate}
-        </div>
-      )}
+      {withdrawal ||
+        (!funded && (
+          <div className="panel border-[rgba(92,183,90,.35)] shadow-[0_0_34px_rgba(92,183,90,.07)]">
+            <span className="k">Donate to this initiative</span>
+            {typeof donate === "string" ? <p className="m-0 small">{donate}</p> : donate}
+          </div>
+        ))}
       {placeholder
         ? <Skeleton className="h-28" />
         : <KeyFacts r={r} summary={summary} links={links} />}
@@ -94,7 +106,7 @@ export function PublicCards(
 }
 
 export default function SideCards(
-  { page, placeholder = false, onDonated, revisions, links }: {
+  { page, placeholder = false, onDonated, revisions, links, funded = page.funded }: {
     /** The page is still the board card's placeholder: the facts are unknown. */
     placeholder?: boolean;
     page: InitiativePage;
@@ -103,6 +115,8 @@ export default function SideCards(
     revisions?: { viewing: number; current: number; mode: ViewMode; onMode: (m: ViewMode) => void };
     /** The links of the text on screen, when it is not the current one. */
     links?: string[];
+    /** Fully funded, raised or by TheDAO's vote: no pledge or donate card. */
+    funded?: boolean;
   },
 ) {
   const r = page.initiative;
@@ -114,8 +128,8 @@ export default function SideCards(
   // The donate panel carries the wallet stack: it comes in right after the page shows,
   // not with the page's own code.
   useEffect(() => {
-    if (page.donationsEnabled) void preloadDonate();
-  }, [page.donationsEnabled]);
+    if (page.donationsEnabled && !funded) void preloadDonate();
+  }, [page.donationsEnabled, funded]);
   return (
     <StickyAside className="flex flex-col gap-3.5 max-[960px]:static">
       <PublicCards
@@ -124,6 +138,7 @@ export default function SideCards(
         links={links}
         withdrawal={page.returning && <WithdrawalBox slug={r.slug} />}
         placeholder={placeholder}
+        funded={funded}
         rating={(r.status === "approved" || r.status === "archived") && (
           <RatingCard initiativeId={r.id} canRate={r.status === "approved"} />
         )}

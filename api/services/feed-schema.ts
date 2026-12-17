@@ -6,7 +6,7 @@ export const FEED_JSON_SCHEMA = {
   type: "object",
   required: ["schemaVersion", "generatedAt", "count", "totals", "initiatives"],
   properties: {
-    schemaVersion: { const: 2 },
+    schemaVersion: { const: 3 },
     generatedAt: { type: "string", format: "date-time" },
     count: {
       type: "integer",
@@ -41,6 +41,7 @@ export const FEED_JSON_SCHEMA = {
         "summary",
         "goalUsd",
         "raisedUsd",
+        "fromVote",
         "pctFunded",
         "backers",
         "donate",
@@ -69,7 +70,18 @@ export const FEED_JSON_SCHEMA = {
         summary: { type: "string" },
         goalUsd: { type: "number" },
         raisedUsd: { type: "number", description: "Pledges plus donations" },
-        pctFunded: { type: "number", minimum: 0, maximum: 100 },
+        fromVote: {
+          type: ["object", "null"],
+          description: "What TheDAO's closed vote gave it, and in which tier; null when nothing",
+          required: ["tier", "usd"],
+          properties: { tier: { enum: ["S", "A", "B"] }, usd: { type: "number" } },
+        },
+        pctFunded: {
+          type: "number",
+          minimum: 0,
+          maximum: 100,
+          description: "Raised plus TheDAO vote's share, of the goal",
+        },
         backers: { type: "integer", minimum: 0 },
         recipientTeam: { type: ["string", "null"] },
         recipientUrl: { type: ["string", "null"] },

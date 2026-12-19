@@ -247,7 +247,7 @@ const KEYS: Record<Exclude<BoardSort, "category">, SortKey | null> = {
   "rating-mine": (c, r) => -(r[c.initiative.id]?.mine ?? -1),
 };
 
-/** What the closed vote gave it, in dollars (0 without an award). */
+/** What TheDAO pays it after the closed vote, in dollars (0 when it wasn't chosen). */
 export const awardUsd = (c: Card): number =>
   c.voteAward ? Number(BigInt(c.voteAward.micro) / 10_000n) / 100 : 0;
 
@@ -259,7 +259,7 @@ export function fundedRank(c: Card): number {
   const award = awardUsd(c);
   const pct = goal > 0 ? Math.min(100, ((c.summary.total + award) / goal) * 100) : 0;
   const rest = 1000 - Math.round(pct * 10); // 0 (all of it) … 1000 (nothing yet)
-  if (c.voteAward) return TIERS.indexOf(c.voteAward.tier) * 1000;
+  if (c.voteAward && !c.voteAward.missing) return TIERS.indexOf(c.voteAward.tier) * 1000;
   if (c.funded || pct >= 100) return 3 * 1000;
   return (c.vote === "ballot" ? 4 : 5) * 10_000 + rest;
 }
@@ -349,10 +349,12 @@ export const fullyFunded = (c: Card, votePct = 0): boolean => {
 };
 
 /** Fully funded, or funded by the vote: a saved award or a result tier with a positive
- * vote share, even if what was raised has since dipped under the goal (a price move). */
+ * vote share, even if what was raised has since dipped under the goal (a price move).
+ * Never one a cancelled pledge left short. */
 export const fundedOrVoted = (c: Card, votePct = 0, tier?: Tier): boolean =>
-  fullyFunded(c, votePct) || Boolean(c.voteAward && BigInt(c.voteAward.micro) > 0n) ||
-  (Boolean(tier) && votePct > 0);
+  !c.voteAward?.missing &&
+  (fullyFunded(c, votePct) || Boolean(c.voteAward && BigInt(c.voteAward.micro) > 0n) ||
+    (Boolean(tier) && votePct > 0));
 
 export type FundingSection = "funded" | "ballot" | "qualified" | "open";
 

@@ -17,6 +17,7 @@ Deno.test("balance view: the newer read wins, and it is fresh while either says 
   assertEquals(mergeBalances(own, balances(5, 50), checked), {
     value: balances(10, 100),
     refreshAfter: 480,
+    readAt: 100,
   });
   assertEquals(mergeBalances(own, balances(20, 200), checked)?.value?.usd, 20);
   assertEquals(mergeBalances(null, balances(20, 200), checked)?.refreshAfter, 480);

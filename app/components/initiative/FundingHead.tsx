@@ -9,6 +9,7 @@ import {
   voteStanding,
 } from "~/components/board/VoteMark";
 import FundingStatus from "~/components/board/FundingStatus";
+import MissingChip from "~/components/board/MissingChip";
 import { type Tier, tierName } from "@shared/vote/ballot";
 import { capSetsFloor, voteFloorPct, voteFloorUsd, type VoteSettings } from "@shared/vote";
 import Money from "~/components/ui/Money";
@@ -36,11 +37,24 @@ export default function FundingHead(
     onBallot?: boolean;
     /** The vote is over and gave it nothing: its donations are being returned. */
     returning?: boolean;
-    /** What the closed vote gave it (dollars) and in which tier: funded, the gold on the bar. */
-    award?: { tier: Tier; usd: number };
+    /** The closed vote chose it, in this tier, and TheDAO pays this much (dollars) to reach
+     * its goal: the gold on the bar. `missing`: a cancelled pledge left it short, so it is
+     * not funded. `extra` (admins): in its Safe above the goal, to go back to TheDAO. */
+    award?: { tier: Tier; usd: number; missing?: number; paid?: boolean; extra?: number };
   },
 ) {
   const fromVote = award && award.usd > 0 ? award.usd : 0;
+  const missing = award?.missing ?? 0;
+  const extra = award?.extra && award.extra >= 1
+    ? (
+      <p className="m-0 mt-2.5 text-[12.5px] text-white/80">
+        <b className="text-white">
+          <Money value={award.extra} />
+        </b>{" "}
+        extra in the Safe, belongs to TheDAO
+      </p>
+    )
+    : null;
   // Past the deadline to qualify, one not on the ballot is Open for funding: no vote words.
   const vote = returning ? undefined : voteFor(voteSettings, onBallot);
   const standing = vote ? voteStanding(summary.total, goal, vote, onBallot) : null;
@@ -60,7 +74,7 @@ export default function FundingHead(
           <b className="text-vote">
             <Money value={fromVote} />
           </b>{" "}
-          from TheDAO's vote
+          {award?.paid ? "paid by TheDAO" : "from TheDAO"}
         </span>
       )}
       <span>
@@ -83,7 +97,7 @@ export default function FundingHead(
           already paid to the team
         </span>
       )}
-      {!funded && !fromVote && (
+      {!funded && !fromVote && !missing && (
         <span className="inline-flex flex-wrap items-center gap-x-2.5">
           <span>
             <b className="text-white">{pctText(pct)}</b> of goal
@@ -107,9 +121,38 @@ export default function FundingHead(
       )}
     </div>
   );
+  if (award && missing > 0) {
+    // Chosen by the vote, but a cancelled pledge left it short: nothing gold but the share.
+    return (
+      <div className="panel mt-2 px-6" data-missing="">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="font-inter-tight text-[26px] font-light">
+            <b className="font-bold">
+              <Money value={summary.total + fromVote} />
+            </b>{" "}
+            <span className="text-muted">of {usd(goal)}</span>
+          </div>
+          <MissingChip missing={missing} />
+        </div>
+        <Bar
+          pct={pct}
+          big
+          votePct={goal > 0 ? (fromVote / goal) * 100 : 0}
+          label={`Not funded: ${usd(missing)} missing`}
+        />
+        {split}
+        <p className="m-0 mt-2.5 text-[12.5px] text-muted">
+          TheDAO's badge holders voted it into{" "}
+          {tierName(award.tier)}, but a pledge was cancelled. It is funded once the missing{" "}
+          {usd(missing)} is raised.
+        </p>
+        {extra}
+      </div>
+    );
+  }
   if (award && fromVote > 0) {
     // Funded by TheDAO's vote: what was raised, then the vote's share in gold.
-    const voteShare = `${usd(Math.round(fromVote))} from TheDAO's vote`;
+    const voteShare = `${usd(Math.round(fromVote))} from TheDAO`;
     return (
       <div className="panel mt-2 border-vote/40 px-6" data-awarded="">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -132,6 +175,7 @@ export default function FundingHead(
         <p className="m-0 mt-2.5 text-[12.5px] text-muted">
           Funded! TheDAO's badge holders voted it into {tierName(award.tier)}.
         </p>
+        {extra}
       </div>
     );
   }
@@ -143,6 +187,7 @@ export default function FundingHead(
           its goal.
         </div>
         {split}
+        {extra}
       </>
     );
   }

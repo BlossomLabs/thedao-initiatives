@@ -60,8 +60,9 @@ export function donationsSection(
     "hours when a tier's settlement is near. A tier settles only on what is on-chain before " +
     "its cutoff, so a pledge sent close to it may miss that tier: pledge early. " +
     "When the pledged money arrives as a donation, the pledge is reduced so it counts once.",
-    "- A tier that has settled is final: a donation still goes to the initiative, but moves " +
-    "nothing in a settled tier. Settlements use only blocks strictly before their cutoff: " +
+    "- Who a settled tier chose is final. TheDAO pays each what donations and pledges leave " +
+    "missing to its goal, so a later donation lowers what TheDAO pays and moves nothing in a " +
+    "settled tier. Settlements use only blocks strictly before their cutoff: " +
     "do not wait for the last moment.",
     "- A donation that changes what the settling tier funds starts another, shorter window " +
     "when the current one ends (unless it is the final one), so the tier settles later. A " +
@@ -78,6 +79,7 @@ export function donationsSection(
   }
   const { state: st, ahead } = live;
   const slugs = m.slugs;
+  const pays = new Map(entries.flatMap((x) => x.fromVote ? [[x.slug, x.fromVote.usd]] : []));
   out.push(`### The tiers now (${utc(st.head.timestamp)})`, "");
   out.push(
     `Every ballot, and how many put each initiative in ${tierName("S")}, ${tierName("A")} and ${
@@ -89,15 +91,22 @@ export function donationsSection(
     const name = tierName(t.tier);
     const list = (cs: number[]) => cs.map((c) => slugs[c]).join(", ") || "nothing";
     if (t.status === "settled") {
-      // What TheDAO's pool pays each, fixed at settlement: the award, not the ask today.
-      const awarded = t.funded.map((c) => `${slugs[c]} ${cents(t.awards.get(c) ?? 0n)}`);
-      const total = t.funded.reduce((sum, c) => sum + (t.awards.get(c) ?? 0n), 0n);
+      // Once the round has closed, what TheDAO pays each to reach its goal, as the site has
+      // it; until then, the award its settlement gave.
+      const paysOf = (c: number) => {
+        const now = st.closed ? pays.get(slugs[c]) : undefined;
+        return now === undefined ? t.awards.get(c) ?? 0n : BigInt(Math.round(now * 100)) * 10_000n;
+      };
+      const awarded = t.funded.map((c) => `${slugs[c]} ${cents(paysOf(c))}`);
+      const total = t.funded.reduce((sum, c) => sum + paysOf(c), 0n);
       out.push(
         `- ${name} settled ${utc(t.at)}${t.forced ? " (its final window)" : ""}: it funded ${
           awarded.join(", ") || "nothing"
         }${awarded.length ? `; ${cents(total)} from TheDAO's pool in all` : ""}${
           t.covered.length ? `; covered: ${list(t.covered)}` : ""
-        }. These awards are final.`,
+        }. Who it chose is final${
+          st.closed ? "; TheDAO pays what donations and pledges leave missing to each goal" : ""
+        }.`,
       );
     } else if (t.status === "settling") {
       const last = t.window >= m.schedule.maxWindows;
@@ -433,7 +442,8 @@ export function voteLlms(
     "follows when this one ends, unless this was the final window. " +
     "Only the current tier's funded set matters, not changes to lower tiers or who pays. " +
     "The final window settles the tier whatever happens.",
-    "- Settled awards and badge charges stay fixed. Live results for open tiers are " +
+    "- Who a settled tier chose and its badge charges stay fixed. TheDAO pays each what " +
+    "donations and pledges leave missing to its goal. Live results for open tiers are " +
     `provisional; the round closes when ${bTier} settles, which can be earlier than its ` +
     "latest possible settlement above.",
     "",

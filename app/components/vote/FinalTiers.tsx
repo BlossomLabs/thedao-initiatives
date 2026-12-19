@@ -38,6 +38,7 @@ export default function FinalTiers(
     covered,
     celebrate,
     moves,
+    gaps,
   }: {
     /** The live tally refreshing while the page is open (the vote results): a chip that
      * changes tier moves there, the others slide aside, and one new in the table pops in.
@@ -57,6 +58,8 @@ export default function FinalTiers(
     tiers: Partial<Record<string, Tier>>;
     /** What the vote funded (slugs). */
     funded: ReadonlySet<string>;
+    /** Of what's funded, what a cancelled pledge left short of its goal: not gold. */
+    gaps?: ReadonlySet<string>;
     /** USD per initiative: what this badge paid, or what the vote awarded. */
     amounts: ReadonlyMap<string, number>;
     /** How a chip's amount reads aloud: "your share paid", "awarded". */
@@ -105,7 +108,8 @@ export default function FinalTiers(
   },
 ) {
   const isGold = (slug: string) =>
-    funded.has(slug) && (!highlight || highlight.has(slug)) && !provisional?.has(slug);
+    funded.has(slug) && (!highlight || highlight.has(slug)) && !provisional?.has(slug) &&
+    !gaps?.has(slug);
   const fresh = useNewlyGold(
     items.filter((i) => tiers[i.slug] !== undefined).map((i) => i.slug),
     isGold,
@@ -203,11 +207,16 @@ export default function FinalTiers(
                     const isFunded = funded.has(i.slug);
                     const lit = isFunded && (!highlight || highlight.has(i.slug));
                     const live = Boolean(provisional?.has(i.slug));
-                    const gold = lit && !live;
+                    const short = Boolean(gaps?.has(i.slug));
+                    const gold = lit && !live && !short;
                     const green = lit && live && liveTone === "green";
                     const youPaid = amounts.get(i.slug) ?? (showZero && lit ? 0 : undefined);
                     const cat = i.card?.initiative.categories[0];
-                    const fundedWord = live ? "funded if it ended now" : "funded";
+                    const fundedWord = live
+                      ? "funded if it ended now"
+                      : short
+                      ? "not funded: a pledge is missing"
+                      : "funded";
                     const given = joining?.get(i.slug);
                     const gone = Boolean(leaving?.has(i.slug));
                     const mine = given === undefined && !gone ? yours?.get(i.slug) : undefined;

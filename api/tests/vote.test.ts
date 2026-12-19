@@ -214,7 +214,8 @@ Deno.test("once the real vote has closed, the board has no ballot and carries wh
   b = await board();
   assertEquals(b.flags.voteClosed, true);
   assertEquals(of(b, funded.id).vote, "closed");
-  assertEquals(of(b, funded.id).voteAward, { tier: "S", micro: "400000000" });
+  // What its $1,000 goal is missing, not the $400 it settled on.
+  assertEquals(of(b, funded.id).voteAward, { tier: "S", micro: "1000000000" });
   assertEquals(of(b, not.id).vote, "closed");
   assertEquals(of(b, not.id).voteAward, undefined);
   h.close();

@@ -612,6 +612,6 @@ Deno.test("vote llms donations: a settled tier gives each award from TheDAO's po
   assertStringIncludes(
     out,
     "- S-Tier settled 2027-01-16 11:46 UTC: it funded seal-audits $23,313.55, wallets $150,000; " +
-      "$173,313.55 from TheDAO's pool in all; covered: fuzzing. These awards are final.",
+      "$173,313.55 from TheDAO's pool in all; covered: fuzzing. Who it chose is final.",
   );
 });

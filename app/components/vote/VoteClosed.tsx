@@ -87,7 +87,7 @@ export default function VoteClosed(
     /** The ballot the badge sent, when known without the chain (a dev mock). */
     sent?: Partial<Record<string, Tier>>;
     /** What each tier settled on (the quiet ending), with each award in USD, when known. */
-    settled?: { tier: Tier; funded: string[]; awards: Record<string, number> }[];
+    settled?: { tier: Tier; funded: string[]; awards: Record<string, number>; gaps?: string[] }[];
     /** The pool, USD (the result's total is said against it). */
     poolUsd?: number;
     /** This badge's avatar (the account's, or the badge's own), for its card's header. */
@@ -146,6 +146,7 @@ export default function VoteClosed(
   const resultLabel = live ? "The live result" : "TheDAO's result";
   const result = daoResult(settled, tally);
   const { funded, provisional } = result;
+  const gaps = new Set(settled?.flatMap((t) => t.gaps ?? []));
   // An arrow between a winner on this ballot and the same initiative in the result, while
   // either chip is hovered or focused, or after a tap (until a tap elsewhere). It points
   // away from the chip picked: ballot → result, or result → ballot.
@@ -326,6 +327,7 @@ export default function VoteClosed(
       }
       table={{
         ...link("result"),
+        gaps,
         // Gold only for what this badge also ranked.
         highlight: new Set(Object.keys(sent ?? {})),
       }}
@@ -358,6 +360,7 @@ export default function VoteClosed(
         amountWord="your share paid"
         liveAmountWord="your share would pay"
         showZero
+        gaps={gaps}
         provisional={provisional}
         withdrawn={withdrawn}
         {...link("ballot")}

@@ -66,8 +66,39 @@ it("funded by the vote, what was raised counts the vote's share", () => {
       goal={60_000}
       pct={50}
       funded={false}
-      award={{ tier: "S", usd: 35_000 }}
+      award={{ tier: "S", usd: 30_000 }}
     />,
   );
-  expect(screen.getByText(/raised of \$60,000/)).toHaveTextContent("$65,000 raised of $60,000");
+  expect(screen.getByText(/raised of \$60,000/)).toHaveTextContent("$60,000 raised of $60,000");
+});
+
+it("a cancelled pledge leaves it not funded, with what is missing, without the gold frame", () => {
+  const { container } = render(
+    <FundingHead
+      summary={{ ...summary, pledged: 33_000, total: 33_000 }}
+      goal={90_000}
+      pct={36.7}
+      funded={false}
+      award={{ tier: "S", usd: 30_000, missing: 27_000 }}
+    />,
+  );
+  expect(screen.getByText("Not funded · $27,000 missing")).toBeInTheDocument();
+  expect(container.querySelector("[data-awarded]")).toBeNull();
+});
+
+it("once TheDAO paid it says so, and only admins are given the extra", () => {
+  const head = (extra?: number) => (
+    <FundingHead
+      summary={summary}
+      goal={240_000}
+      pct={25}
+      funded={false}
+      award={{ tier: "S", usd: 180_000, paid: true, extra }}
+    />
+  );
+  const { rerender } = render(head());
+  expect(screen.getByText(/paid by TheDAO/)).toBeInTheDocument();
+  expect(screen.queryByText(/extra in the Safe/)).toBeNull();
+  rerender(head(5_000));
+  expect(screen.getByText(/extra in the Safe, belongs to TheDAO/)).toHaveTextContent("$5,000");
 });

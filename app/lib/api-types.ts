@@ -185,9 +185,8 @@ export interface Card {
   /** Where it stands for TheDAO's vote; only while the vote display is on. "closed": past the
    * deadline to qualify and not on the ballot, so Open for funding only. */
   vote?: VoteState["kind"] | "ballot" | "closed";
-  /** Once the real vote has closed: the tier that funded it and what that tier gave it,
-   * micro-USD. Absent when the vote gave it nothing. */
-  voteAward?: { tier: Tier; micro: string };
+  /** Once the real vote has closed: what TheDAO pays it. Absent when the vote didn't choose it. */
+  voteAward?: VoteAward;
 }
 
 export interface CommentEntry {
@@ -312,7 +311,7 @@ export interface InitiativePage {
   /** The real vote is over: nothing is on a ballot or qualifying any more. */
   voteClosed?: boolean;
   /** Once the real vote has closed: what it gave this initiative (as on the board). */
-  voteAward?: { tier: Tier; micro: string };
+  voteAward?: VoteAward;
   goalRequest?: GoalRequestJson;
   pct: number;
   pledges: Pledge[];
@@ -525,13 +524,26 @@ export interface AdminStatus {
   signers: { ok: boolean; detail: string; list: string[]; threshold: number };
 }
 
+/** An initiative the closed vote chose: its tier, and what TheDAO pays to reach its goal
+ * (micro-USD; its donations and pledges give the rest). */
+export interface VoteAward {
+  tier: Tier;
+  micro: string;
+  /** Dollars a cancelled pledge left missing: it isn't funded until they come. */
+  missing?: number;
+  /** TheDAO has paid it. */
+  paid?: true;
+}
+
 /** A row of GET /api/admin/initiatives, the full table loaded on demand. */
 export interface AdminListRow {
   initiative: AdminInitiative;
   summary: Summary;
   safeSync: SafeSyncState | null;
   /** Once the real vote has closed: what it gave this initiative (as on the board). */
-  voteAward?: { tier: Tier; micro: string };
+  voteAward?: VoteAward;
+  /** Dollars in its Safe above the goal: they belong to TheDAO. */
+  extraUsd?: number;
 }
 
 export interface PendingPledge {
@@ -656,7 +668,9 @@ export interface AdminInitiativePage {
   /** The real vote is over: nothing is on a ballot any more. */
   voteClosed?: boolean;
   /** Once the real vote has closed: what it gave this initiative (as on the board). */
-  voteAward?: { tier: Tier; micro: string };
+  voteAward?: VoteAward;
+  /** Dollars in its Safe above the goal: they belong to TheDAO. */
+  extraUsd?: number;
   goalRequest?: GoalRequestJson;
   donations: Donation[];
   safeSync: SafeSyncState | null;

@@ -340,7 +340,7 @@ it("awarded by the closed vote: funded with its tier, no pledge or donate card, 
   } as unknown as ReturnType<typeof useInitiative>);
   render(tree(new QueryClient()));
   expect(screen.getAllByText("A-Tier").length).toBeGreaterThan(0);
-  expect(screen.getByText(/from TheDAO's vote/)).toBeInTheDocument();
+  expect(screen.getByText(/from TheDAO$/)).toBeInTheDocument();
   expect(screen.queryByText("Pledge to this initiative")).toBeNull();
   expect(screen.queryByText("Donate to this initiative")).toBeNull();
   expect(screen.queryByText("On the ballot")).toBeNull();

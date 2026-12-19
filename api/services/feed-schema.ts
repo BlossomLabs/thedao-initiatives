@@ -72,7 +72,8 @@ export const FEED_JSON_SCHEMA = {
         raisedUsd: { type: "number", description: "Pledges plus donations" },
         fromVote: {
           type: ["object", "null"],
-          description: "What TheDAO's closed vote gave it, and in which tier; null when nothing",
+          description:
+            "The tier TheDAO's closed vote chose it in, and what TheDAO pays: what donations and pledges leave missing to its goal. Null when the vote didn't choose it",
           required: ["tier", "usd"],
           properties: { tier: { enum: ["S", "A", "B"] }, usd: { type: "number" } },
         },
@@ -80,7 +81,7 @@ export const FEED_JSON_SCHEMA = {
           type: "number",
           minimum: 0,
           maximum: 100,
-          description: "Raised plus TheDAO vote's share, of the goal",
+          description: "Raised plus what TheDAO pays, of the goal",
         },
         backers: { type: "integer", minimum: 0 },
         recipientTeam: { type: ["string", "null"] },

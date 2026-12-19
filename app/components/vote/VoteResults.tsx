@@ -27,6 +27,7 @@ import {
   servedAsks,
   splitResults,
   withdrawnProjects,
+  withPayments,
 } from "~/lib/vote-results";
 import { useSession } from "~/context/session";
 import { type NextTierEntry, type RoundView, useMyBadges, useVoteRound } from "~/hooks/use-vote";
@@ -156,7 +157,12 @@ export default function VoteResults(
   const board = useBoard();
   const qc = useQueryClient();
   const round = useVoteRound(POLL_MS, !example);
-  const rv = example?.view ?? round.data;
+  // Closed, what TheDAO pays each initiative to reach its goal (the board has it).
+  const served = useMemo(
+    () => round.data && withPayments(round.data, board.data?.cards),
+    [round.data, board.data],
+  );
+  const rv = example?.view ?? served;
   // The way back to your ballot: by the signed-in account's badge (found on-chain). On an
   // example, its example ballot.
   const { session } = useSession();
@@ -997,7 +1003,7 @@ function ClosedResults(
         </span>
         <span className="flex items-center gap-2">
           <i className="inline-block h-[6px] w-6 rounded-full bg-vote" />
-          from the vote
+          from TheDAO
         </span>
       </div>
       {(covered.length > 0 || withdrawn.length > 0) && (

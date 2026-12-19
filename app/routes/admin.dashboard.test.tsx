@@ -223,22 +223,25 @@ it("the search filters the table by project or contact as you type", async () =>
   expect(screen.queryByText("Safe Lockdown Guard")).toBeNull();
 });
 
-it("a From vote column shows what TheDAO's closed vote gave each one, with its tier", async () => {
+it("a From TheDAO column shows what TheDAO pays each one its vote chose, with its tier", async () => {
   const awarded = { ...rows[0], voteAward: { tier: "A" as const, micro: "25000000000" } };
   vi.mocked(api).mockImplementation(answer([awarded, ...rows.slice(1)]));
   mount();
   await openTable();
-  expect(await screen.findByRole("columnheader", { name: "From vote" })).toBeInTheDocument();
+  expect(await screen.findByRole("columnheader", { name: "From TheDAO" })).toBeInTheDocument();
   const cell = screen.getByText("$25,000").closest("td")!;
-  expect(cell).toHaveAttribute("title", "Given by TheDAO's vote in A-Tier");
+  expect(cell).toHaveAttribute(
+    "title",
+    "What TheDAO pays to reach its goal: the vote chose it in A-Tier",
+  );
   expect(cell.closest("tr")).toHaveTextContent("Echidna fuzzing");
 });
 
-it("before the vote has given any awards, there is no From vote column", async () => {
+it("before the vote has given any awards, there is no From TheDAO column", async () => {
   mount();
   await openTable();
   await screen.findByText("Echidna fuzzing");
-  expect(screen.queryByRole("columnheader", { name: "From vote" })).toBeNull();
+  expect(screen.queryByRole("columnheader", { name: "From TheDAO" })).toBeNull();
 });
 
 it("when nothing matches, the table says so and one click clears the search", async () => {

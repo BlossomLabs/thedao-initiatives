@@ -299,7 +299,7 @@ export function poolSegments(
       swatch: "bg-vote",
       title: "Settled",
       amount: settledUsd,
-      text: "What the settled tiers awarded, for good.",
+      text: "What TheDAO pays in the settled tiers.",
     },
     {
       key: "mine",

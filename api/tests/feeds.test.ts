@@ -227,7 +227,7 @@ Deno.test("feeds: one that TheDAO's closed vote funded is Fully funded, with the
     assertStringIncludes(md, "funding_status: funded");
     assertStringIncludes(md, "vote_tier: A");
     const full = await (await t.req("/llms-full.txt")).text();
-    assertStringIncludes(full, "- From TheDAO's vote: ");
+    assertStringIncludes(full, "- From TheDAO: ");
     assertStringIncludes(full, "(A-Tier)");
   } finally {
     await t.close();

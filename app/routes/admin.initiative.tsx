@@ -143,8 +143,8 @@ export default function ManageInitiative() {
     (ROUND.kind === "real" && ROUND.closesAt > 0 && Date.now() / 1000 >= ROUND.closesAt);
   const onBallot = !voteOver && onBallotSlugs(ROUND).has(r.slug);
   // What the closed vote gave it: funded in full, its share gold on the bar (as the public page).
-  const award = data.voteAward && BigInt(data.voteAward.micro) > 0n
-    ? { tier: data.voteAward.tier, usd: dollars(data.voteAward.micro) }
+  const award = data.voteAward
+    ? { ...data.voteAward, usd: dollars(data.voteAward.micro), extra: data.extraUsd }
     : undefined;
   // The queue's entry is the source of truth for Qualified and its blockers; a Put on the
   // ballot under way keeps its card until the page leaves.

@@ -27,6 +27,8 @@ import {
 import { cleanText, parseGoal, validateForumUrl } from "../lib/validate.ts";
 import { pctOf } from "./board.ts";
 import { voteOutcomeFor } from "../services/vote-final-awards.ts";
+import { applyAward, awardContext, servedSummary } from "../services/award-funding.ts";
+import { isDaoPayment } from "../lib/dao-payment.ts";
 import {
   MAX_FUNDERS,
   REVISIONS_PER_HOUR_PER_ADDRESS,
@@ -268,7 +270,13 @@ export function initiativeRoutes(deps: Deps) {
     );
     // While the Safe API is rate limiting us, the ledger is not due (ledgerStatus).
     if (ledger && pausedUntil > deps.now()) ledger.refreshDue = false;
-    const summary = await deps.funding.summaryFrom(initiative, pledges, donations, refresh);
+    const [read, awards] = await Promise.all([
+      deps.funding.summaryFrom(initiative, pledges, donations, refresh),
+      voteAward ? awardContext(deps, ballot.manifest) : null,
+    ]);
+    // What TheDAO pays to reach the goal; its own payments are not donations.
+    const funded = applyAward(awards, initiative, read);
+    const summary = funded?.summary ?? servedSummary(read);
     if (paused) summary.refreshDue = false;
     const privateFields = canReadPrivateFields(initiative, user, deps.now());
     // Only approved pages are for search engines: pending and archived ones are not (#87).
@@ -282,7 +290,7 @@ export function initiativeRoutes(deps: Deps) {
       summary,
       onBallot: ballot.slot >= 0,
       ...(voteClosed ? { voteClosed: true } : {}),
-      ...(voteAward ? { voteAward } : {}),
+      ...(funded ? { voteAward: funded.voteAward } : {}),
       // Who asked is an admin's wallet: for the team and the proposer only.
       goalRequest: goalRequestJson(
         settled.request,
@@ -290,7 +298,8 @@ export function initiativeRoutes(deps: Deps) {
       ),
       pct: pctOf(summary.total, initiative.goalUsd),
       pledges: pledges.map((p) => pledgeJson(config, p)),
-      donations: donations.map((d) => donationJson(d, decimalsOf)),
+      donations: donations.filter((d) => !funded || !isDaoPayment(d))
+        .map((d) => donationJson(d, decimalsOf)),
       swaps: swapsJson(rows.filter((d) => d.status === "swap"), decimalsOf),
       funded: Boolean(initiative.goalUsd && summary.total >= initiative.goalUsd),
       donationsEnabled: Boolean(

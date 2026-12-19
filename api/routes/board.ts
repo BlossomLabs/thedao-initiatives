@@ -25,6 +25,12 @@ import { createSnapshotCache, type SnapshotCache } from "../lib/snapshot-cache.t
 import { ballotClosed, DEFAULT_VOTE, type VoteSettings, voteState } from "../../shared/vote.ts";
 import { buildBriefs } from "../services/vote-briefs.ts";
 import { type FinalAwards, readFinalAwards } from "../services/vote-final-awards.ts";
+import {
+  applyAward,
+  awardContext,
+  servedSummary,
+  type VoteAward,
+} from "../services/award-funding.ts";
 import type { VoteBrief } from "../../shared/vote/brief.ts";
 import { shownLogoCid } from "../../shared/pledge-logo.ts";
 
@@ -52,8 +58,9 @@ export interface Card {
   /** Where it stands for TheDAO's vote; only while the vote display is on. "closed": past
    * the deadline to qualify and not on the ballot, so Open for funding only. */
   vote?: ReturnType<typeof voteState>["kind"] | "ballot" | "closed";
-  /** Once the real vote has closed: what it gave this initiative (none: nothing). */
-  voteAward?: FinalAwards[string];
+  /** Once the real vote has closed: what TheDAO pays this initiative up to its goal
+   * (none: the vote gave it nothing). */
+  voteAward?: VoteAward;
 }
 
 export const pctOf = (total: number, goal: number): number =>
@@ -151,7 +158,7 @@ export async function buildCard(
   const [summary, ledger] = await Promise.all([
     deps.funding.summaryOf(
       r,
-      { pledged: sumOf("pledged"), received: sumOf("received"), ledger: s.donatedUsd },
+      { pledged: sumOf("pledged"), received: sumOf("received"), ledger: s.donatedUsd, dao: s.dao },
       false,
       known.balances,
     ),
@@ -322,7 +329,12 @@ export async function patchBoardData(
       const x = c.initiative;
       const summary = await deps.funding.summaryOf(
         { safeAddress: x.safeAddress, paidOutUsd: c.summary.paidOut },
-        { pledged: c.summary.pledged, received: c.summary.received, ledger: c.summary.ledger },
+        {
+          pledged: c.summary.pledged,
+          received: c.summary.received,
+          ledger: c.summary.ledger,
+          dao: c.summary.dao?.payments,
+        },
         false,
         x.safeAddress ? balances.get(x.safeAddress.toLowerCase()) : undefined,
       );
@@ -404,6 +416,7 @@ async function buildBoard(deps: Deps, refresh: boolean) {
     ? await readFinalAwards(deps.db.kv, round.manifest).catch(() => null)
     : null;
   // Over: its final result is kept, or the latest it could end has passed.
+  const awards = final && await awardContext(deps, round!.manifest, final).catch(() => null);
   const over = Boolean(final) ||
     (round?.manifest.kind === "real" && round.manifest.closesAt > 0 &&
       deps.now() >= round.manifest.closesAt);
@@ -411,11 +424,26 @@ async function buildBoard(deps: Deps, refresh: boolean) {
   // Past the deadline to qualify, only those on the real round's ballot are still in the
   // vote. A round that couldn't be read closes nothing: its ballot is unknown.
   const closed = over || round?.manifest.kind === "real" && ballotClosed(vote, deps.now());
+  const awardedCard = (c: Card): Card => {
+    const x = applyAward(awards, c.initiative, c.summary);
+    if (!x) return c.summary.dao ? { ...c, summary: servedSummary(c.summary) } : c;
+    const goal = c.initiative.goalUsd;
+    return {
+      ...c,
+      summary: x.summary,
+      pct: pctOf(x.summary.total, goal),
+      funded: Boolean(goal && x.summary.total >= goal),
+      // TheDAO isn't one of its backers, nor its payments donations.
+      backers: c.backers - (x.payments ? 1 : 0),
+      donations: c.donations - x.payments,
+      voteAward: x.voteAward,
+    };
+  };
   const cards = data.cards.map((stored): Card => {
     const card = scan !== undefined && stored.ledger && stored.initiative.safeAddress
       ? { ...stored, ledger: logsLedger(stored.initiative.safeAddress, scan) }
       : stored;
-    const c = loaded.scheduled ? scheduledCard(card) : card;
+    const c = awardedCard(loaded.scheduled ? scheduledCard(card) : card);
     return vote.show
       ? {
         ...c,
@@ -424,7 +452,6 @@ async function buildBoard(deps: Deps, refresh: boolean) {
           : closed
           ? "closed"
           : voteState(c.summary.total, c.initiative.goalUsd, vote).kind,
-        ...(final?.[c.initiative.slug] ? { voteAward: final[c.initiative.slug] } : {}),
       }
       : c;
   });
@@ -432,7 +459,7 @@ async function buildBoard(deps: Deps, refresh: boolean) {
     refreshDue: !loaded.scheduled && data.refreshDue,
     cards,
     sponsors: data.sponsors,
-    totals: data.totals,
+    totals: awards ? totalsOf(cards) : data.totals,
     flags: {
       aiSearch: deps.ai.searchEnabled,
       aiSearchAuto: deps.ai.searchEnabled && config.typesafeEnabled,

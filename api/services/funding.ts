@@ -15,6 +15,7 @@ import type { Chain } from "../chain/mod.ts";
 import type { Db } from "../db/mod.ts";
 import type { Donation, Initiative, Pledge } from "../db/types.ts";
 import { K } from "../db/keys.ts";
+import { type DaoPayment, daoPayments } from "../lib/dao-payment.ts";
 
 /** How long one Safe's balance read is reused before the chain is asked again. */
 export const BALANCE_TTL_SECS = 120;
@@ -38,6 +39,8 @@ export interface CachedBalances {
   value: SafeBalances | null;
   /** Freshness deadline, retry cooldown, or an in-progress refresh's lease. */
   refreshAfter: number;
+  /** When it was last read, if later than `value.at`: an unchanged balance keeps its value. */
+  readAt?: number;
 }
 
 export interface FundingSummary {
@@ -56,6 +59,9 @@ export interface FundingSummary {
   /** The ledger's confirmed total, for reconciliation. */
   ledger: number;
   paidOut: number;
+  /** TheDAO's own payments, inside `donated` and `ledger`.
+   * Only with one; never served (award-funding.ts takes it out). */
+  dao?: { payments: DaoPayment[] };
 }
 
 /** Every Safe's last read balances, by lowercase address (K.safeBalancesView). */
@@ -86,11 +92,17 @@ export function mergeBalances(
   checked: BalanceViewChecked | null,
 ): CachedBalances | null {
   if (!view || !checked) return own;
-  const fromView = { value: view, refreshAfter: checked.at + checked.ttlSecs };
+  const fromView = {
+    value: view,
+    refreshAfter: checked.at + checked.ttlSecs,
+    readAt: checked.at,
+  };
   if (!own) return fromView;
+  const mine = Boolean(own.value && own.value.at >= view.at);
   return {
     // In the same second, the Safe's own key wins: only a donation writes it then.
-    value: own.value && own.value.at >= view.at ? own.value : view,
+    value: mine ? own.value : view,
+    readAt: mine ? own.value!.at : checked.at,
     refreshAfter: Math.max(own.refreshAfter, fromView.refreshAfter),
   };
 }
@@ -242,7 +254,11 @@ export function createFunding(deps: FundingDeps) {
         next[safe] = got;
         changed = true;
       }
-      out.set(safe, { value: next[safe], refreshAfter: deps.now() + ttlSecs });
+      out.set(safe, {
+        value: next[safe],
+        refreshAfter: deps.now() + ttlSecs,
+        readAt: deps.now(),
+      });
     });
     let version = entry.versionstamp;
     if (changed) {
@@ -346,6 +362,7 @@ export function createFunding(deps: FundingDeps) {
       pledged: sumOf("pledged"),
       received: sumOf("received"),
       ledger,
+      dao: daoPayments(donations),
     }, revalidate);
   }
 
@@ -353,7 +370,7 @@ export function createFunding(deps: FundingDeps) {
    * open pledges, received pledges and confirmed donation rows in USD. */
   async function summaryOf(
     initiative: Pick<Initiative, "safeAddress" | "paidOutUsd">,
-    rows: { pledged: number; received: number; ledger: number },
+    rows: { pledged: number; received: number; ledger: number; dao?: DaoPayment[] },
     revalidate = false,
     /** The Safe's snapshot, where the caller just read it (null: it has none). */
     known?: CachedBalances | null,
@@ -376,6 +393,17 @@ export function createFunding(deps: FundingDeps) {
       ),
       ledger: cents(ledger),
       paidOut: cents(paidOut),
+      ...(rows.dao?.length
+        ? {
+          dao: {
+            payments: rows.dao.map(({ usd, at }) => ({
+              usd,
+              at,
+              held: !b || at <= (snapshot!.readAt ?? b.at),
+            })),
+          },
+        }
+        : {}),
     };
   }
 

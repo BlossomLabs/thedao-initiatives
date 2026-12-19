@@ -7,6 +7,7 @@ import { fundedOrVoted } from "~/lib/board-view";
 import CardTitle from "./CardTitle";
 import WatchlistButton from "~/components/board/WatchlistButton";
 import FundingStatus from "~/components/board/FundingStatus";
+import MissingChip from "~/components/board/MissingChip";
 import { WithdrawnChip } from "~/components/board/VoteTierChip";
 import { whatIf, WhatIfCallout, WhatIfFigure, whatIfTick } from "~/components/vote/NextTier";
 import type { NextTierEntry } from "~/hooks/use-vote";
@@ -106,9 +107,12 @@ export default function InitiativeCard({
   const { initiative: r, summary, pct, backers, logos, funded, donationsEnabled } = card;
   // What the closed vote gave it (the board's own cards; the vote's result page has `final`).
   const fromVote = final === undefined && card.voteAward ? dollars(card.voteAward.micro) : 0;
+  // A cancelled pledge left it short: not funded, so none of the gold.
+  const missing = card.voteAward?.missing ?? 0;
+  const gold = fromVote > 0 && !missing;
   // The amount counts the vote's share; the bar's gold names it on hover (and to
   // screen readers, with the amount).
-  const voteShare = fromVote > 0 ? `${usd(Math.round(fromVote))} from TheDAO vote` : undefined;
+  const voteShare = fromVote > 0 ? `${usd(Math.round(fromVote))} from TheDAO` : undefined;
   // On TheDAO's ballot (the board's own word for it), so the mark says so.
   const onBallot = card.vote === "ballot";
   // Past the deadline to qualify, one not on the ballot is Open for funding: no vote mark.
@@ -146,13 +150,13 @@ export default function InitiativeCard({
         aiTop &&
           "border-[rgba(92,183,90,.5)] shadow-[0_0_0_1px_rgba(92,183,90,.25),0_14px_30px_rgba(0,0,0,.35)]",
         // Awarded by TheDAO vote: a thin gold frame, kept on hover, where its gold shines.
-        fromVote > 0 &&
+        gold &&
           "group/award border-vote/60 shadow-[0_0_0_1px_rgba(233,185,73,.18),0_14px_30px_rgba(0,0,0,.35)] hover:border-vote/60",
       )}
       data-initiative-id={r.id}
-      data-awarded={fromVote > 0 || undefined}
+      data-awarded={gold || undefined}
     >
-      {fromVote > 0 && (
+      {gold && (
         <span
           aria-hidden="true"
           className="award-sheen award-border pointer-events-none absolute -inset-px rounded-[inherit]"
@@ -195,7 +199,7 @@ export default function InitiativeCard({
           categories={r.categories}
           onPrefetch={prefetch}
           className={watch ? "pr-[100px]" : undefined}
-          awarded={fromVote > 0}
+          awarded={gold}
         />
       </div>
       <p className="mb-5 mt-2.5 line-clamp-3 min-h-[42px] text-[13px] leading-[1.6] text-white/55">
@@ -260,14 +264,14 @@ export default function InitiativeCard({
           }
           {final === undefined && (
             <span className="whitespace-nowrap text-white/40">
-              {fromVote > 0 ? " funded" : <>{" "}of {usd(r.goalUsd)}</>}
+              {gold ? " funded" : <>{" "}of {usd(r.goalUsd)}</>}
             </span>
           )}
           {fromVote > 0 && (
             <span data-split className="whitespace-nowrap text-white/40">
               {" "}
               (<span className="text-dao-green">{usdShort(summary.total)} raised</span> +{" "}
-              <span className="text-vote">{usdShort(fromVote)} vote</span>)
+              <span className="text-vote">{usdShort(fromVote)} TheDAO</span>)
             </span>
           )}
           {backers > 0 && (
@@ -277,7 +281,11 @@ export default function InitiativeCard({
             </span>
           )}
         </span>
-        {withdrawn ? <WithdrawnChip /> : w && final !== undefined
+        {withdrawn
+          ? <WithdrawnChip />
+          : missing
+          ? <MissingChip missing={missing} stacked />
+          : w && final !== undefined
           // After the vote the figure takes the place of the tier chip (the section names it).
           ? <WhatIfFigure w={w} />
           : w

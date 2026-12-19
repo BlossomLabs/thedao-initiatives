@@ -197,7 +197,7 @@ export default function BoardPage(
   );
   // Once the real vote has closed, the board's own bars show what it gave each initiative
   // (gold), and its tier once that funds it in full.
-  // What the closed vote gave, all told (the hero's total counts it).
+  // What TheDAO pays, all told (the hero's total counts it).
   const fromVote = useMemo(
     () => voteOver ? (data?.cards ?? []).reduce((sum, c) => sum + awardUsd(c), 0) : 0,
     [data, voteOver],
@@ -340,7 +340,7 @@ export default function BoardPage(
                 // The closed vote's share counted: "funded", then its part in gold.
                 <span data-split className="small dim tnum">
                   {usd(g.raised + g.fromVote)} funded ·{" "}
-                  <span className="text-vote">{usd(Math.round(g.fromVote))} from the vote</span>
+                  <span className="text-vote">{usd(Math.round(g.fromVote))} from TheDAO</span>
                 </span>
               )
               : <span className="small dim tnum">{usd(g.raised)} raised</span>}

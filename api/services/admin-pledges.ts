@@ -1,3 +1,4 @@
+import { recordPledgeChange } from "./award-funding.ts";
 import { roundKey } from "../../shared/vote/keys.ts";
 /**
  * Admin pledges during the real vote. A pledge to an initiative in the round lowers the
@@ -201,8 +202,11 @@ export function adminPledges(deps: Deps) {
     // Applied again after a request died midway: an add already written stays as it is.
     if (change.kind === "add") {
       if (!await db.pledges.get(rfpId, pid)) await db.pledges.add(rfpId, change.row, pid);
-    } else if (change.kind === "remove") await db.pledges.remove(rfpId, pid);
-    else {
+    } else if (change.kind === "remove") {
+      await recordPledgeChange(deps, rfpId, pid, null);
+      await db.pledges.remove(rfpId, pid);
+    } else {
+      await recordPledgeChange(deps, rfpId, pid, { ...change.patch, status: change.status });
       if (Object.keys(change.patch).length) await db.pledges.update(rfpId, pid, change.patch);
       if (change.status !== undefined) await db.pledges.setStatus(rfpId, pid, change.status);
     }

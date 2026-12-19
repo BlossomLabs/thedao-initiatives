@@ -4,6 +4,7 @@
  * run for a while (./board-snapshot.ts). */
 import { withDataset } from "../db/dataset.ts";
 import type { Deps } from "../middleware/context.ts";
+import { trackDaoPayments } from "./award-funding.ts";
 import { trace } from "@opentelemetry/api";
 import { boardDiff, buildBoardData, patchBoardData, sameBoard } from "../routes/board.ts";
 import {
@@ -36,6 +37,10 @@ export async function refreshBoard(deps: Deps, timeline: string | undefined): Pr
       await buildBoardData(deps, true, { balances: BALANCES, ledgersSoon: LEDGERS_SOON_SECS });
     // Paused meanwhile: nothing is written once the site is being moved.
     if (await deps.maintenance.on()) return;
+    // Its own failure leaves the board as it is: the next run looks again.
+    await trackDaoPayments(deps, data.cards).catch((e) =>
+      deps.log(`TheDAO's payments: ${String(e)}`)
+    );
     // Nothing moved: the stored board stays, fresh for another run.
     const same = Boolean(prev && sameBoard(prev, data));
     const kept = same && await extendBoardData(deps, epoch);

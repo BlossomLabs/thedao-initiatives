@@ -573,7 +573,7 @@ describe("past the deadline to qualify for the ballot", () => {
     };
     renderPage();
     expect(await screen.findByText("funded of $60,000")).toBeInTheDocument();
-    expect(screen.getAllByText(/from TheDAO's vote/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/from TheDAO$/).length).toBeGreaterThan(0);
     expect(screen.getByText(/voted it into A-Tier/)).toBeInTheDocument();
     expect(screen.queryByText("On the ballot")).toBeNull();
   });

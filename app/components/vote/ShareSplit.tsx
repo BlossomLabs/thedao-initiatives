@@ -49,7 +49,7 @@ export function splitParts(s: Split) {
         note: `${tierList(s.settled)}, settled`,
         text: share
           ? "What your share paid in the settled tiers, for good."
-          : "What the settled tiers awarded, for good.",
+          : "What TheDAO pays in the settled tiers.",
       }]
       : []),
     ...(live

@@ -12,6 +12,7 @@ import type { Donation, Pledge, Revision } from "./types.ts";
 import type { pledgesRepo } from "./pledges.ts";
 import type { donationsRepo } from "./donations.ts";
 import type { revisionsRepo } from "./revisions.ts";
+import { type DaoPayment, daoPayments } from "../lib/dao-payment.ts";
 
 export interface CardSummary {
   version: string;
@@ -21,6 +22,8 @@ export interface CardSummary {
   donations: number;
   donatedUsd: number;
   donors: number;
+  /** TheDAO's payments among them (award-funding.ts). Only with one. */
+  dao?: DaoPayment[];
 }
 
 /** A revision without its text: what the page lists (lib/json.ts revisionMeta). */
@@ -74,6 +77,7 @@ export function cardsRepo(
       pledges.list(rfpId, false, true),
       donations.list(rfpId, true, true),
     ]);
+    const dao = daoPayments(ds);
     const summary: CardSummary = {
       version,
       pledges: ps.map(({ id, company, amountUsd, status, url, logoCid }) => ({
@@ -87,6 +91,7 @@ export function cardsRepo(
       donations: ds.length,
       donatedUsd: Math.round(ds.reduce((s, d) => s + d.amountUsd, 0) * 100) / 100,
       donors: new Set(ds.map((d) => d.donor.toLowerCase()).filter(Boolean)).size,
+      ...(dao.length ? { dao } : {}),
     };
     // No check needed: a write in between bumped the version, so this copy is skipped.
     await kv.set(K.cardSummary(rfpId), summary);

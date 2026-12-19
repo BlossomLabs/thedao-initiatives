@@ -10,6 +10,7 @@ import CardTitle from "~/components/board/CardTitle";
 import CardLabel, { cardLabel } from "~/components/board/CardLabel";
 import WatchlistButton from "~/components/board/WatchlistButton";
 import FundingStatus from "~/components/board/FundingStatus";
+import MissingChip from "~/components/board/MissingChip";
 import { WithdrawnChip } from "~/components/board/VoteTierChip";
 import { whatIf, WhatIfCallout, whatIfText, whatIfTick } from "~/components/vote/NextTier";
 import type { NextTierEntry } from "~/hooks/use-vote";
@@ -156,9 +157,12 @@ function Row(
   const { initiative: r, summary, pct, backers, logos } = card;
   // What the closed vote gave it (the board's own rows; the vote's result page has `final`).
   const fromVote = final === undefined && card.voteAward ? dollars(card.voteAward.micro) : 0;
+  // A cancelled pledge left it short: not funded, so none of the gold.
+  const missing = card.voteAward?.missing ?? 0;
+  const gold = fromVote > 0 && !missing;
   // The amount counts the vote's share; the bar's gold names it on hover (and to
   // screen readers, with the amount).
-  const voteShare = fromVote > 0 ? `${usd(Math.round(fromVote))} from TheDAO vote` : undefined;
+  const voteShare = fromVote > 0 ? `${usd(Math.round(fromVote))} from TheDAO` : undefined;
   // With the vote display on, the % turns green at the vote floor, where the tick is.
   // Past the deadline to qualify (the server's "closed", or this clock), no vote mark.
   const standing = vote?.show && card.vote !== "closed"
@@ -171,6 +175,8 @@ function Row(
   const votedFull = (votePct ?? 0) > 0 && full;
   const pctShown = withdrawn
     ? <WithdrawnChip />
+    : missing
+    ? <MissingChip missing={missing} stacked />
     : full
     ? <FundingStatus tier={voteTier} byVote={votedFull} />
     : (
@@ -242,9 +248,9 @@ function Row(
         reveal.open && "relative z-10",
         "gap-y-1.5 border-b border-white/[.07] pb-2.5 pt-2 last:border-b-0 @max-[720px]/list:gap-y-1 @max-[720px]/list:py-2.5",
         // Awarded by TheDAO vote: a faint gold row; on hover its tier chip shines.
-        fromVote > 0 && "group/award bg-vote/[.07]",
+        gold && "group/award bg-vote/[.07]",
       )}
-      data-awarded={fromVote > 0 || undefined}
+      data-awarded={gold || undefined}
     >
       <span className="-ml-1.5 @max-[720px]/list:row-span-3 @max-[720px]/list:self-start">
         {watch && (
@@ -266,7 +272,7 @@ function Row(
           categories={r.categories}
           onPrefetch={prefetch}
           className="min-w-0 pr-0 text-[14px] leading-[1.3]"
-          awarded={fromVote > 0}
+          awarded={gold}
         />
         {label.map((k) => (
           <CardLabel
@@ -357,9 +363,14 @@ function Row(
             <b className="font-medium text-white/90">
               {final === undefined ? usd(summary.total + fromVote) : usdShort(final)}
             </b>
+            {final !== undefined && missing > 0 && (
+              <span className="small dim block whitespace-nowrap">
+                not funded, {usdShort(missing)} missing
+              </span>
+            )}
             {/* The amount, then the goal under it; funded with the vote, "funded" beside it. */}
             {final === undefined &&
-              (fromVote > 0 ? " funded" : (
+              (gold ? " funded" : (
                 <span className="block text-[11.5px]">
                   {" "}
                   of {usd(r.goalUsd)}
@@ -369,7 +380,7 @@ function Row(
               // Where it came from: raised in green, the vote's in gold.
               <span data-split className="block text-[11.5px]">
                 (<span className="text-dao-green">{usdShort(summary.total)} raised</span> +{" "}
-                <span className="text-vote">{usdShort(fromVote)} vote</span>)
+                <span className="text-vote">{usdShort(fromVote)} TheDAO</span>)
               </span>
             )}
           </span>
@@ -378,12 +389,13 @@ function Row(
             <b className="font-medium text-white/90">
               {usdShort(final ?? summary.total + fromVote)}
             </b>
-            {final === undefined && (fromVote > 0 ? " funded" : <>{" "}of {usdShort(r.goalUsd)}</>)}
+            {final !== undefined && missing > 0 && ` · not funded, ${usdShort(missing)} missing`}
+            {final === undefined && (gold ? " funded" : <>{" "}of {usdShort(r.goalUsd)}</>)}
             {fromVote > 0 && (
               <>
                 {" "}(<span className="text-dao-green">{usdShort(summary.total)} raised</span> +
                 {" "}
-                <span className="text-vote">{usdShort(fromVote)} vote</span>)
+                <span className="text-vote">{usdShort(fromVote)} TheDAO</span>)
               </>
             )}
           </span>

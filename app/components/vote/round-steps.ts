@@ -136,7 +136,7 @@ export function roundSteps(
       return {
         name,
         kind: "done",
-        sub: `${t.funded.length} funded · ${usdShort(usdOf(t.awards))}`,
+        sub: `${t.funded.length - (t.gaps?.length ?? 0)} funded · ${usdShort(usdOf(t.awards))}`,
       };
     }
     if (t.status === "settling") {

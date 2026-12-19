@@ -51,7 +51,7 @@ export default function AllInitiatives({ total }: { total: number }) {
     }, { replace: true, preventScrollReset: true });
   const parsed = useMemo(() => parseAdminQuery(q), [q]);
   const all = useMemo(() => data?.rows ?? [], [data?.rows]);
-  // The From vote column: only once the vote has finished and given awards.
+  // The From TheDAO column: only once the vote has finished and given awards.
   const awarded = all.some((x) => x.voteAward);
   const rows = useMemo(() => filterAdminRows(all, parsed.query), [all, parsed]);
   const facetCounts = useMemo(() => adminFacetCounts(all, parsed.query), [all, parsed]);
@@ -189,7 +189,7 @@ export default function AllInitiatives({ total }: { total: number }) {
                       <th>Title</th>
                       <th className="amt">Goal</th>
                       <th className="amt">Raised</th>
-                      {awarded && <th className="amt whitespace-nowrap">From vote</th>}
+                      {awarded && <th className="amt whitespace-nowrap">From TheDAO</th>}
                       <th>Contact</th>
                       <th className="whitespace-nowrap text-center">Safe sync</th>
                       <th></th>
@@ -210,7 +210,7 @@ export default function AllInitiatives({ total }: { total: number }) {
                         </td>
                       </tr>
                     )}
-                    {rows.map(({ initiative: r, summary, safeSync, voteAward }) => (
+                    {rows.map(({ initiative: r, summary, safeSync, voteAward, extraUsd }) => (
                       <tr key={r.id}>
                         <td>
                           <RowCheck selection={rowSel} id={r.id} label={`Select ${r.title}`} />
@@ -264,11 +264,30 @@ export default function AllInitiatives({ total }: { total: number }) {
                           <td
                             className="amt"
                             title={voteAward
-                              ? `Given by TheDAO's vote in ${tierName(voteAward.tier)}`
+                              ? `What TheDAO pays to reach its goal: the vote chose it in ${
+                                tierName(voteAward.tier)
+                              }`
                               : undefined}
                           >
                             {voteAward
-                              ? <span className="text-vote">{usd(dollars(voteAward.micro))}</span>
+                              ? (
+                                <>
+                                  <span className={voteAward.missing ? undefined : "text-vote"}>
+                                    {usd(dollars(voteAward.micro))}
+                                  </span>
+                                  {voteAward.paid && <span className="small dim block">paid</span>}
+                                  {voteAward.missing && (
+                                    <span className="small dim block">
+                                      not funded, {usd(voteAward.missing)} missing
+                                    </span>
+                                  )}
+                                  {(extraUsd ?? 0) >= 1 && (
+                                    <span className="small dim block">
+                                      {usd(extraUsd!)} extra, TheDAO's
+                                    </span>
+                                  )}
+                                </>
+                              )
                               : <span className="dim">–</span>}
                           </td>
                         )}

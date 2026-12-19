@@ -4,7 +4,13 @@ import type { BallotItem } from "~/components/vote/TierBallot";
 import ShareSplit, { type Split, SplitRing } from "~/components/vote/ShareSplit";
 import type { Tier } from "../../../shared/vote/ballot";
 
-export type SettledTier = { tier: Tier; funded: string[]; awards: Record<string, number> };
+export type SettledTier = {
+  tier: Tier;
+  funded: string[];
+  awards: Record<string, number>;
+  /** Of `funded`, those a cancelled pledge left short of their goal. */
+  gaps?: string[];
+};
 /** What the open tiers would fund if they settled now: tier and USD by initiative. */
 export type LiveTally = {
   tiers: Partial<Record<string, Tier>>;
@@ -95,7 +101,7 @@ export default function DaoBallot(
   const sum = (which: (slug: string) => boolean) =>
     counted.reduce((a, [slug, v]) => a + (which(slug) ? v : 0), 0);
   const awarded = sum(() => true);
-  const count = [...funded].filter((slug) => !leaving?.has(slug)).length;
+  const count = [...funded].filter((slug) => !leaving?.has(slug) && !table?.gaps?.has(slug)).length;
   const logo = (
     <img src="/dao-logo.svg" alt="TheDAO" width={48} height={48} className="scale-[1.15]" />
   );

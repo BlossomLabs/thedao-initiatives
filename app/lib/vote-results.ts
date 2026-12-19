@@ -1,5 +1,5 @@
 import type { Card } from "~/lib/api-types";
-import type { RoundTier } from "~/hooks/use-vote";
+import type { RoundTier, RoundView } from "~/hooks/use-vote";
 import { type Tier, TIERS } from "../../shared/vote/ballot";
 
 /** Micro-USD (a decimal string) as dollars, to the cent. */
@@ -95,4 +95,24 @@ export function withdrawnProjects(
     ? TIERS.flatMap((x) => settled.filter((t) => t.tier === x)).at(-1)?.withdrawn
     : liveWithdrawn;
   return (now ?? []).filter((s, i, all) => !done.has(s) && all.indexOf(s) === i);
+}
+
+/** The closed round with what TheDAO pays each initiative it chose (the board's
+ * `voteAward`) in place of the awards it settled on, and the ones with a gap. An open round,
+ * or one whose board has no awards yet, stays as it is. */
+export function withPayments(rv: RoundView, cards: Card[] | undefined): RoundView {
+  const by = new Map(cards?.flatMap((c) => c.voteAward ? [[c.initiative.slug, c.voteAward]] : []));
+  if (!rv.closed || !by.size) return rv;
+  return {
+    ...rv,
+    tiers: rv.tiers.map((t) =>
+      t.status !== "settled" ? t : {
+        ...t,
+        awards: Object.fromEntries(
+          Object.entries(t.awards).map(([slug, v]) => [slug, by.get(slug)?.micro ?? v]),
+        ),
+        gaps: t.funded.filter((slug) => by.get(slug)?.missing),
+      }
+    ),
+  };
 }

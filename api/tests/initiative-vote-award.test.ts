@@ -23,7 +23,8 @@ Deno.test("once the real vote has closed, the initiative page says so and carrie
     await storeFinalAwards(h.deps.db.kv, m, { [x.slug]: { tier: "A", micro: "500000000" } });
     p = await page();
     assertEquals(p.voteClosed, true);
-    assertEquals(p.voteAward, { tier: "A", micro: "500000000" });
+    // Not the $500 it settled on: what its $25,000 goal is missing.
+    assertEquals(p.voteAward, { tier: "A", micro: "25000000000" });
   } finally {
     h.close();
   }
@@ -67,7 +68,7 @@ Deno.test("once the real vote has closed, the admin table's rows carry their awa
       }).rows.map((r) => [r.initiative.slug, r.voteAward]);
     assertEquals(await awards(), [[x.slug, undefined]]);
     await storeFinalAwards(h.deps.db.kv, m, { [x.slug]: { tier: "B", micro: "7000000000" } });
-    assertEquals(await awards(), [[x.slug, { tier: "B", micro: "7000000000" }]]);
+    assertEquals(await awards(), [[x.slug, { tier: "B", micro: "25000000000" }]]);
   } finally {
     h.close();
   }

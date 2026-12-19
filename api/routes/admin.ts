@@ -70,7 +70,13 @@ import type { VoteReplay } from "./vote.ts";
 import { roundStanding } from "../services/round-standing.ts";
 import { goalStop } from "../../shared/vote/ballot-facts.ts";
 import { readRoundOnChain } from "../services/vote-round-read.ts";
-import { readFinalAwards, voteOutcomeFor } from "../services/vote-final-awards.ts";
+import { voteOutcomeFor } from "../services/vote-final-awards.ts";
+import {
+  applyAward,
+  awardContext,
+  recordPledgeChange,
+  servedSummary,
+} from "../services/award-funding.ts";
 import { errorText, sendNext, withRelayer } from "./vote.ts";
 import { TEST_USD_MAX_MINT } from "../../shared/vote/test-usd.ts";
 import { parseEther } from "viem";
@@ -847,28 +853,29 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
       db.meta.safeSyncs(ids),
       productionManifest(db),
     ]);
-    // What the real vote gave each one, once it has closed (as on the board).
-    const awards = manifest?.kind === "real"
-      ? await readFinalAwards(db.kv, manifest).catch(() => null)
-      : null;
+    // What TheDAO pays each one its vote chose, once it has closed (as on the board).
+    const awards = await awardContext(deps, manifest).catch(() => null);
     const now = deps.now();
     return c.json({
       rows: await Promise.all(rows.map(async (initiative, i) => {
         const s = summaries[i];
         const sumOf = (status: Pledge["status"]) =>
           s.pledges.filter((p) => p.status === status).reduce((n, p) => n + p.amountUsd, 0);
+        const read = await deps.funding.summaryOf(initiative, {
+          pledged: sumOf("pledged"),
+          received: sumOf("received"),
+          ledger: s.donatedUsd,
+          dao: s.dao,
+        });
+        const funded = applyAward(awards, initiative, read);
         return {
           initiative: adminCardInitiative(
             initiative,
             canReadPrivateFields(initiative, c.var.user, now),
           ),
-          summary: await deps.funding.summaryOf(initiative, {
-            pledged: sumOf("pledged"),
-            received: sumOf("received"),
-            ledger: s.donatedUsd,
-          }),
+          summary: funded?.summary ?? servedSummary(read),
           safeSync: initiative.safeAddress ? syncs[i] : null,
-          ...(awards?.[initiative.slug] ? { voteAward: awards[initiative.slug] } : {}),
+          ...(funded ? { voteAward: funded.voteAward, extraUsd: funded.extra } : {}),
         };
       })),
     });
@@ -988,20 +995,24 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
       initiative.slug,
       deps.now(),
     );
+    const read = await deps.funding.summary(initiative, !(await deps.maintenance.on()));
+    const funded = voteAward
+      ? applyAward(await awardContext(deps, round.manifest), initiative, read)
+      : null;
     return c.json({
       initiative: adminInitiative(
         initiative,
         canReadPrivateFields(initiative, c.var.user, deps.now()),
       ),
       revisions: (await db.revisions.list(initiative.id, true, true)).map(revisionMeta),
-      summary: await deps.funding.summary(initiative, !(await deps.maintenance.on())),
+      summary: funded?.summary ?? servedSummary(read),
       pledges: pledgeRows.map((p) => adminPledgeJson(config, p)),
       pendingPledges,
       awaitingPledges,
       awaitingClosed,
       onBallot: round.slot >= 0,
       ...(voteClosed ? { voteClosed: true } : {}),
-      ...(voteAward ? { voteAward } : {}),
+      ...(funded ? { voteAward: funded.voteAward, extraUsd: funded.extra } : {}),
       goalRequest: goalRequestJson(settled.request),
       donations: (await db.donations.list(initiative.id, false)).map((d) =>
         donationJson(d, decimalsOf)
@@ -1579,6 +1590,10 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
     await pledges.settleLeftover(initiative.id, pid);
     let next = await db.pledges.get(initiative.id, pid);
     if (!next) throw new HttpError(404, "not found");
+    await recordPledgeChange(deps, initiative.id, pid, {
+      amountUsd: patch.amountUsd,
+      status: status as PledgeStatus | undefined,
+    });
     if (Object.keys(patch).length) next = await db.pledges.update(initiative.id, pid, patch);
     if (status !== undefined) {
       await db.pledges.setStatus(initiative.id, pid, status as PledgeStatus);
@@ -1607,6 +1622,7 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
       return c.json({ ok: true });
     }
     await pledges.settleLeftover(initiative.id, pid);
+    await recordPledgeChange(deps, initiative.id, pid, null);
     await db.pledges.remove(initiative.id, pid);
     return c.json({ ok: true });
   });

@@ -86,10 +86,10 @@ const TOKEN_LIST = [
 /** What a feed entry takes from its board card: it moves with prices and donations, so a
  * stored feed takes it from the board at every read (liveFeed). */
 export function liveFields(card: Card) {
-  const award = card.voteAward && BigInt(card.voteAward.micro) > 0n
+  const award = card.voteAward
     ? { tier: card.voteAward.tier, usd: Number(BigInt(card.voteAward.micro) / 10_000n) / 100 }
     : null;
-  const status: FeedInitiative["status"] = card.funded || award
+  const status: FeedInitiative["status"] = (card.funded || award) && !card.voteAward?.missing
     ? "funded"
     : card.vote === "ballot"
     ? "ballot"
@@ -237,7 +237,7 @@ function factLines(x: FeedInitiative): string[] {
     }`,
   ];
   if (x.fromVote) {
-    lines.push(`- From TheDAO's vote: ${usd(x.fromVote.usd)} (${tierName(x.fromVote.tier)})`);
+    lines.push(`- From TheDAO: ${usd(x.fromVote.usd)} (${tierName(x.fromVote.tier)})`);
   }
   if (x.recipientTeam) lines.push(`- Recipient team: ${x.recipientTeam}`);
   if (x.durationMonths) lines.push(`- Duration: ${x.durationMonths} months from funding`);

@@ -55,7 +55,7 @@ import {
 } from "../../../shared/vote/ballot";
 import { rulesRound, type VoteManifest } from "../../../shared/vote/manifest";
 import { poolName, PoolNote } from "~/components/vote/pool";
-import { askOf, servedAsks, withdrawnProjects } from "~/lib/vote-results";
+import { askOf, servedAsks, withdrawnProjects, withPayments } from "~/lib/vote-results";
 import { newSinceSent } from "~/lib/vote-new";
 
 const closed = (m: VoteManifest) => voteNow() / 1000 >= m.closesAt;
@@ -262,6 +262,11 @@ export default function VotePage(
   }
   // The quiet ending: which tiers are settling or settled, and what counts.
   const roundQ = useVoteRound(5_000, mine && n !== null && !mock);
+  // Closed, TheDAO's side shows what it pays each initiative to reach its goal.
+  const served = useMemo(
+    () => roundQ.data && withPayments(roundQ.data, board.data?.cards),
+    [roundQ.data, board.data],
+  );
   const rv = mock
     ? mockData &&
       (mockSent && n !== null
@@ -271,7 +276,7 @@ export default function VotePage(
           acceptedLengths: { ...mockData.view.acceptedLengths, [String(n)]: R.slugs.length },
         }
         : mockData.view)
-    : roundQ.data;
+    : served;
   useEffect(() => {
     if (!mock && rv) realFlow.confirm?.(rv);
   }, [mock, rv, realFlow.confirm]);
@@ -477,6 +482,7 @@ export default function VotePage(
         ? [{
           tier: t.tier,
           funded: t.funded,
+          gaps: t.gaps,
           awards: Object.fromEntries(
             Object.entries(t.awards).map(([slug, v]) => [slug, microUsd(v)]),
           ),

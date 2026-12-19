@@ -441,7 +441,7 @@ it.each(["/", "/?view=cards"])(
     expect(row("Alpha fuzzing")).toHaveTextContent("$400.00 funded");
     expect(row("Alpha fuzzing")).not.toHaveTextContent("of $1,000");
     expect(row("Alpha fuzzing").querySelector("[data-split]")).toHaveTextContent(
-      "($0 raised + $400 vote)",
+      "($0 raised + $400 TheDAO)",
     );
     expect(row("Beta wallets")).toHaveTextContent("of $1,000");
     expect(row("Beta wallets").querySelector("[data-split]")).toBeNull();
@@ -457,7 +457,7 @@ it.each(["/", "/?view=cards"])(
     expect(hero).toHaveAttribute("data-hero", "400");
     expect(hero).toHaveTextContent("raised by the community and allocated by badge holders' vote");
     const headings = [...document.querySelectorAll("h2, h3")].map((h) => h.textContent ?? "");
-    expect(headings.some((t) => t.includes("$400.00 funded · $400.00 from the vote")))
+    expect(headings.some((t) => t.includes("$400.00 funded · $400.00 from TheDAO")))
       .toBe(true);
     expect(headings.some((t) => t.includes("$0 raised") && !t.includes("funded"))).toBe(true);
   },

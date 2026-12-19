@@ -132,11 +132,11 @@ export default function Initiative() {
   // revision (or one side of a diff) still shows the details blob.
   const structured = isStructured(text) || Boolean(diff?.structured);
   const showBar = revisions.length > 1 || viewing !== current;
-  // What the closed vote gave it: funded in full, its share gold on the bar.
-  const award = page.voteAward && BigInt(page.voteAward.micro) > 0n
-    ? { tier: page.voteAward.tier, usd: dollars(page.voteAward.micro) }
+  // The closed vote chose it: TheDAO pays what its goal is missing, gold on the bar.
+  const award = page.voteAward
+    ? { ...page.voteAward, usd: dollars(page.voteAward.micro) }
     : undefined;
-  const funded = page.funded || Boolean(award);
+  const funded = !award?.missing && (page.funded || Boolean(award));
   return (
     <PageMain detail>
       {/* Only approved pages are for search engines: pending ones open by link (#73), archived ones stay as a record (#87). */}

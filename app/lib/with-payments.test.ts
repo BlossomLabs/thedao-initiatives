@@ -22,7 +22,7 @@ const cards = [
 it("a closed round shows what TheDAO pays, and which are short", () => {
   expect(withPayments(view(true), cards).tiers[0]).toMatchObject({
     awards: { a: "30000000000", b: "5000000" },
-    gaps: ["b"],
+    gaps: { b: 7 },
   });
 });
 

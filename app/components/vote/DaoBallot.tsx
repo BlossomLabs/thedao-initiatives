@@ -8,8 +8,8 @@ export type SettledTier = {
   tier: Tier;
   funded: string[];
   awards: Record<string, number>;
-  /** Of `funded`, those a cancelled pledge left short of their goal. */
-  gaps?: string[];
+  /** Of `funded`, those a cancelled pledge left short of their goal, and by how many dollars. */
+  gaps?: Record<string, number>;
 };
 /** What the open tiers would fund if they settled now: tier and USD by initiative. */
 export type LiveTally = {

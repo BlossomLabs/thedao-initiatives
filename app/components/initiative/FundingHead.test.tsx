@@ -59,7 +59,7 @@ it("funded by the closed vote: funded, the vote's share gold on the bar, the tie
   expect(screen.queryByText("On the ballot")).toBeNull();
 });
 
-it("funded by the vote, what was raised counts the vote's share", () => {
+it("funded by the vote, the total is said once, on top", () => {
   render(
     <FundingHead
       summary={{ ...summary, pledged: 30_000, total: 30_000 }}
@@ -69,7 +69,8 @@ it("funded by the vote, what was raised counts the vote's share", () => {
       award={{ tier: "S", usd: 30_000 }}
     />,
   );
-  expect(screen.getByText(/raised of \$60,000/)).toHaveTextContent("$60,000 raised of $60,000");
+  expect(screen.getByText("funded of $60,000").parentElement).toHaveTextContent("$60,000 funded");
+  expect(screen.queryByText(/raised of/)).toBeNull();
 });
 
 it("a cancelled pledge leaves it not funded, with what is missing, without the gold frame", () => {

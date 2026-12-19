@@ -111,7 +111,12 @@ export function withPayments(rv: RoundView, cards: Card[] | undefined): RoundVie
         awards: Object.fromEntries(
           Object.entries(t.awards).map(([slug, v]) => [slug, by.get(slug)?.micro ?? v]),
         ),
-        gaps: t.funded.filter((slug) => by.get(slug)?.missing),
+        gaps: Object.fromEntries(
+          t.funded.flatMap((slug) => {
+            const missing = by.get(slug)?.missing;
+            return missing ? [[slug, missing]] : [];
+          }),
+        ),
       }
     ),
   };

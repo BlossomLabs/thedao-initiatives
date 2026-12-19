@@ -58,8 +58,9 @@ export default function FinalTiers(
     tiers: Partial<Record<string, Tier>>;
     /** What the vote funded (slugs). */
     funded: ReadonlySet<string>;
-    /** Of what's funded, what a cancelled pledge left short of its goal: not gold. */
-    gaps?: ReadonlySet<string>;
+    /** Of what's funded, what a cancelled pledge left short of its goal, and by how many
+     * dollars: not gold. */
+    gaps?: ReadonlyMap<string, number>;
     /** USD per initiative: what this badge paid, or what the vote awarded. */
     amounts: ReadonlyMap<string, number>;
     /** How a chip's amount reads aloud: "your share paid", "awarded". */
@@ -207,16 +208,12 @@ export default function FinalTiers(
                     const isFunded = funded.has(i.slug);
                     const lit = isFunded && (!highlight || highlight.has(i.slug));
                     const live = Boolean(provisional?.has(i.slug));
-                    const short = Boolean(gaps?.has(i.slug));
-                    const gold = lit && !live && !short;
+                    const missing = gaps?.get(i.slug);
+                    const gold = lit && !live && !missing;
                     const green = lit && live && liveTone === "green";
                     const youPaid = amounts.get(i.slug) ?? (showZero && lit ? 0 : undefined);
                     const cat = i.card?.initiative.categories[0];
-                    const fundedWord = live
-                      ? "funded if it ended now"
-                      : short
-                      ? "not funded: a pledge is missing"
-                      : "funded";
+                    const fundedWord = live ? "funded if it ended now" : "funded";
                     const given = joining?.get(i.slug);
                     const gone = Boolean(leaving?.has(i.slug));
                     const mine = given === undefined && !gone ? yours?.get(i.slug) : undefined;
@@ -247,6 +244,8 @@ export default function FinalTiers(
                       ? `${i.title}, covered by donations${
                         cover === "now" ? " if it ended now" : ""
                       }`
+                      : missing
+                      ? `${i.title}, not funded: ${dollars(missing)} missing`
                       : isFunded
                       ? youPaid !== undefined
                         ? `${i.title}, ${fundedWord}: ${live ? liveAmountWord : amountWord} ${

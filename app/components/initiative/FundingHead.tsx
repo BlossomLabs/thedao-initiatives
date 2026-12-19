@@ -60,11 +60,10 @@ export default function FundingHead(
   const standing = vote ? voteStanding(summary.total, goal, vote, onBallot) : null;
   const split = (
     <div className="mt-2.5 flex flex-wrap gap-[26px] text-[13px] text-muted">
-      {(funded || fromVote > 0) && (
+      {funded && !fromVote && (
         <span>
           <b className="text-white">
-            {/* The vote's share counts: what was raised with it, of the goal. */}
-            <Money value={summary.total + fromVote} />
+            <Money value={summary.total} />
           </b>{" "}
           raised of {usd(goal)}
         </span>

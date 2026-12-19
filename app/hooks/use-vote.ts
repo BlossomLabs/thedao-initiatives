@@ -58,8 +58,9 @@ export type RoundTier =
     withdrawn?: string[];
     /** Micro-USD per initiative, as decimal strings. */
     awards: Record<string, string>;
-    /** Of `funded`, those a cancelled pledge left short of their goal (withPayments). */
-    gaps?: string[];
+    /** Of `funded`, those a cancelled pledge left short of their goal, and by how many
+     * dollars (withPayments). */
+    gaps?: Record<string, number>;
     /** tokenId → slug → micro-USD that badge paid for it (only what it paid). */
     paid?: Record<string, Record<string, string>>;
   };

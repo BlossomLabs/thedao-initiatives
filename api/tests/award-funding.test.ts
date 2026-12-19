@@ -368,3 +368,32 @@ Deno.test("with the vote's awards unread, a pledge isn't changed without its gap
     h.close();
   }
 });
+
+Deno.test("the returns found stay when the kept state can't be read", async () => {
+  const { h, x, safe } = await setup();
+  try {
+    h.script.head = 20_000_000;
+    usdc(h, safe, 10_000);
+    await give(h, x.id, 10_000, DAO_PAYER, 5);
+    h.clock.now += 400;
+    await h.deps.funding.refreshMany([safe]);
+    const returns = { cursor: 19_000_000, rows: [{ id: "a:1", safe: safe.toLowerCase(), usd: 7 }] };
+    await h.db.meta.set(AWARD_STATE_KEY, { returns });
+    const row = await x.row();
+    const cards = [{ initiative: row, summary: await h.deps.funding.summary(row) }];
+    const down = () => Promise.reject(new Error("kv down"));
+    const meta = { ...h.db.meta, get: down, getPublic: down } as typeof h.db.meta;
+    await assertRejects(
+      () => trackDaoPayments({ ...h.deps, db: { ...h.db, meta } }, cards),
+      Error,
+      "kv down",
+    );
+    assertEquals((await h.db.meta.get<AwardState>(AWARD_STATE_KEY))?.returns, returns);
+    await trackDaoPayments(h.deps, cards);
+    const kept = await h.db.meta.get<AwardState>(AWARD_STATE_KEY);
+    assertEquals(kept?.returns?.rows, returns.rows);
+    assertEquals(kept!.returns!.cursor > returns.cursor, true);
+  } finally {
+    h.close();
+  }
+});

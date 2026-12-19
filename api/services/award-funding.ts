@@ -276,8 +276,10 @@ export async function trackDaoPayments(
 ): Promise<boolean> {
   const paying = cards.filter((c) => c.summary.dao?.payments.length);
   if (!paying.length) return false;
-  const ctx = await awardContext(deps, (await currentVote(deps))?.manifest);
-  if (!ctx) return false;
+  const seen = await awardContext(deps, (await currentVote(deps))?.manifest);
+  if (!seen) return false;
+  // Read again, strongly: what is written builds on it, so unread it ends the run here.
+  const ctx = { ...seen, state: await deps.db.meta.get<AwardState>(AWARD_STATE_KEY) ?? {} };
   const awarded = paying.filter((c) => ctx.final[c.initiative.slug]);
   if (!awarded.length) return false;
   const paid: Record<string, Paid> = {};
@@ -300,10 +302,22 @@ export async function trackDaoPayments(
   await deps.db.meta.update<AwardState>(AWARD_STATE_KEY, (cur) => ({
     ...cur,
     paid: { ...paid, ...cur?.paid },
-    ...(returns ? { returns } : {}),
+    ...(returns ? { returns: joinReturns(cur?.returns, returns) } : {}),
   }));
   return true;
 }
+
+/** With what another run stored meanwhile: never loses a return it found. */
+const joinReturns = (
+  cur: AwardState["returns"],
+  next: NonNullable<AwardState["returns"]>,
+): AwardState["returns"] =>
+  cur
+    ? {
+      cursor: Math.max(cur.cursor, next.cursor),
+      rows: [...new Map([...cur.rows, ...next.rows].map((r) => [r.id, r])).values()],
+    }
+    : next;
 
 /** Tokens and ETH the paid Safes sent to TheDAO's, worth what they were when found. The
  * first run starts at the head: nothing can come back before TheDAO paid. */

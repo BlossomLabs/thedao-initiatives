@@ -5,6 +5,7 @@ import { DatasetAbort, stageDataset } from "../db/dataset.ts";
  * survives public URL changes. Files own words and goal; admins own lifecycle.
  */
 import type { VoteManifest } from "../../shared/vote/manifest.ts";
+import { recordGap } from "./award-funding.ts";
 import { ballotSlot } from "./ballot-lock.ts";
 import { parseAffiliations } from "../../shared/affiliations.ts";
 import { parseThumbnail, parseVideos, type Video } from "../../shared/videos.ts";
@@ -270,6 +271,8 @@ export async function syncBackers(
   rfpId: string,
   backers: PastedBacker[],
   logos: LogoResolver = (name) => db.logos.get(name).then((l) => l?.cid ?? null),
+  /** The production round: a pledge lowered after it leaves a gap (award-funding.ts). */
+  round?: VoteManifest,
 ) {
   if (!backers.length) return 0;
   let changed = 0;
@@ -303,6 +306,7 @@ export async function syncBackers(
       cur.company !== b.org || cur.amountUsd !== b.amountUsd || cur.url !== b.url ||
       (logoCid !== undefined && cur.logoCid !== logoCid)
     ) {
+      await recordGap(db, round, rfpId, cur.id, { amountUsd: b.amountUsd });
       await db.pledges.update(rfpId, cur.id, {
         company: b.org,
         amountUsd: b.amountUsd,
@@ -373,7 +377,7 @@ async function syncStaged(
         if (kept) out.kept.push(slug);
         if (r.action === "created") out.created++;
         else out.updated++;
-        out.backers += await syncBackers(db, r.id, fields.backers);
+        out.backers += await syncBackers(db, r.id, fields.backers, undefined, round);
       });
     } catch (e) {
       out.errors.push(`${f.name}: ${(e as Error).message}`);

@@ -1,16 +1,19 @@
 /** TheDAO funds what its closed vote chose up to the goal (services/award-funding.ts). */
-import { assertEquals } from "@std/assert";
+import { assertEquals, assertRejects } from "@std/assert";
 import { type Harness, harness, j } from "./app-helpers.ts";
 import { approved, OTHER_SAFE, production, putRound } from "./ballot-helpers.ts";
 import { DAO_PAYER, MIN_CONFIRMATIONS, TOKENS } from "../config.ts";
 import { addressTopic } from "../chain/address.ts";
 import { SAFE_RECEIVED_TOPIC, TRANSFER_TOPIC } from "../chain/verify.ts";
+import { syncBackers } from "../services/content.ts";
+import { stageDataset } from "../db/dataset.ts";
 import type { FundingSummary } from "../services/funding.ts";
 import { mergeBalances } from "../services/funding.ts";
 import {
   AWARD_STATE_KEY,
   type AwardState,
   fundToGoal,
+  recordGap,
   recordPledgeChange,
   type ToGoalInput,
   trackDaoPayments,
@@ -319,6 +322,48 @@ Deno.test("one the vote didn't choose keeps TheDAO's money as a donation, withou
     assertEquals([p.voteAward, p.summary.donated], [undefined, 2_000]);
     const board = await j(await h.req("/api/board")) as { cards: typeof p[] };
     assertEquals(["dao" in p.summary, "dao" in board.cards[0].summary], [false, false]);
+  } finally {
+    h.close();
+  }
+});
+
+Deno.test("a pledge the content sync lowers opens a gap too, inside its batch", async () => {
+  const { h, x, m, page } = await setup();
+  try {
+    await stageDataset(
+      h.db.kv,
+      () =>
+        syncBackers(
+          h.db,
+          x.id,
+          [{ org: "Backer 5000", amountUsd: 2_000, url: "" }] as Parameters<typeof syncBackers>[2],
+          undefined,
+          m,
+        ),
+      [],
+      h.db.now,
+    );
+    assertEquals((await page()).voteAward, { tier: "S", micro: "10000000000", missing: 3_000 });
+  } finally {
+    h.close();
+  }
+});
+
+Deno.test("with the vote's awards unread, a pledge isn't changed without its gap", async () => {
+  const { h, x, m, b } = await setup();
+  try {
+    // Another isolate: nothing kept in memory, and its read fails.
+    const kv = new Proxy(h.db.kv, {
+      get: (t, k) =>
+        k === "get"
+          ? () => Promise.reject(new Error("kv down"))
+          : Reflect.get(t, k).bind?.(t) ?? Reflect.get(t, k),
+    });
+    await assertRejects(
+      () => recordGap({ ...h.db, kv }, m, x.id, b.id, null),
+      Error,
+      "kv down",
+    );
   } finally {
     h.close();
   }

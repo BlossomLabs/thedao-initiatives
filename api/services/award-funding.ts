@@ -11,6 +11,7 @@ import type { VoteManifest } from "../../shared/vote/manifest.ts";
 import { addrEq, addressTopic } from "../chain/address.ts";
 import { SAFE_RECEIVED_TOPIC, TRANSFER_TOPIC } from "../chain/verify.ts";
 import { DAO_PAYER, MIN_CONFIRMATIONS } from "../config.ts";
+import type { Db } from "../db/mod.ts";
 import type { Pledge } from "../db/types.ts";
 import type { DaoPayment } from "../lib/dao-payment.ts";
 import type { Deps } from "../middleware/context.ts";
@@ -192,6 +193,9 @@ export function applyAward(ctx: AwardContext | null, row: Row, summary: FundingS
 
 const owed = (p: Pick<Pledge, "status" | "amountUsd">) => p.status === "pledged" ? p.amountUsd : 0;
 
+/** What a pledge changes to; null: removed. */
+type PledgeAfter = Partial<Pick<Pledge, "status" | "amountUsd">> | null;
+
 /** Call before a pledge is changed (`after` null: removed). What an awarded initiative loses
  * becomes a gap. Kept first, with the money it will have: a change that then fails leaves
  * more money than that, so no gap; one applied again finds nothing left to lose. */
@@ -199,9 +203,22 @@ export async function recordPledgeChange(
   deps: Deps,
   rfpId: string,
   pid: string,
-  after: Partial<Pick<Pledge, "status" | "amountUsd">> | null,
+  after: PledgeAfter,
 ): Promise<void> {
-  const before = await deps.db.pledges.get(rfpId, pid);
+  // Its slugs and its key are all this needs: never wait for the chain, nor fail with it.
+  await recordGap(deps.db, (await currentVote(deps, { stale: true }))?.manifest, rfpId, pid, after);
+}
+
+/** The same, for a caller that has the round (the content sync). */
+export async function recordGap(
+  db: Db,
+  manifest: VoteManifest | undefined,
+  rfpId: string,
+  pid: string,
+  after: PledgeAfter,
+): Promise<void> {
+  if (manifest?.kind !== "real") return;
+  const before = await db.pledges.get(rfpId, pid);
   if (!before) return;
   const next = after && {
     status: after.status ?? before.status,
@@ -209,13 +226,13 @@ export async function recordPledgeChange(
   };
   const less = owed(before) - (next ? owed(next) : 0);
   if (less <= 0) return;
-  const row = await deps.db.initiatives.get(rfpId);
-  // Its slugs and its key are all this needs: never wait for the chain, nor fail with it.
-  const ctx = row && await awardContext(deps, (await currentVote(deps, { stale: true }))?.manifest);
-  if (!ctx || !ctx.final[row.slug]) return;
-  const s = await deps.db.cards.summary(rfpId);
+  const row = await db.initiatives.get(rfpId);
+  // Unread, this fails and the pledge stays as it was: never a change without its gap.
+  const final = await readFinalAwards(db.kv, manifest);
+  if (!row || !final?.[row.slug]) return;
+  const s = await db.cards.summary(rfpId);
   const money = s.donatedUsd - sum(s.dao ?? []) + s.pledges.reduce((n, p) => n + owed(p), 0);
-  await deps.db.meta.update<AwardState>(AWARD_STATE_KEY, (cur) => {
+  await db.meta.update<AwardState>(AWARD_STATE_KEY, (cur) => {
     const gap = cur?.gaps?.[rfpId];
     // Received: its donation counted already, so the same money counts once from here on.
     if (next?.status === "received") {

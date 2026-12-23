@@ -39,7 +39,7 @@
     "@privy-io/react-auth": "^3.53.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.108.7",
-    "@walletconnect/ethereum-provider": "2.26.1",
+    "@walletconnect/ethereum-provider": "2.26.2",
     "clsx": "^2.1.1",
     "diff": "^9.0.0",
     "html2canvas-pro": "^2.6.6",

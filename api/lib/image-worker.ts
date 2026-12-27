@@ -5,7 +5,7 @@ import {
   MagickImage,
   MagickReadSettings,
   ResourceLimits,
-} from "npm:@imagemagick/magick-wasm@0.0.46";
+} from "npm:@imagemagick/magick-wasm@0.0.47";
 import { imageExt } from "./validate.ts";
 
 const initialized = (async () => {
@@ -17,7 +17,7 @@ const initialized = (async () => {
 </policymap>`;
   await initializeImageMagick(
     await Deno.readFile(
-      new URL(import.meta.resolve("npm:@imagemagick/magick-wasm@0.0.46/magick.wasm")),
+      new URL(import.meta.resolve("npm:@imagemagick/magick-wasm@0.0.47/magick.wasm")),
     ),
     files,
   );

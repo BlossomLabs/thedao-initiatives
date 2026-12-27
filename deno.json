@@ -35,7 +35,7 @@
   },
   "imports": {
     "@std/http": "jsr:@std/http@^1.1.4",
-    "hono": "jsr:@hono/hono@^5.0.0",
+    "hono": "jsr:@hono/hono@^5.0.6",
     "@std/ulid": "jsr:@std/ulid@^1",
     "@std/assert": "jsr:@std/assert@^1.0.19",
     "@std/encoding": "jsr:@std/encoding@^1.0.11",

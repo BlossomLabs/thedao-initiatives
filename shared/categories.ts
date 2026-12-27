@@ -98,6 +98,16 @@ export const CATEGORIES = [
     lightText: "#2C5E86",
   },
   {
+    slug: "pqai",
+    label: "Post-Quantum & AI (PQAI)",
+    description:
+      "Protecting Ethereum's cryptography from quantum computers and AI-driven maths breakthroughs.",
+    icon: "atom",
+    base: "#D946EF",
+    darkText: "#E87BFF",
+    lightText: "#A03AB3",
+  },
+  {
     slug: "research-education",
     label: "Research & Education",
     description: "Research, handbooks, news and training.",

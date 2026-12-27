@@ -28,8 +28,8 @@ Deno.test("readCategories: 1 to 3 unique registry slugs, first is primary", () =
     assertEquals(list, null);
     assert(err);
   }
-  assertEquals(CATEGORIES.length, 10);
-  assertEquals(new Set(CATEGORIES.map((c) => c.slug)).size, 10);
+  assertEquals(CATEGORIES.length, 11);
+  assertEquals(new Set(CATEGORIES.map((c) => c.slug)).size, 11);
 });
 
 Deno.test("aiFilterCategories: registry slugs only, no repeats, at most 3", () => {

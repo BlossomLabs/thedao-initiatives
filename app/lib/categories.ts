@@ -1,4 +1,5 @@
 import {
+  Atom,
   BookOpen,
   CodeXml,
   Coins,
@@ -37,6 +38,7 @@ const ICONS: Record<string, LucideIcon> = {
   siren: Siren,
   coins: Coins,
   server: Server,
+  atom: Atom,
   "book-open": BookOpen,
 };
 

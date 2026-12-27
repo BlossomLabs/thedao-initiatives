@@ -37,7 +37,7 @@ describe("guide", () => {
     expect(EXAMPLE_PAGE.title).toContain("OPSEC");
   });
 
-  it("the example names 1 to 3 categories the site reads, and the guide lists all ten", () => {
+  it("the example names 1 to 3 categories the site reads, and the guide lists them all", () => {
     const r = readCategoryText(EXAMPLE_PAGE.categories ?? "");
     expect(r.unknown).toEqual([]);
     expect(r.slugs.length).toBeGreaterThanOrEqual(1);

@@ -192,12 +192,13 @@ export function qualifyingCards(
   for (const slug of include) {
     const c = cards.find((c) => c.slug === slug);
     if (!c) throw new Error(`not on the board: ${slug}`);
+    if (c.type === "raise") throw new Error(`${slug}: a raise can't be on the ballot`);
     if (!Number.isFinite(c.goalUsd) || c.goalUsd <= 0) {
       throw new Error(`${slug}: an included initiative needs a positive finite goal`);
     }
   }
   return cards.filter((c) =>
-    c.goalUsd > 0 &&
+    c.goalUsd > 0 && c.type !== "raise" &&
     (include.includes(c.slug) || voteState(c.raisedUsd ?? 0, c.goalUsd, s).kind === "eligible")
   );
 }

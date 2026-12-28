@@ -188,8 +188,10 @@ export function matches(c: Card, v: BoardView, skip?: Facet, watched?: string[])
   if (skip !== "status" && v.status === "funded" && !fundedOrVoted(c)) return false;
   // Qualified for the vote: past the vote floor (on the ballot counts). The cards carry it
   // only while the display is on. Past the deadline to qualify ("closed") only the ballot is.
+  // A raise never carries it: it is in no vote.
   if (
-    skip !== "status" && v.status === "qualified" && (c.vote === "below" || c.vote === "closed")
+    skip !== "status" && v.status === "qualified" &&
+    (c.vote === "below" || c.vote === "closed" || c.initiative.type === "raise")
   ) return false;
   if (skip !== "status" && v.status === "ballot" && c.vote !== "ballot") return false;
   if (

@@ -140,6 +140,7 @@ export function reviewRoutes(deps: Deps) {
     if (initiative.status !== "approved") {
       throw new HttpError(400, "only initiatives on the board can be rated");
     }
+    if (initiative.type === "raise") throw new HttpError(400, "A raise can't be rated.");
     const body = await jsonBody(c, ["stars", "body", "tokenId"]);
     const tokenId = body.tokenId === undefined ? c.var.reviewTokenIds[0] : body.tokenId;
     if (typeof tokenId !== "string" || !c.var.reviewTokenIds.includes(tokenId)) {

@@ -40,6 +40,16 @@ describe("dev mocks", () => {
     },
   );
 
+  it("a raise on the board isn't in the example rounds", () => {
+    const [first] = cards;
+    const raise = {
+      ...first,
+      initiative: { ...first.initiative, slug: "example-raise", type: "raise" },
+    } as Card;
+    const slugs = cards.map((c) => c.initiative.slug);
+    expect(mockRound("started", [raise, ...cards], 1).round.slugs).toEqual(slugs);
+  });
+
   it("puts each state where it says", () => {
     const at = (k: (typeof MOCKS)[number]) => mockRound(k, cards, 1);
     expect(at("started").view.tiers.map((t) => t.status)).toEqual([

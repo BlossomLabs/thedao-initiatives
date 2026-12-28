@@ -288,7 +288,17 @@ historical comment `email`) only appear in admin responses.
   withdraws every open pledge in the same write, however many there are. When part of the total may
   be counted twice (`possibleDoubles`: a donation about as large as an open pledge, one still being
   checked, or more in the Safe than the recorded donations), both answer 409 with the list until
-  `seen` has exactly its ids. A raise closed for good takes no new pledge and reopens none.
+  `seen` has exactly its ids, none included. A raise closed for good takes no new pledge and reopens
+  none.
+- A raise that is full, past its closing time or closed takes no pledge request and starts no
+  donation (`services/raise-open.ts`: 409); one that falls back under its maximum does again.
+  `donate/confirm` and the ledger's scan record money that arrives later all the same. A pledge
+  request that would go past the maximum is sent, and says so on the line after its tag, which the
+  support relay reads. A raise is never rated and never in a vote.
+- The token check (`chain/mod.ts`) tells a wrong token, or a contract that reverts, from an RPC that
+  gave no answer. After no answer the last real result is kept, for at most 24 hours, and the check
+  runs again after five minutes instead of six hours. Confirming and closing a raise read
+  every token at that moment and use no earlier result (503).
 - Admin pledge writes use `amount` (responses still expose `amountUsd`) and accept a multipart
   `logo` image for a logo change. Direct `logoCid` and `amountUsd` request fields are rejected. This
   does not change submission `backers[].amountUsd` or `backers[].logoCid`, whose uploaded CIDs

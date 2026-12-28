@@ -3,7 +3,8 @@ import { Hono } from "hono";
 import type { Deps, Vars } from "../middleware/context.ts";
 import { currentVote } from "../services/vote-active.ts";
 import { onBallotSlugs, type VoteManifest } from "../../shared/vote/manifest.ts";
-import { cardInitiative, ipfsUrl } from "../lib/json.ts";
+import { raiseState, takesMoney } from "../../shared/raise.ts";
+import { cardInitiative, ipfsUrl, raiseJson } from "../lib/json.ts";
 import type { Donation, Pledge, SafeSyncState } from "../db/types.ts";
 import type { CardRow } from "../db/initiatives.ts";
 import type { CardSummary } from "../db/cards.ts";
@@ -60,6 +61,8 @@ export interface Card {
   /** Once the real vote has closed: what TheDAO pays this initiative up to its goal
    * (none: the vote gave it nothing). */
   voteAward?: VoteAward;
+  /** A raise's marks, closing time and state; only on one. */
+  raise?: NonNullable<ReturnType<typeof raiseJson>>;
 }
 
 export const pctOf = (total: number, goal: number): number =>
@@ -163,6 +166,7 @@ export async function buildCard(
     ),
     ledgerStatus(deps, r, safeApiPausedUntil, known.sync, known.scan),
   ]);
+  const raise = raiseJson(r, summary.total, deps.now());
   const withLogo = s.pledges.filter((p) => shownLogoCid(p));
   return {
     initiative: cardInitiative(r),
@@ -183,6 +187,7 @@ export async function buildCard(
       tokensOk && r.safeAddress && r.status === "approved" && !r.withdrawalsOpen,
     ),
     ...(r.withdrawalsOpen ? { returning: true } : {}),
+    ...(raise ? { raise } : {}),
   };
 }
 
@@ -438,12 +443,23 @@ async function buildBoard(deps: Deps, refresh: boolean) {
       voteAward: x.voteAward,
     };
   };
+  /** A raise's state moves with the clock and its balance, and it takes money only in some. */
+  const raiseCard = (c: Card): Card => {
+    if (!c.raise) return c;
+    const state = raiseState(c.raise, c.summary.total, deps.now());
+    return {
+      ...c,
+      raise: { ...c.raise, state },
+      donationsEnabled: c.donationsEnabled && takesMoney(state),
+    };
+  };
   const cards = data.cards.map((stored): Card => {
     const card = scan !== undefined && stored.ledger && stored.initiative.safeAddress
       ? { ...stored, ledger: logsLedger(stored.initiative.safeAddress, scan) }
       : stored;
-    const c = awardedCard(loaded.scheduled ? scheduledCard(card) : card);
-    return vote.show
+    const c = raiseCard(awardedCard(loaded.scheduled ? scheduledCard(card) : card));
+    // A raise is never in a vote.
+    return vote.show && c.initiative.type !== "raise"
       ? {
         ...c,
         vote: ballot.has(c.initiative.slug)

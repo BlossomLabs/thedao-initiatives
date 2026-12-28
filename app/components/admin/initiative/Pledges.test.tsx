@@ -9,6 +9,7 @@ import { primeRound } from "~/lib/vote-round";
 import Pledges, { LOCKED, PledgeForm } from "./Pledges";
 import { dropLock, resetLock, takeLock } from "~/lib/signing-lock";
 import type { AdminInitiativePage } from "~/lib/api-types";
+import { raisePage } from "~/components/admin/raise/fixtures";
 import type { Run } from "./run";
 
 const ADMIN = "0x1111111111111111111111111111111111111111";
@@ -591,4 +592,83 @@ it("the form's signing waits for the page's signing lock: it never overlaps a Si
   signed(SIG);
   await waitFor(() => expect(takeLock("sign")).toBe(true));
   dropLock("sign");
+});
+
+describe("a raise's pledges", () => {
+  const summary = { ...raisePage().summary, total: 8_900_000 };
+  const row = (over: object) => ({ ...acme, ...over }) as AdminInitiativePage["pledges"][number];
+  const show = (page: AdminInitiativePage) =>
+    render(<Pledges page={page} base={BASE} run={(fn) => fn().then(() => true)} />);
+  const amount = (value: string) =>
+    fireEvent.change(screen.getByPlaceholderText("Amount USD *"), { target: { value } });
+  const OVER = "This would pass the $9M maximum by $150,000.";
+
+  it("an amount past the maximum says by how much, and still saves", async () => {
+    vi.mocked(api).mockResolvedValue({});
+    show(raisePage({}, {}, { summary }));
+    amount("100,000");
+    expect(screen.queryByText(/maximum/)).not.toBeInTheDocument();
+    amount("$250,000");
+    expect(screen.getByText(OVER)).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText("Company *"), { target: { value: "Acme" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add pledge" }));
+    await waitFor(() =>
+      expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual([`${BASE}/pledges`])
+    );
+    await waitFor(() => expect(screen.queryByText(OVER)).not.toBeInTheDocument());
+  });
+
+  it("an edit counts only what it adds, and nothing once it isn't pledged", () => {
+    show(raisePage({}, {}, {
+      summary,
+      pledges: [row({ amountUsd: 200_000 }), row({ id: "P2", status: "received" })],
+    }));
+    const [open, received] = screen.getAllByTitle("Edit pledge");
+    fireEvent.click(open);
+    expect(screen.queryByText(/maximum/)).not.toBeInTheDocument();
+    amount("450000");
+    expect(screen.getByText(OVER)).toBeInTheDocument();
+    fireEvent.click(received);
+    amount("450000");
+    expect(screen.queryByText(/maximum/)).not.toBeInTheDocument();
+  });
+
+  it("another type has no such line", () => {
+    show({ ...raisePage({}, { type: "grant" }, { summary }), raise: null });
+    amount("250000");
+    expect(screen.queryByText(/maximum/)).not.toBeInTheDocument();
+  });
+
+  it("closed for good: none can be added or made open again; words and received stay", async () => {
+    const final = { at: 5, totalUsd: 8_900_000, reached: true };
+    show(raisePage({ final, state: "closed" }, {}, {
+      summary,
+      pledges: [row({}), row({ id: "P2", company: "Borealis", status: "withdrawn" })],
+    }));
+    expect(screen.getByText("This raise is closed for good: it takes no more pledges."))
+      .toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add pledge" })).not.toBeInTheDocument();
+    const options = async (label: string) => {
+      const select = screen.getByRole("combobox", { name: label });
+      select.focus();
+      fireEvent.keyDown(select, { key: "ArrowDown" });
+      const names = (await screen.findAllByRole("option")).map((o) => o.textContent);
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("option")).not.toBeInTheDocument());
+      return names;
+    };
+    expect(await options("Status of Acme's pledge")).toEqual(["pledged", "received", "withdrawn"]);
+    expect(await options("Status of Borealis's pledge")).toEqual(["received", "withdrawn"]);
+    fireEvent.click(screen.getAllByTitle("Edit pledge")[1]);
+    expect(screen.getByRole("button", { name: "Save pledge" })).toBeEnabled();
+    expect(await options("Status")).toEqual(["received", "withdrawn"]);
+  });
+
+  it("closed while the form was open: the server's reason shows", async () => {
+    const why = "This raise is closed for good: it takes no more pledges.";
+    vi.mocked(api).mockRejectedValue(new ApiError(409, why, {}));
+    render(<Harness />);
+    fill();
+    await waitFor(() => expect(screen.getByTestId("msg")).toHaveTextContent(why));
+  });
 });

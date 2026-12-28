@@ -8,6 +8,8 @@ import { possibleDoubles } from "../services/raise-money.ts";
 import { datasetGeneration } from "../db/dataset.ts";
 import { K } from "../db/keys.ts";
 import { TOKENS } from "../config.ts";
+import { CHAIN_REFRESH_SECS, createChain } from "../chain/mod.ts";
+import { RpcError } from "../chain/rpc.ts";
 import type { Raise } from "../../shared/raise.ts";
 import type { Initiative, Pledge } from "../db/types.ts";
 import type { Verification } from "../chain/verify.ts";
@@ -544,6 +546,64 @@ Deno.test("a token check that failed once is made again, not waited out", async 
   }
 });
 
+Deno.test("a token saved as failed that answers now doesn't stop confirming", async () => {
+  const t = await setup();
+  try {
+    const { chain } = t.h.deps;
+    await t.holds(2_000_000);
+    const saved = await chain.state();
+    const failed = { ...saved.tokens.USDC, ok: false, detail: "verification failed" };
+    t.h.clock.now += 60;
+    chain.seed({
+      ...saved,
+      checkedAt: t.h.clock.now,
+      tokens: { ...saved.tokens, USDC: { ...failed, readAt: t.h.clock.now } },
+    });
+    assertEquals((await chain.state()).tokens.USDC.ok, false);
+    assertEquals((await t.confirm(2_000_000)).status, 200);
+  } finally {
+    t.h.close();
+  }
+});
+
+Deno.test("a token's kept result confirms and closes nothing, though its balance can be read", async () => {
+  const t = await setup();
+  try {
+    const { h } = t;
+    await t.holds(2_000_000);
+    const real = h.deps.chain.rpc;
+    let down = false;
+    // In place: the funding service holds this same object.
+    Object.assign(
+      h.deps.chain,
+      createChain({
+        now: () => h.clock.now,
+        rpc: (method, params) => {
+          const { to, data } = (params[0] ?? {}) as { to?: string; data?: string };
+          return down && to?.toLowerCase() === TOKENS.USDC[0].toLowerCase() &&
+              !data?.startsWith("0x70a08231") // balanceOf
+            ? Promise.reject(new RpcError("down"))
+            : real(method, params);
+        },
+      }),
+    );
+    await h.deps.chain.state();
+    down = true;
+    assertEquals((await t.confirm(2_000_000)).status, 503, "checked a moment ago, but not now");
+    h.clock.now += CHAIN_REFRESH_SECS;
+    assert((await h.deps.chain.state()).tokens.USDC.ok, "kept");
+    assertEquals((await t.confirm(2_000_000)).status, 503);
+    h.clock.now = RAISE.closesAt;
+    await h.deps.chain.state();
+    assertEquals((await t.close(2_000_000, true)).status, 503);
+    assertEquals(await t.raise(), RAISE);
+    down = false;
+    assertEquals((await t.close(2_000_000, true)).status, 200);
+  } finally {
+    t.h.close();
+  }
+});
+
 Deno.test("ETH counts at its price now, not at one from minutes ago", async () => {
   const t = await setup();
   try {
@@ -624,6 +684,24 @@ Deno.test("money that may count twice: refused until the admin has seen exactly 
     h.clock.now = RAISE.closesAt;
     assertEquals((await refused(await t.close(1_210_000, true))).length, 2);
     assertEquals((await t.close(1_210_000, true, more.map((d) => d.id))).status, 200);
+  } finally {
+    t.h.close();
+  }
+});
+
+Deno.test("money that may count twice: a list seen before the doubt was gone is not the current one", async () => {
+  const t = await setup();
+  try {
+    await t.holds(1_100_000);
+    const res = await t.confirm(1_100_000, ["unexplained:USDC:600000"]);
+    assertEquals(res.status, 409);
+    const { error, totalUsd, possibleDoubles } = await j(res);
+    assertEquals([totalUsd, possibleDoubles], [1_100_000, []]);
+    assertMatch(String(error), /^The total changed/);
+    t.h.clock.now = RAISE.closesAt;
+    assertEquals((await t.close(1_100_000, true, ["other"])).status, 409);
+    assertEquals(await t.raise(), RAISE);
+    assertEquals((await t.close(1_100_000, true, [])).status, 200);
   } finally {
     t.h.close();
   }

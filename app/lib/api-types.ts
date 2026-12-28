@@ -206,6 +206,8 @@ export interface Card {
   vote?: VoteState["kind"] | "ballot" | "closed";
   /** Once the real vote has closed: what TheDAO pays it. Absent when the vote didn't choose it. */
   voteAward?: VoteAward;
+  /** A raise's marks, closing time and state; only on one. */
+  raise?: PageRaise;
 }
 
 export interface CommentEntry {

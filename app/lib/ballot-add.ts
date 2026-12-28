@@ -258,6 +258,8 @@ export function blockerText(b: AddBlocker | null): string | null {
       return "Another initiative in the round uses this Safe.";
     case "rfp-affiliations":
       return "An RFP can't have affiliations.";
+    case "raise":
+      return "A raise can't be on the ballot.";
     case "closed":
       return b.opensAt === null ? "The vote is over." : `Opens again ${dayTimeZone(b.opensAt)}.`;
     case "already":

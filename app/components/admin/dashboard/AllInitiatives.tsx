@@ -71,9 +71,13 @@ export default function AllInitiatives({ total }: { total: number }) {
     const r = await adminApi<BulkResult>("/api/admin/initiatives/bulk", { json: { ids, action } });
     await qc.invalidateQueries({ queryKey: ["admin"] });
     if (action === "approve") {
-      // The approved ones get their vote card summary, one request each (#96).
-      const failed = new Set(r.failed.map((f) => f.id));
-      const approved = ids.filter((id) => !failed.has(id));
+      // The approved ones get their vote card summary, one request each (#96); a raise is
+      // never in a vote.
+      const not = new Set([
+        ...r.failed.map((f) => f.id),
+        ...all.flatMap(({ initiative: x }) => x.type === "raise" ? [x.id] : []),
+      ]);
+      const approved = ids.filter((id) => !not.has(id));
       if (approved.length) {
         void writeSummaries(
           approved,

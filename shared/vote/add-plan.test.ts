@@ -57,6 +57,10 @@ describe("addBlocker", () => {
     const c = card({ type: "rfp", affiliations: ["Acme"] });
     expect(addBlocker(manifest(), c, NOW)).toEqual({ kind: "rfp-affiliations" });
   });
+  it("addBlocker: a raise, whatever else is in the way", () => {
+    const c = card({ type: "raise", safeAddress: "" });
+    expect(addBlocker(manifest(), c, NOW)).toEqual({ kind: "raise" });
+  });
   it("addBlocker: inside S-Tier's quiet ending", () => {
     const t = schedule.firstTallyAt[0];
     expect(addBlocker(manifest(), card(), t + 1)).toEqual({
@@ -80,6 +84,11 @@ describe("addPlan", () => {
   it("addPlan: a new affiliation adds its group before the initiative", () => {
     const { calls } = addPlan(manifest(), [card({ affiliations: ["Acme"] })]);
     expect(calls.map((c) => c.fn)).toEqual(["addGroup", "addInitiative"]);
+  });
+  it("addPlan: refuses a raise", () => {
+    expect(() => addPlan(manifest(), [card({ type: "raise" })])).toThrow(
+      "new: a raise can't be on the ballot",
+    );
   });
 });
 

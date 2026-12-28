@@ -60,7 +60,7 @@ export async function buildBriefs(
   const out: Record<string, VoteBrief> = {};
   await Promise.all(cards.map(async (c) => {
     const r = await db.initiatives.get(c.initiative.id);
-    if (!r) return;
+    if (!r || r.type === "raise") return; // never in a vote
     const s = stored[r.id];
     out[c.initiative.slug] = briefOf(r, s && s.hash === await inputHash(r) ? s : null);
   }));
@@ -85,6 +85,7 @@ export async function writeBrief(
   if (!ai.enabled) throw new AiError("AI is not configured");
   const r = await db.initiatives.get(id);
   if (!r || r.status !== "approved") throw new AiError("only an approved initiative has one");
+  if (r.type === "raise") throw new AiError("a raise is never in a vote: it has no vote card");
   if (!(await db.meta.aiBudgetOk())) throw new AiError("today's AI call cap is reached");
   const [lines, hash] = await Promise.all([
     ai.voteBrief(briefInput(r), () => db.meta.aiBudgetOk()),

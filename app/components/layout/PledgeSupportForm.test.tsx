@@ -169,3 +169,23 @@ it("preselects the initiative from its Pledge button and updates when opened for
   expect(screen.getByRole("combobox", { name: "Initiative" })).toHaveValue("Wallet review");
   expect(screen.getByRole("textbox", { name: "Pledge Organization" })).toHaveFocus();
 });
+
+it("offers a raise only while it takes money", () => {
+  const { cards } = board.data;
+  const raise = (id: string, state: string) => ({
+    initiative: { id, title: `Raise ${id}`, status: "approved" },
+    raise: { state },
+  });
+  const states = ["open", "reached", "full", "closing", "closed", "missed"];
+  board.data.cards = [...cards, ...states.map((s) => raise(s, s))];
+  try {
+    openForm();
+    fireEvent.click(screen.getByRole("button", { name: "Show initiatives" }));
+    expect(screen.getAllByRole("option", { name: /^Raise/ }).map((o) => o.textContent)).toEqual([
+      "Raise open",
+      "Raise reached",
+    ]);
+  } finally {
+    board.data.cards = cards;
+  }
+});

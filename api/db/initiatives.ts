@@ -616,17 +616,18 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
 
   /** Keep the highest mark a raise's total has reached, so a lower ETH price takes no goal
    * back: it only goes up, once the minimum is confirmed and until the raise is final.
-   * Nothing is written when it stays the same. */
-  async function raiseTopMark(id: string, totalUsd: number): Promise<boolean> {
+   * Nothing is written when it stays the same. Answers the mark as it is now. */
+  async function raiseTopMark(id: string, totalUsd: number): Promise<number | null> {
     for (let i = 0; i < 5; i++) {
       const cur = await kv.get<Initiative>(K.initiative(id));
       const raise = cur.value?.raise;
-      if (!raise || raise.final) return false;
+      if (!raise) return null;
+      if (raise.final) return raise.topMark;
       const topMark = reachedMark(raise, totalUsd);
-      if (topMark <= raise.topMark) return false;
+      if (topMark <= raise.topMark) return raise.topMark;
       const next: Initiative = { ...cur.value!, raise: { ...raise, topMark } };
       const op = kv.atomic().check(cur).set(K.initiative(id), next);
-      if ((await indexRow(op, cur.value, next).commit()).ok) return true;
+      if ((await indexRow(op, cur.value, next).commit()).ok) return topMark;
     }
     throw new Error("update conflict");
   }

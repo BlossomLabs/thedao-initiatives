@@ -1,8 +1,9 @@
 import { useId, useMemo, useState } from "react";
-import { PledgeForm } from "~/components/admin/initiative/Pledges";
+import { pledgedRaise, PledgeForm } from "~/components/admin/initiative/Pledges";
 import { StatusChip } from "~/components/ui/Badge";
 import InitiativeCombobox from "~/components/ui/InitiativeCombobox";
 import type { AdminTodo } from "~/lib/api-types";
+import { useAdminPage } from "./queries";
 import { useRun } from "./run";
 
 type Item = AdminTodo["index"][number];
@@ -13,6 +14,7 @@ export default function QuickPledge({ index }: { index: AdminTodo["index"] }) {
   const [picked, setPicked] = useState<Item | null>(null);
   const [search, setSearch] = useState("");
   const { run, said, setMsg } = useRun();
+  const page = useAdminPage(picked?.slug ?? "", picked?.type === "raise");
   // Approved initiatives first: pledges are for them; the rest still match a search.
   const items = useMemo(
     () =>
@@ -52,6 +54,7 @@ export default function QuickPledge({ index }: { index: AdminTodo["index"] }) {
           run={(fn, ok) => run(fn, typeof ok === "string" ? `${ok} (${picked.title})` : ok)}
           editing={null}
           onDone={() => {}}
+          raise={picked.type === "raise" ? pledgedRaise(page.data) : undefined}
           stacked
         />
       )}

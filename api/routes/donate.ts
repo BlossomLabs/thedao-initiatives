@@ -15,6 +15,8 @@ import { donationSession, requireDonationOrigin } from "../lib/donation-session.
 import { matchDonation } from "../services/donation-matching.ts";
 import { boardJobRuns, dropBoardData } from "../services/board-snapshot.ts";
 import { donationDetail } from "../lib/donation-detail.ts";
+import { isPrivate } from "../lib/preview-lock.ts";
+import { assertTakesMoney } from "../services/raise-open.ts";
 
 const TX_HASH_RE = /^0x[0-9a-f]{64}$/;
 const ATTEMPT_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -83,6 +85,8 @@ export function donateRoutes(deps: Deps) {
       );
     }
     await assertInitiativeIdentity(db, initiative.slug, initiative, body.initiativeId);
+    // Only what starts now: `/confirm` records a donation whenever it was sent.
+    await assertTakesMoney(deps, initiative);
     if (typeof body.recipient !== "string" || !addrEq(body.recipient, initiative.safeAddress)) {
       throw new HttpError(409, "Donation address changed. Refresh the page before continuing.");
     }
@@ -205,7 +209,7 @@ export function donateRoutes(deps: Deps) {
     const slug = s(body.slug, 200);
     const txHash = s(body.txHash, 80).toLowerCase();
     const initiative = await db.initiatives.bySlug(slug);
-    if (!initiative) throw new HttpError(404, "not found");
+    if (!initiative || isPrivate(initiative)) throw new HttpError(404, "not found");
     await assertInitiativeIdentity(db, slug, initiative, body.initiativeId);
     if (initiative.status !== "approved") throw new HttpError(404, "not found");
     if (!initiative.safeAddress) {

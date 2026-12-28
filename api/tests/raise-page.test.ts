@@ -138,7 +138,7 @@ Deno.test("the proposed Safe is in no answer, and a pending raise's text in no p
   }
 });
 
-Deno.test("an approved raise's board card has no raise fields and no proposed Safe", async () => {
+Deno.test("an approved raise's board card: no raise fields on its initiative, and no proposed Safe", async () => {
   const h = await harness();
   try {
     await approved(h);

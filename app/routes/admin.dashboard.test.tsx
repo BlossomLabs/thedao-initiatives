@@ -37,6 +37,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { structuredRow } from "../../test/fixtures";
 import type { AdminInitiative, AdminListRow, AdminTodo, HeldComment } from "~/lib/api-types";
 import { api } from "~/lib/api";
+import { raisePage } from "~/components/admin/raise/fixtures";
 import Dashboard from "./admin.dashboard";
 
 const summary = {
@@ -508,4 +509,54 @@ it("a raise to confirm or to close comes first, and goes with the last one", asy
   mount();
   await screen.findByText("Older submission");
   expect(screen.queryByRole("region", { name: "Raises" })).toBeNull();
+});
+
+it("a pledge recorded for a raise says when it would pass the maximum", async () => {
+  const page = raisePage({}, { id: "9" }, {
+    summary: { ...raisePage().summary, total: 8_900_000 },
+  });
+  const index = [...todo.index, {
+    id: "9",
+    slug: "example-raise",
+    title: "Example raise",
+    status: "approved" as const,
+    type: "raise" as const,
+  }];
+  vi.mocked(api).mockImplementation(
+    ((path: string) =>
+      path === "/api/admin/initiatives/example-raise"
+        ? Promise.resolve(page)
+        : answer(rows, { ...todo, index })(path)) as never,
+  );
+  mount();
+  const form = within(await screen.findByRole("region", { name: "Record a pledge" }));
+  fireEvent.click(form.getByRole("button", { name: "Show initiatives" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Example raise" }));
+  fireEvent.change(form.getByPlaceholderText("Amount USD *"), { target: { value: "250000" } });
+  expect(await form.findByText("This would pass the $9M maximum by $150,000."))
+    .toBeInTheDocument();
+});
+
+it("approving a raise in bulk asks for no vote card summary: it is never in a vote", async () => {
+  const list = [
+    row("4", { title: "Pending grant", type: "grant", status: "pending" }),
+    row("9", { title: "Example raise", type: "raise", status: "pending" }),
+  ];
+  vi.mocked(api).mockImplementation(
+    ((path: string) =>
+      path.endsWith("/bulk")
+        ? Promise.resolve({ done: 2, failed: [] })
+        : path.endsWith("/vote-brief")
+        ? Promise.resolve({})
+        : answer(list)(path)) as never,
+  );
+  mount();
+  const table = within(await screen.findByRole("region", { name: "All initiatives" }));
+  for (const title of ["Pending grant", "Example raise"]) {
+    fireEvent.click(await table.findByRole("checkbox", { name: new RegExp(title) }));
+  }
+  fireEvent.click(table.getByRole("button", { name: /^Approve/ }));
+  const briefs = () =>
+    vi.mocked(api).mock.calls.map(([p]) => String(p)).filter((p) => p.endsWith("/vote-brief"));
+  await waitFor(() => expect(briefs()).toEqual(["/api/admin/initiatives/4/vote-brief"]));
 });

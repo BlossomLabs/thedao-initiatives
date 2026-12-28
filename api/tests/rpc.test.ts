@@ -49,3 +49,31 @@ Deno.test("RPC failover still reuses the last successful endpoint", async () => 
     "https://second.invalid",
   ]);
 });
+
+Deno.test("RPC: a revert is told apart from no answer, by its code or its message, without the text", async () => {
+  const secret = "SENTINEL_RPC_SECRET";
+  const failing = async (...errors: ({ code: number; message: string } | null)[]) => {
+    let n = 0;
+    const rpc = createRpc({
+      endpoints: errors.map((_, i) => `https://${i}.invalid`),
+      fetch: (() => {
+        const error = errors[n++];
+        return Promise.resolve(
+          error ? Response.json({ error }) : new Response("", { status: 503 }),
+        );
+      }) as typeof fetch,
+    });
+    const e = await assertRejects(() => rpc("eth_call", []), RpcError);
+    assertEquals(e.message.includes(secret), false);
+    return [e.code, e.reverted];
+  };
+  assertEquals(await failing({ code: 3, message: secret }), [3, true]);
+  assertEquals(
+    await failing({ code: -32000, message: `execution reverted: ${secret}` }),
+    [-32000, true],
+  );
+  assertEquals(await failing({ code: -32005, message: "rate limit" }), [-32005, false]);
+  assertEquals(await failing(null), [undefined, false]);
+  // One endpoint had the chain's answer, the next gave none: the answer stands.
+  assertEquals(await failing({ code: 3, message: "" }, null), [3, true]);
+});

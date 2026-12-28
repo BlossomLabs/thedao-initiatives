@@ -173,7 +173,8 @@ export default function ManageInitiative() {
   // Qualified, not on the ballot, and the deadline to qualify has passed: where the Put on the
   // ballot card would be, a line says so (the real round only).
   const vote = site.data?.vote;
-  const ballotShut = !ballotCard && r.status === "approved" && !onBallot && realOpen &&
+  const ballotShut = !ballotCard && r.status === "approved" && r.type !== "raise" &&
+    !onBallot && realOpen &&
     Boolean(vote) && ballotClosed(vote!, Date.now() / 1000) &&
     voteState(data.summary.total, r.goalUsd, vote!).kind === "eligible";
   const run = runAt("status");
@@ -244,7 +245,7 @@ export default function ManageInitiative() {
 
           <InitiativeText r={r} />
 
-          {r.status === "approved" && (
+          {r.status === "approved" && r.type !== "raise" && (
             <>
               <SectionHeading>Vote card summary</SectionHeading>
               <VoteSummary r={r} run={runAt("summary")} />

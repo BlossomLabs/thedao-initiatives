@@ -343,6 +343,7 @@ describe("blockerText", () => {
       "Another initiative in the round uses this Safe.",
     );
     expect(blockerText({ kind: "rfp-affiliations" })).toBe("An RFP can't have affiliations.");
+    expect(blockerText({ kind: "raise" })).toBe("A raise can't be on the ballot.");
     expect(blockerText({ kind: "closed", opensAt: 1_800_000_000 })).toBe(
       `Opens again ${dayTimeZone(1_800_000_000)}.`,
     );

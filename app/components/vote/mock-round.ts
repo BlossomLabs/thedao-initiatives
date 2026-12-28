@@ -115,7 +115,7 @@ function fictionalRound(
     return i >= 0 ? [...(real!.projects[i]?.groups ?? [])] : [];
   };
   const list = [...cards]
-    .filter((c) => c.initiative.goalUsd > 0)
+    .filter((c) => c.initiative.goalUsd > 0 && c.initiative.type !== "raise")
     .sort((a, b) => a.initiative.createdAt - b.initiative.createdAt);
   const round: VoteManifest = {
     kind: "real",

@@ -103,18 +103,17 @@ export function raiseMoney(deps: Pick<Deps, "db" | "funding" | "now">) {
   const { db } = deps;
   const now = () => Math.floor(deps.now());
 
-  const changed = (totalUsd: number, why = "The total changed. Look at it, then try again.") =>
-    new HttpError(409, why, { totalUsd });
+  const CHANGED = "The total changed. Look at it, then try again.";
+  const changed = (totalUsd: number, why = CHANGED) => new HttpError(409, why, { totalUsd });
 
   function assertSeen(doubles: PossibleDouble[], seen: Seen, totalUsd: number) {
     const ids = new Set(seen.doubles);
-    if (!doubles.length || (ids.size === doubles.length && doubles.every((d) => ids.has(d.id)))) {
-      return;
-    }
-    throw new HttpError(409, "Some of this money may be counted twice. Look at it first.", {
-      totalUsd,
-      possibleDoubles: doubles,
-    });
+    if (ids.size === doubles.length && doubles.every((d) => ids.has(d.id))) return;
+    throw new HttpError(
+      409,
+      doubles.length ? "Some of this money may be counted twice. Look at it first." : CHANGED,
+      { totalUsd, possibleDoubles: doubles },
+    );
   }
 
   function assertOpen(r: Initiative): asserts r is RaiseRow {

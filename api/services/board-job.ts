@@ -30,13 +30,21 @@ const LEDGERS_SOON_SECS = 120;
  * often it builds the cards from their rows anyway, in case a write forgot to drop it. */
 export const BOARD_FULL_BUILD_SECS = 15 * 60;
 
-/** Fresh totals are in: raise what each raise's row says it reached. */
-async function keepTopMarks(deps: Deps, cards: BoardData["cards"]): Promise<void> {
-  for (const { initiative, summary } of cards) {
-    if (initiative.type !== "raise") continue;
-    await deps.db.initiatives.raiseTopMark(initiative.id, summary.total)
-      .catch((e) => deps.log(`raise goal ${initiative.slug}: ${String(e)}`));
+/** Fresh totals are in: raise what each raise's row says it reached, and its card with it.
+ * The row isn't read again while the stored board holds. */
+async function keepTopMarks(deps: Deps, cards: BoardData["cards"]): Promise<BoardData["cards"]> {
+  const out: BoardData["cards"] = [];
+  for (const c of cards) {
+    const { initiative, summary, raise } = c;
+    const topMark = raise
+      ? await deps.db.initiatives.raiseTopMark(initiative.id, summary.total).catch((e) => {
+        deps.log(`raise goal ${initiative.slug}: ${String(e)}`);
+        return null;
+      })
+      : null;
+    out.push(raise && topMark !== null ? { ...c, raise: { ...raise, topMark } } : c);
   }
+  return out;
 }
 
 export async function refreshBoard(deps: Deps, timeline: string | undefined): Promise<void> {
@@ -48,16 +56,16 @@ export async function refreshBoard(deps: Deps, timeline: string | undefined): Pr
     const patchable = prev && deps.config.donationDiscovery === "logs" &&
       typeof prev.builtAt === "number" && deps.now() - prev.builtAt < BOARD_FULL_BUILD_SECS;
     const patched = patchable ? await patchBoardData(deps, prev, { balances: BALANCES }) : null;
-    const data = patched ??
+    const read = patched ??
       await buildBoardData(deps, true, { balances: BALANCES, ledgersSoon: LEDGERS_SOON_SECS });
     // Paused meanwhile: nothing is written once the site is being moved.
     if (await deps.maintenance.on()) return;
     // Its own failure leaves the board as it is: the next run looks again.
-    await trackDaoPayments(deps, data.cards).catch((e) =>
+    await trackDaoPayments(deps, read.cards).catch((e) =>
       deps.log(`TheDAO's payments: ${String(e)}`)
     );
     // The goals a raise reached stay reached, whatever its total does later.
-    await keepTopMarks(deps, data.cards);
+    const data = { ...read, cards: await keepTopMarks(deps, read.cards) };
     // Nothing moved: the stored board stays, fresh for another run.
     const same = Boolean(prev && sameBoard(prev, data));
     const kept = same && await extendBoardData(deps, epoch);

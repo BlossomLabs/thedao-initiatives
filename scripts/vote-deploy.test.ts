@@ -727,6 +727,17 @@ Deno.test("qualifyingCards: a test round keeps only the initiatives that qualify
   assertEquals(qualifyingCards(cards, QUALIFY).map((c) => c.slug), ["quarter", "big-ok"]);
 });
 
+Deno.test("qualifyingCards: never a raise, and naming one is an error", () => {
+  const raise = { ...card("example-raise", 9_000_000, 8_900_000), type: "raise" as const };
+  const cards = [card("in", 100_000, 30_000), raise];
+  assertEquals(qualifyingCards(cards, QUALIFY).map((c) => c.slug), ["in"]);
+  assertThrows(
+    () => qualifyingCards(cards, QUALIFY, ["example-raise"]),
+    Error,
+    "a raise can't be on the ballot",
+  );
+});
+
 Deno.test("qualifyingCards: settings with show off still apply (only the board mark is hidden)", () => {
   const cards = [card("in", 100_000, 30_000), card("out", 100_000, 10_000)];
   assertEquals(

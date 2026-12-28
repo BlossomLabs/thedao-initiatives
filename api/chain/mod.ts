@@ -9,15 +9,22 @@ import { hasCode, verifySafe } from "./safe.ts";
 import { readSafeFacts, type SafeFacts } from "./safe-facts.ts";
 
 export const CHAIN_REFRESH_SECS = 6 * 3600;
+/** How soon the tokens are checked again when one couldn't be read. */
+const CHAIN_RETRY_SECS = 300;
+/** How long a token stays ok on its last real check while the RPC gives no answer. */
+const TOKEN_KEEP_SECS = 24 * 3600;
 
 export interface ChainState {
   tokens: Record<string, TokenCheck>;
   detail: string;
   checkedAt: number;
+  /** When it is due again, if that is sooner than usual: a token couldn't be read. */
+  retryAt?: number;
 }
 
 export const chainStateFresh = (state: ChainState, now: number): boolean =>
-  now - state.checkedAt < CHAIN_REFRESH_SECS && Object.keys(state.tokens).length > 0;
+  now < (state.retryAt ?? state.checkedAt + CHAIN_REFRESH_SECS) &&
+  Object.keys(state.tokens).length > 0;
 
 /** Whether donations may be offered on this state. A process that has not
  * verified the tokens yet (checkedAt 0: a cold isolate answering a passive
@@ -36,15 +43,16 @@ export interface Chain {
   hasVotingBadge: HasBadge;
   /** Pass false for a snapshot that never waits on token verification. */
   state(refresh?: boolean): Promise<ChainState>;
-  /** Adopt a token check another instance saved, when it is newer than ours. */
+  /** Adopt a token check another instance saved: of each token, the later answer from the
+   * chain. */
   seed(state: ChainState): void;
   activeTokens(): Promise<Record<string, [string, number]>>;
   /** What the donate form offers: the verified tokens without COUNTED_ONLY, plus ETH. */
   donorTokens(): Promise<Record<string, [string, number]>>;
   /** What a Safe's balance counts: every verified token, plus ETH. */
   countedTokens(): Promise<Record<string, [string, number]>>;
-  /** Whether every configured token is verified, and so counted. One that isn't is checked
-   * again first: a saved failure can be hours old. */
+  /** Whether every configured token is right, and so counted, as the chain answers now: for a
+   * decision that can't be undone, no earlier result is used, saved or kept. */
   allTokensCounted(): Promise<boolean>;
   verifyDonation(
     txHash: string,
@@ -75,28 +83,56 @@ export function createChain(opts: ChainOptions = {}): Chain {
   const hasVotingBadge = createBadgeChecker(rpc, now, REVIEW_BADGE_CONTRACT);
   const tokens = opts.tokens ?? TOKENS;
   const st: ChainState = { tokens: {}, detail: "not yet checked", checkedAt: 0 };
-  let inflight: Promise<ChainState> | null = null;
+  let inflight: Promise<Record<string, TokenCheck>> | null = null;
 
-  async function refresh(): Promise<ChainState> {
-    try {
-      const t = await verifyTokens(rpc, tokens);
-      const okN = Object.values(t).filter((x) => x.ok).length;
-      st.tokens = t;
-      st.detail = `${okN}/${Object.keys(t).length} tokens verified on-chain`;
-      st.checkedAt = now();
-    } catch (e) {
-      st.detail = `chain check failed: ${String(e)}`;
-      st.checkedAt = now() - CHAIN_REFRESH_SECS + 300; // retry in 5 min
+  /** Take a check's results. Where the RPC gave no answer, what the chain last said stays. */
+  function take(results: Record<string, TokenCheck>) {
+    const next = { ...st.tokens };
+    for (const [sym, t] of Object.entries(results)) {
+      next[sym] = !t.unread
+        ? { ...t, readAt: now() }
+        : next[sym]?.readAt === undefined
+        ? t
+        : { ...next[sym], unread: true };
     }
-    return { ...st };
+    st.tokens = next;
   }
 
-  const recheck = async () => {
-    if (!inflight) inflight = refresh().finally(() => (inflight = null));
-    return await inflight;
+  /** What is known now: a result kept too long without an answer is no longer ok. */
+  function known(): ChainState {
+    if (!Object.keys(st.tokens).length) return { ...st };
+    const checks = Object.fromEntries(
+      Object.entries(st.tokens).map(([sym, t]) => [
+        sym,
+        t.ok && t.unread && now() - t.readAt! >= TOKEN_KEEP_SECS
+          ? { ...t, ok: false, detail: "no answer from the RPC for 24 hours" }
+          : t,
+      ]),
+    );
+    const ok = Object.values(checks).filter((t) => t.ok);
+    const kept = ok.filter((t) => t.unread).length;
+    const detail = `${ok.length - kept}/${Object.keys(checks).length} tokens verified on-chain` +
+      (kept ? `, ${kept} kept from an earlier check (the RPC gave no answer)` : "");
+    return { ...st, tokens: checks, detail };
+  }
+
+  /** Check every token. Answers what this read found, not what is kept from before. */
+  async function refresh(): Promise<Record<string, TokenCheck>> {
+    const results = await verifyTokens(rpc, tokens);
+    take(results);
+    st.checkedAt = now();
+    st.retryAt = Object.values(results).some((t) => t.unread)
+      ? now() + CHAIN_RETRY_SECS
+      : undefined;
+    return results;
+  }
+  /** One read at a time; those who ask meanwhile share it, though it began before. */
+  const readNow = () => inflight ??= refresh().finally(() => (inflight = null));
+
+  const state = async (revalidate = true) => {
+    if (revalidate && !chainStateFresh(st, now())) await readNow();
+    return known();
   };
-  const state = async (revalidate = true) =>
-    !revalidate || chainStateFresh(st, now()) ? { ...st } : await recheck();
   const active = async () => activeTokens((await state()).tokens);
   // A saved check describes the token config of the deploy that ran it. After a
   // deploy that adds, drops or corrects a token it no longer applies, so it is
@@ -111,10 +147,28 @@ export function createChain(opts: ChainOptions = {}): Chain {
       });
   };
   const seed = (saved: ChainState) => {
-    if (saved.checkedAt <= st.checkedAt || !matchesConfig(saved)) return;
-    st.tokens = saved.tokens;
-    st.detail = saved.detail;
-    st.checkedAt = saved.checkedAt;
+    if (!matchesConfig(saved)) return;
+    st.tokens = Object.fromEntries(
+      Object.entries(saved.tokens).map(([sym, t]) => {
+        // Saved before a check kept its own time: that of the whole.
+        const theirs = t.readAt === undefined && !t.unread ? { ...t, readAt: saved.checkedAt } : t;
+        const ours = st.tokens[sym];
+        if (!ours) return [sym, theirs];
+        const { unread: _, ...last } = (theirs.readAt ?? 0) >= (ours.readAt ?? 0) ? theirs : ours;
+        // A check that got no answer marks it, unless the chain answered since.
+        const unread = [[theirs, saved.checkedAt], [ours, st.checkedAt]] as const;
+        return [
+          sym,
+          unread.some(([x, at]) => x.unread && at > (last.readAt ?? 0))
+            ? { ...last, unread: true as const }
+            : last,
+        ];
+      }),
+    );
+    if (saved.checkedAt > st.checkedAt) {
+      st.checkedAt = saved.checkedAt;
+      st.retryAt = saved.retryAt;
+    }
   };
 
   return {
@@ -138,8 +192,10 @@ export function createChain(opts: ChainOptions = {}): Chain {
       return out;
     },
     allTokensCounted: async () => {
-      const all = (s: ChainState) => Object.keys(tokens).every((sym) => s.tokens[sym]?.ok);
-      return all(await state()) || all(await recheck());
+      // One already under way may have asked some tokens long ago, and may fail: let it end.
+      // Waiting even when there is none lets those who ask together share the one after it.
+      await inflight?.catch(() => {});
+      return Object.values(await readNow()).every((t) => t.ok);
     },
     verifyDonation: async (txHash, recipient, opts) =>
       verifyDonationTx(rpc, usdRate, txHash, recipient, await active(), opts),

@@ -115,6 +115,12 @@ export function overCapBy(r: RaiseFacts, totalUsd: number, addUsd: number): numb
   return Math.max(0, cents(totalUsd) + cents(addUsd) - cents(capOf(r))) / 100;
 }
 
+/** Said to the team when adding `addUsd` would go past the maximum; null when it fits. */
+export function overCapText(r: RaiseFacts, totalUsd: number, addUsd: number): string | null {
+  const over = addUsd > 0 ? overCapBy(r, totalUsd, addUsd) : 0;
+  return over ? `This would pass the ${shortMark(capOf(r))} maximum by ${usd(over)}.` : null;
+}
+
 /** Why a raise can't go on the site as it is, or null when it can. One that closed for good
  * can go back on it. */
 export function approvalError(

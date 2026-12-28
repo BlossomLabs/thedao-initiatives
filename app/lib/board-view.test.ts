@@ -396,6 +396,15 @@ describe("Qualified for the vote filter", () => {
     expect(applyView([below, past], v).map((c) => c.initiative.title)).toEqual(["Past"]);
     expect(applyView([card("Off")], v)).toHaveLength(1);
   });
+  it("never keeps a raise, from a link either: it is in no vote", () => {
+    const raise = card("Raise", { type: "raise", raised: 90_000 });
+    const past = { ...card("Past"), vote: "eligible" as const };
+    for (const status of ["qualified", "first-goal"]) {
+      const v = readView(new URLSearchParams({ status }));
+      expect(applyView([raise, past], v).map((c) => c.initiative.title)).toEqual(["Past"]);
+      expect(facetCounts([raise, past], v).type).toMatchObject({ all: 1, raise: 0 });
+    }
+  });
 });
 
 describe("funding filters after the vote", () => {

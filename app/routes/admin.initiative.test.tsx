@@ -696,6 +696,13 @@ it("a failed goal-change Discard says why (#149)", async () => {
 });
 
 describe("a raise", () => {
+  it("has no vote card summary, and no word on the ballot", async () => {
+    current = raisePage({}, { safeAddress: SAFE });
+    renderPage();
+    expect(await screen.findByPlaceholderText("Company *")).toBeInTheDocument();
+    expect(screen.queryByText("Vote card summary")).not.toBeInTheDocument();
+  });
+
   it("can't be approved with a past closing time, and says so; its cards are there", async () => {
     current = raisePage({ closesAt: 5 }, { status: "pending", safeAddress: SAFE }, {
       previewPassword: { set: false, setAt: null },

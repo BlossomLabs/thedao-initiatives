@@ -29,7 +29,8 @@ import {
   SUPPORT_TRANSACTION_URL_MAX,
 } from "../../shared/support.ts";
 import { initiativePath } from "../../shared/initiative-path.ts";
-import { TYPE_LABEL } from "../../shared/initiative-type.ts";
+import { overCapText } from "../../shared/raise.ts";
+import { assertTakesMoney } from "../services/raise-open.ts";
 import { commentLinks } from "../../shared/comment-links.ts";
 import type { SupportScreen } from "../services/ai.ts";
 
@@ -113,6 +114,7 @@ export function supportRoutes(deps: Deps) {
     let contact = "";
     let telegram = "";
     const pledgeInfo: string[] = [];
+    let overCap: string | null = null;
     if (pledge) {
       const initiativeId = capped(body.initiativeId, 100, "The initiative ID");
       const initiative = initiativeId ? await db.initiatives.get(initiativeId) : null;
@@ -121,6 +123,7 @@ export function supportRoutes(deps: Deps) {
       ) {
         throw new HttpError(400, "select an available initiative");
       }
+      const raisedUsd = await assertTakesMoney(deps, initiative);
       const amount = parsePledgeAmount(body.pledgeAmount);
       if (amount === null) throw new HttpError(400, pledgeAmountError(body.pledgeAmount)!);
       const org = capped(body.pledgeOrg, PLEDGE_ORG_MAX, "The pledge org");
@@ -129,12 +132,16 @@ export function supportRoutes(deps: Deps) {
       if (!telegram) throw new HttpError(400, "add the backer's Telegram handle");
       contact = capped(body.pledgeContact, PLEDGE_CONTACT_MAX, "The contact name");
       if (!contact) throw new HttpError(400, "tell us who you are talking with");
+      if (initiative.raise && raisedUsd !== null) {
+        overCap = overCapText(initiative.raise, raisedUsd, amount);
+      }
       const usd = (n: number) =>
         n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
       pledgeInfo.push(
         `Title: ${initiative.title}`,
         `Link: ${config.webOrigins[0]}${initiativePath(initiative)}`,
-        `Type: ${TYPE_LABEL[initiative.type]}`,
+        // The pledge form knows two types: a raise goes in as a grant.
+        `Type: ${initiative.type === "rfp" ? "RFP" : "Grant"}`,
         `Funding Goal: ${usd(initiative.goalUsd)}`,
         `Safe Address: ${initiative.safeAddress || "Not deployed"}`,
         "",
@@ -184,6 +191,8 @@ export function supportRoutes(deps: Deps) {
       `[${SITE_TAG} · ${SUPPORT_CATEGORIES[category]}${
         screen?.verdict === "spam" ? " · SPAM" : ""
       }]`,
+      // The relay reads it from this line only (services/thedao-support).
+      ...(overCap ? [overCap] : []),
       ...(screen ? [supportScreenLine(screen)] : []),
       ...(unknownDomains.length ? [`Unknown link domains: ${unknownDomains.join(", ")}`] : []),
       ...receiptInfo,

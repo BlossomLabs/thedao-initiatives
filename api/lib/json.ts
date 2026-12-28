@@ -27,7 +27,11 @@ export const rootPathJson = (r: { rootPath?: boolean }) => r.rootPath ? { rootPa
 
 /** A raise as its page shows it. The proposed Safe is never in it, and the draft's banner
  * text only while the raise is private. */
-export function raiseJson(r: Initiative, totalUsd: number, now: number) {
+export function raiseJson(
+  r: Pick<Initiative, "raise" | "type" | "status" | "approvedAt">,
+  totalUsd: number,
+  now: number,
+) {
   if (!r.raise) return null;
   const { proposedSafe: _, ...raise } = r.raise;
   return {

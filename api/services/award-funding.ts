@@ -12,7 +12,7 @@ import { addrEq, addressTopic } from "../chain/address.ts";
 import { SAFE_RECEIVED_TOPIC, TRANSFER_TOPIC } from "../chain/verify.ts";
 import { DAO_PAYER, MIN_CONFIRMATIONS } from "../config.ts";
 import type { Db } from "../db/mod.ts";
-import type { Pledge } from "../db/types.ts";
+import type { Initiative, Pledge } from "../db/types.ts";
 import type { DaoPayment } from "../lib/dao-payment.ts";
 import type { Deps } from "../middleware/context.ts";
 import type { FundingSummary } from "./funding.ts";
@@ -133,7 +133,11 @@ export async function awardContext(
   return { manifest, final: awards, state };
 }
 
-type Row = { id: string; slug: string; goalUsd: number; safeAddress: string };
+type Row = Pick<Initiative, "id" | "slug" | "type" | "goalUsd" | "safeAddress">;
+
+/** What the closed vote gave a row. A raise was never in one, even at an address that was. */
+const awardOf = (final: FinalAwards | null, row: Row) =>
+  row.type === "raise" ? undefined : final?.[row.slug];
 
 /** The goal the vote used; the initiative's own when the round has none for it. */
 const voteGoal = (m: VoteManifest, row: Row): number => {
@@ -146,7 +150,7 @@ export const toGoal = (
   row: Row,
   summary: FundingSummary,
 ): ToGoal | null =>
-  ctx?.final[row.slug]
+  ctx && awardOf(ctx.final, row)
     ? fundToGoal({
       goal: voteGoal(ctx.manifest, row),
       pledged: summary.pledged,
@@ -229,7 +233,7 @@ export async function recordGap(
   const row = await db.initiatives.get(rfpId);
   // Unread, this fails and the pledge stays as it was: never a change without its gap.
   const final = await readFinalAwards(db.kv, manifest);
-  if (!row || !final?.[row.slug]) return;
+  if (!row || !awardOf(final, row)) return;
   const s = await db.cards.summary(rfpId);
   const money = s.donatedUsd - sum(s.dao ?? []) + s.pledges.reduce((n, p) => n + owed(p), 0);
   await db.meta.update<AwardState>(AWARD_STATE_KEY, (cur) => {
@@ -280,7 +284,7 @@ export async function trackDaoPayments(
   if (!seen) return false;
   // Read again, strongly: what is written builds on it, so unread it ends the run here.
   const ctx = { ...seen, state: await deps.db.meta.get<AwardState>(AWARD_STATE_KEY) ?? {} };
-  const awarded = paying.filter((c) => ctx.final[c.initiative.slug]);
+  const awarded = paying.filter((c) => awardOf(ctx.final, c.initiative));
   if (!awarded.length) return false;
   const paid: Record<string, Paid> = {};
   for (const c of awarded) {

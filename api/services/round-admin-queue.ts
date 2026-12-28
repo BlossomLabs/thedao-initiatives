@@ -463,11 +463,13 @@ export function roundAdminQueue(deps: Deps) {
 
   /** The initiative `rfpId` while the round is open: 410 once it has closed, 409
    * `ballot_closed` past the deadline to qualify (the real round), 404 when there is no such
-   * initiative. */
+   * initiative, 409 for a raise. */
   async function claimable(d: VoteRound, rfpId: string) {
     if (deps.now() >= d.manifest.closesAt) throw closedFail();
     if (await pastDeadline(deps, d)) throw ballotClosedFail();
-    if (!await db.initiatives.get(rfpId)) throw new HttpError(404, "not found");
+    const row = await db.initiatives.get(rfpId);
+    if (!row) throw new HttpError(404, "not found");
+    if (row.type === "raise") throw new HttpError(409, "A raise can't be on the ballot.");
   }
   const claimedFail = (c: BallotClaim) =>
     new HttpError(409, `${c.by} is putting it on the ballot.`, {

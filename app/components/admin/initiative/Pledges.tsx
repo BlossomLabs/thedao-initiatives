@@ -35,6 +35,7 @@ import type { AdminInitiativePage, AwaitingPledgeJson, Pledge } from "~/lib/api-
 import { useRoundAdmin } from "~/hooks/use-round-admin";
 import { usd } from "~/lib/format";
 import { cn } from "~/lib/utils";
+import { overCapText, type RaiseFacts } from "@shared/raise";
 import { useWallet } from "~/context/wallet";
 import { liveConnector } from "~/lib/wallet-store";
 import { useEnsureVoteChain } from "~/hooks/use-vote-chain";
@@ -283,9 +284,18 @@ const fieldsOf = (form: FormData) =>
     [...form.entries()].filter(([k, v]) => k !== "logo" && typeof v === "string"),
   );
 
+/** A raise and its total, for what its form says; undefined for another type. */
+export const pledgedRaise = (page: AdminInitiativePage | undefined) =>
+  page?.raise ? { facts: page.raise, totalUsd: page.summary.total } : undefined;
+
+/** A raise closed for good takes no open pledge (the server answers 409); every other change
+ * stays. */
+const canBePledged = (raise: { facts: RaiseFacts } | undefined, now?: Pledge["status"]) =>
+  !raise?.facts.final || now === "pledged";
+
 /** Add or edit a pledge: the same fields either way; a new logo replaces the old one. */
 export function PledgeForm(
-  { base, run, editing, onDone, slug, stacked = false }: {
+  { base, run, editing, onDone, slug, stacked = false, raise }: {
     base: string;
     /** The initiative's slug, for the note while it is on the ballot. */
     slug?: string;
@@ -294,6 +304,7 @@ export function PledgeForm(
     onDone: () => void;
     /** One field per line, no panel of its own: for a narrow column (the dashboard). */
     stacked?: boolean;
+    raise?: ReturnType<typeof pledgedRaise>;
   },
 ) {
   const ref = useRef<HTMLFormElement>(null);
@@ -314,11 +325,25 @@ export function PledgeForm(
   const [logoName, setLogoName] = useState("");
   // Controlled: form.reset() does not reach the custom select.
   const [status, setStatus] = useState(editing?.status ?? "pledged");
+  // What is typed, only for the line on a raise's maximum.
+  const [amount, setAmount] = useState<string | null>(null);
   useEffect(() => {
     ref.current?.reset();
     setLogoName("");
+    setAmount(null);
     setStatus(editing?.status ?? "pledged");
   }, [editing?.id]);
+  if (!editing && !canBePledged(raise)) {
+    return (
+      <p className="small dim m-0">This raise is closed for good: it takes no more pledges.</p>
+    );
+  }
+  // The total has an open pledge already; it only has what this adds still to come.
+  const counted = editing?.status === "pledged" ? editing.amountUsd : 0;
+  const typed = amount === null ? editing?.amountUsd ?? 0 : Number(amount.replace(/[$,\s]/g, ""));
+  const overCap = raise && status === "pledged" && Number.isFinite(typed)
+    ? overCapText(raise.facts, raise.totalUsd, typed - counted)
+    : null;
   return (
     <form
       ref={ref}
@@ -354,6 +379,7 @@ export function PledgeForm(
             newPid.current = undefined;
             ref.current?.reset();
             setLogoName("");
+            setAmount(null);
             setStatus("pledged");
             onDone();
           })
@@ -384,6 +410,7 @@ export function PledgeForm(
           inputMode="decimal"
           required
           defaultValue={editing ? String(editing.amountUsd) : ""}
+          onChange={(e) => setAmount(e.target.value)}
         />
         <Select name="status" value={status} onValueChange={(v) => setStatus(v as typeof status)}>
           <SelectTrigger aria-label="Status">
@@ -391,7 +418,9 @@ export function PledgeForm(
           </SelectTrigger>
           <SelectContent>
             <SelectGroup>
-              <SelectItem value="pledged">pledged</SelectItem>
+              {canBePledged(raise, editing?.status) && (
+                <SelectItem value="pledged">pledged</SelectItem>
+              )}
               <SelectItem value="received">received</SelectItem>
               {editing && <SelectItem value="withdrawn">withdrawn</SelectItem>}
             </SelectGroup>
@@ -440,6 +469,7 @@ export function PledgeForm(
           </span>
         )}
       </div>
+      {overCap && <p className="small dim m-0 mt-2.5" role="status">{overCap}</p>}
       {showBallotNote && (
         <p className="small dim m-0 mt-2.5">
           It's on the ballot: a new pledge, an amount or a status counts in the vote once a round
@@ -493,6 +523,7 @@ export default function Pledges(
       }
     }, "Saved.");
   const closed = page.awaitingClosed === true;
+  const raise = pledgedRaise(page);
   /** An awaiting row's actions: Discard, and Save now once the vote has closed. */
   const awaitingActions = (x: AwaitingPledgeJson) => (
     <>
@@ -580,9 +611,9 @@ export default function Pledges(
                           </SelectTrigger>
                           <SelectContent>
                             <SelectGroup>
-                              {["pledged", "received", "withdrawn"].map((s) => (
-                                <SelectItem key={s} value={s}>{s}</SelectItem>
-                              ))}
+                              {["pledged", "received", "withdrawn"]
+                                .filter((s) => s !== "pledged" || canBePledged(raise, p.status))
+                                .map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
                             </SelectGroup>
                           </SelectContent>
                         </Select>
@@ -659,6 +690,7 @@ export default function Pledges(
         run={run}
         editing={editing}
         slug={page.initiative.slug}
+        raise={raise}
         onDone={() => setEditing(null)}
       />
     </>

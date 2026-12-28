@@ -1,7 +1,21 @@
 /** Mainnet JSON-RPC with endpoint failover, starting from the last endpoint
  * that worked so one flaky provider does not add a timeout to every call. */
 
-export class RpcError extends Error {}
+export class RpcError extends Error {
+  /** The JSON-RPC error's code, when there was one. */
+  readonly code?: number;
+  /** The contract reverted: the chain's answer, not a failure to get one. */
+  readonly reverted: boolean;
+  constructor(message: string, o: { code?: number; reverted?: boolean } = {}) {
+    super(message);
+    this.code = o.code;
+    this.reverted = o.reverted ?? false;
+  }
+}
+
+/** Code 3 is a revert; some providers say so only in the text, under a code of their own. */
+const isRevert = (e: { code?: unknown; message?: unknown; data?: unknown }): boolean =>
+  e.code === 3 || [e.message, e.data].some((x) => typeof x === "string" && /\brevert/i.test(x));
 
 export type Rpc = (method: string, params: unknown[]) => Promise<unknown>;
 
@@ -21,11 +35,14 @@ export function createRpc(opts: RpcOptions): Rpc {
     if (n === 0) throw new RpcError("no RPC endpoints configured");
     const start = lastGood < n ? lastGood : 0;
     let lastFailure = "request failed";
+    let code: number | undefined;
+    let revert: RpcError | undefined;
     for (let k = 0; k < n; k++) {
       const i = (start + k) % n;
       // Fetch exceptions and provider payloads can echo credential-bearing URLs.
       // Retain only an endpoint ordinal and protocol status, never their text.
       lastFailure = `endpoint ${i + 1}: request failed`;
+      code = undefined;
       try {
         const res = await f(opts.endpoints[i], {
           method: "POST",
@@ -43,16 +60,24 @@ export function createRpc(opts: RpcOptions): Rpc {
         }
         const out = await res.json() as { result?: unknown; error?: unknown };
         if (out.error) {
-          const code = (out.error as { code?: unknown }).code;
+          const error = out.error as { code?: unknown };
+          if (typeof error.code === "number" && Number.isFinite(error.code)) code = error.code;
           lastFailure = `endpoint ${i + 1}: JSON-RPC error` +
-            (typeof code === "number" && Number.isFinite(code) ? ` ${code}` : "");
+            (code === undefined ? "" : ` ${code}`);
+          if (isRevert(error)) {
+            revert ??= new RpcError(`all RPC endpoints failed: ${lastFailure}`, {
+              code,
+              reverted: true,
+            });
+          }
           continue;
         }
         lastGood = i;
         return out.result ?? null;
       } catch { /* Try the next endpoint without retaining exception text. */ }
     }
-    throw new RpcError(`all RPC endpoints failed: ${lastFailure}`);
+    // One that got the chain's answer says more than a later one that got none.
+    throw revert ?? new RpcError(`all RPC endpoints failed: ${lastFailure}`, { code });
   };
 }
 

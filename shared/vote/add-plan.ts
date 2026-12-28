@@ -1,5 +1,6 @@
 import { getAddress, isAddress, stringToHex } from "viem";
 import type { Schedule } from "./quiet-ending.ts";
+import type { InitiativeType } from "../initiative-type.ts";
 import type { VoteManifest } from "./manifest.ts";
 import { testPlaceholder, tierSpan } from "./round-from-chain.ts";
 
@@ -10,7 +11,7 @@ export type BoardCard = {
   slug: string;
   goalUsd: number;
   safeAddress: string;
-  type?: "rfp" | "grant";
+  type?: InitiativeType;
   /** Names the affiliation of its own when it has none ("Remix: AI-Guided…" → "Remix"). */
   title?: string;
   /** The board's raised total (pledges and donations): what qualifies it for the vote. */
@@ -93,6 +94,7 @@ export function planInitiatives(
 ): PlannedInitiative[] {
   const seen = new Set<string>();
   for (const c of cards) {
+    if (c.type === "raise") throw new Error(`${c.slug}: a raise can't be on the ballot`);
     if (c.type === "rfp" && c.affiliations?.length) {
       throw new Error(`${c.slug}: an RFP can't have affiliations`);
     }
@@ -199,12 +201,14 @@ export type AddBlocker =
   | { kind: "no-safe" }
   | { kind: "safe-used" }
   | { kind: "rfp-affiliations" }
+  | { kind: "raise" }
   | { kind: "closed"; opensAt: number | null }
   | { kind: "already" };
 
 /** Why `card` can't be added to the round now, or null when it can. */
 export function addBlocker(m: VoteManifest, card: BoardCard, now: number): AddBlocker | null {
   if (m.slugs.includes(card.slug)) return { kind: "already" };
+  if (card.type === "raise") return { kind: "raise" };
   if (card.type === "rfp" && card.affiliations?.length) return { kind: "rfp-affiliations" };
   const safe = card.safeAddress && isAddress(card.safeAddress) ? card.safeAddress : null;
   if (!safe && m.kind === "real") return { kind: "no-safe" };

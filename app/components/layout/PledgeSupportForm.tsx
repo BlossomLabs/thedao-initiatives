@@ -7,6 +7,7 @@ import {
   pledgeAmountError,
   SUPPORT_MESSAGE_MAX,
 } from "@shared/support";
+import { takesMoney } from "@shared/raise";
 import { inputMax, tooLong } from "@shared/draft/caps";
 import { useBoard } from "~/hooks/use-board";
 import { api, errorMessage } from "~/lib/api";
@@ -31,7 +32,9 @@ export default function PledgeSupportForm(
   const { data, isPending, isError, refetch } = useBoard();
   const initiatives = useMemo(
     () =>
-      (data?.cards ?? []).filter((c) => !c.returning).map((c) => c.initiative)
+      (data?.cards ?? [])
+        .filter((c) => !c.returning && (!c.raise || takesMoney(c.raise.state)))
+        .map((c) => c.initiative)
         .filter((i) => i.status === "approved")
         .sort((a, b) => a.title.localeCompare(b.title)),
     [data],

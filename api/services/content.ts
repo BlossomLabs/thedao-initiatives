@@ -13,8 +13,18 @@ import { MAX_SUMMARY, MAX_TITLE } from "../config.ts";
 import { parseDuration, parseGoal, validateHttpsLink } from "../lib/validate.ts";
 import type { Db } from "../db/mod.ts";
 import type { InitiativeStatus, InitiativeType } from "../db/types.ts";
+import { isAddress, toChecksum } from "../chain/address.ts";
+import { readCategories } from "../../shared/categories.ts";
+import { marksError, type Raise } from "../../shared/raise.ts";
+import {
+  type BudgetTag,
+  parseRaiseBody,
+  type RaiseBody,
+  readUsd,
+} from "../../shared/raise-body.ts";
 import {
   criterionTooLong,
+  type DraftType,
   FIELDS,
   letter,
   LIMITS,
@@ -60,10 +70,18 @@ export interface ContentFields {
   videoThumbnail?: string;
   /** `backers:` block, one 'Org | $amount | https://link' per line. */
   backers: PastedBacker[];
+  /** Raises only: marks, closing time, notes. */
+  raise?: Raise;
+  /** Raises only: the text, in place of sections and milestones. */
+  raiseBody?: RaiseBody;
+  /** Raises only, for the new row; other types get theirs on the site. */
+  categories?: string[];
+  /** Raises only: the address `slug:` asks for. */
+  customSlug?: string;
 }
 
 /** Frontmatter keys whose indented continuation lines stay separate lines. */
-const LINE_KEYS = new Set(["backers", "videos"]);
+const LINE_KEYS = new Set(["backers", "videos", "marks"]);
 
 /**
  * The `backers:` block: an org per line, an amount each, an https link at most,
@@ -110,7 +128,7 @@ export type LogoResolver = (name: string) => Promise<string | null>;
  * a criterion, amounts summing to the goal, no other-type sections, no text
  * outside a known heading. Otherwise the reasons (v1's wording) are thrown.
  */
-export function parseStructuredBody(body: string, type: InitiativeType, goal: number): Structured {
+export function parseStructuredBody(body: string, type: DraftType, goal: number): Structured {
   const res = splitDraft(body, type);
   const reasons: string[] = [];
   const missing = SECTIONS[type].filter((k) => !(res.fields[k] ?? "").trim());
@@ -161,6 +179,105 @@ export function parseStructuredBody(body: string, type: InitiativeType, goal: nu
   return structured;
 }
 
+/** The frontmatter lines of a raise; any other is refused, so a typo can't go unseen. */
+const RAISE_KEYS = new Set([
+  "title",
+  "type",
+  "slug",
+  "status",
+  "summary",
+  "categories",
+  "marks",
+  "closes",
+  "safe",
+  "draft",
+  "pledge_note",
+  "pledge_note_reached",
+  "donate_note",
+  "donate_note_reached",
+  "forum",
+  "pin",
+  "videos",
+  "video_thumbnail",
+]);
+const RAISE_NOTE_CHARS = 500;
+
+/** "2028-03-20 18:00 UTC" as unix seconds. */
+function parseCloses(raw: string): number {
+  const m = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) UTC$/.exec(raw);
+  const at = m ? Date.parse(`${m[1]}T${m[2]}:00Z`) : NaN;
+  // Date.parse rolls February 30 over into March.
+  if (Number.isNaN(at) || !new Date(at).toISOString().startsWith(`${m![1]}T${m![2]}`)) {
+    throw new Error(`closes: needs a time like "2028-03-20 18:00 UTC", got "${raw}"`);
+  }
+  return at / 1000;
+}
+
+/** The `marks:` block, one 'amount | label' per line, lowest first. */
+function parseMarks(raw: string): Raise["marks"] {
+  const marks = raw.split("\n").filter(Boolean).map((line) => {
+    const [amount, label, ...rest] = line.split("|").map((c) => c.trim());
+    const usd = readUsd(amount);
+    if (usd === null || !label || rest.length) {
+      throw new Error(`marks: each line is 'amount | label', got "${line}"`);
+    }
+    return { usd, label };
+  });
+  const err = marksError(marks);
+  if (err) throw new Error(`marks: ${err}`);
+  return marks;
+}
+
+/** What a raise's file has in place of a goal, milestones and page facts. */
+function parseRaiseFields(fields: Record<string, string>, body: string) {
+  if (fields.goal !== undefined) throw new Error("goal: a raise's goal is its last mark");
+  const unknown = Object.keys(fields).filter((k) => !RAISE_KEYS.has(k));
+  if (unknown.length) throw new Error(`a raise has no such line: ${unknown.join(", ")}`);
+  // Published only by an admin: a file can't launch one, not even by leaving the line out.
+  if (fields.status?.toLowerCase() !== "pending") {
+    throw new Error("status must be pending: an admin approves a raise on the site");
+  }
+  const [categories, categoryErr] = readCategories(
+    (fields.categories ?? "").split(",").map((c) => c.trim()).filter(Boolean),
+  );
+  if (categoryErr) throw new Error(`categories: ${categoryErr}`);
+  const safe = fields.safe ?? "";
+  // A wrong mixed-case checksum is a typo in the address.
+  if (safe && !(isAddress(safe) && [toChecksum(safe), safe.toLowerCase()].includes(safe))) {
+    throw new Error(`safe: not an address: ${safe}`);
+  }
+  const note = (key: string) => {
+    const text = fields[key] ?? "";
+    if (text.length > RAISE_NOTE_CHARS) throw new Error(tooLong(key, RAISE_NOTE_CHARS));
+    return text;
+  };
+  const marks = parseMarks(fields.marks ?? "");
+  const [goal, goalErr] = parseGoal(marks[marks.length - 1].usd);
+  if (goalErr) throw new Error(`marks: ${goalErr}`);
+  const raise: Raise = {
+    marks,
+    closesAt: parseCloses(fields.closes ?? ""),
+    draft: note("draft"),
+    notes: {
+      pledge: note("pledge_note"),
+      pledgeReached: note("pledge_note_reached"),
+      donate: note("donate_note"),
+      donateReached: note("donate_note_reached"),
+    },
+    proposedSafe: safe && toChecksum(safe),
+    minimumReachedAt: null,
+    topMark: -1,
+    final: null,
+  };
+  return {
+    goalUsd: goal!,
+    raise,
+    raiseBody: parseRaiseBody(body),
+    categories: categories!,
+    ...(fields.slug ? { customSlug: fields.slug } : {}),
+  };
+}
+
 /** Parse '---' frontmatter then the structured markdown body. Indented lines continue a value. */
 export function parseInitiativeFile(text: string): ContentFields {
   const m = /^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$/.exec(text);
@@ -187,16 +304,44 @@ export function parseInitiativeFile(text: string): ContentFields {
   // Never cut a file's text: a field past its cap is a sync error to fix in git.
   const summary = fields.summary ?? "";
   if (summary.length > MAX_SUMMARY) throw new Error(tooLong("summary", MAX_SUMMARY));
+  const pin = (fields.pin ?? "").trim();
+  if (pin && !/^\d+$/.test(pin)) throw new Error("pin must be a whole number");
+  const shared = {
+    title,
+    summary,
+    details: "",
+    discourseUrl: fields.forum ?? "",
+    sortRank: pin ? Number(pin) : null,
+    ...(fields.videos === undefined ? {} : { videos: parseVideos(fields.videos) }),
+    ...(fields.video_thumbnail === undefined
+      ? {}
+      : { videoThumbnail: parseThumbnail(fields.video_thumbnail) }),
+  };
+  const type = (fields.type ?? "rfp").toLowerCase();
+  if (type === "raise") {
+    return {
+      ...shared,
+      ...parseRaiseFields(fields, body),
+      type,
+      status: "pending",
+      sections: {},
+      milestones: [],
+      links: [],
+      durationMonths: null,
+      recipientTeam: "",
+      recipientUrl: "",
+      topup: false,
+      milestoneReviewer: "",
+      backers: [],
+    };
+  }
   const [goal, err] = parseGoal(fields.goal ?? "");
   if (err) throw new Error(err);
   const status = (fields.status ?? "approved").toLowerCase();
   if (status !== "approved" && status !== "pending") {
     throw new Error("status must be approved or pending");
   }
-  const pin = (fields.pin ?? "").trim();
-  if (pin && !/^\d+$/.test(pin)) throw new Error("pin must be a whole number");
-  const type = (fields.type ?? "rfp").toLowerCase();
-  if (type !== "rfp" && type !== "grant") throw new Error("type must be initiative or grant");
+  if (type !== "rfp" && type !== "grant") throw new Error("type must be rfp, grant or raise");
   // Page facts. `duration`, `topup` and `reviewer` match the Flask MVP's keys
   // (content/initiatives/README.md); `recipient` and `recipient_url` are web-only.
   const [duration, durErr] = parseDuration(fields.duration ?? "");
@@ -221,14 +366,10 @@ export function parseInitiativeFile(text: string): ContentFields {
   if (affiliations?.length && type === "rfp") throw new Error("RFPs can't have affiliations");
   const structured = parseStructuredBody(body, type, goal!);
   return {
-    title,
-    summary,
-    details: "",
+    ...shared,
     ...structured,
     goalUsd: goal!,
-    discourseUrl: fields.forum ?? "",
     status,
-    sortRank: pin ? Number(pin) : null,
     type,
     durationMonths: duration,
     recipientTeam,
@@ -236,10 +377,6 @@ export function parseInitiativeFile(text: string): ContentFields {
     topup,
     milestoneReviewer,
     ...(affiliations === undefined ? {} : { affiliations }),
-    ...(fields.videos === undefined ? {} : { videos: parseVideos(fields.videos) }),
-    ...(fields.video_thumbnail === undefined
-      ? {}
-      : { videoThumbnail: parseThumbnail(fields.video_thumbnail) }),
     backers: parseContentBackers(fields.backers ?? ""),
   };
 }
@@ -319,6 +456,41 @@ export async function syncBackers(
   return changed;
 }
 
+/** A budget tag's file in content/initiatives/logos: "lamp.js" is "lamp-js.png". Null
+ * when the name makes no file name. */
+export function tagLogoName(tag: string): string | null {
+  const name = tag.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") + ".png";
+  return LOGO_NAME_RE.test(name) ? name : null;
+}
+
+/** The body with each tag's pinned logo. One without a file keeps the logo the
+ * stored body gives that name, or has none. */
+async function withTagLogos(
+  body: RaiseBody,
+  stored: RaiseBody | undefined,
+  logos: LogoResolver,
+): Promise<RaiseBody> {
+  const allTags = (b: RaiseBody) =>
+    b.budget.flatMap((l) => [...l.tags, ...l.items.flatMap((i) => i.tags)]);
+  const cids = new Map(stored ? allTags(stored).map((t) => [t.name, t.logoCid]) : []);
+  for (const { name } of allTags(body)) {
+    const file = tagLogoName(name);
+    const cid = file && await logos(file);
+    if (cid) cids.set(name, cid);
+  }
+  const add = <T extends { tags: BudgetTag[] }>(x: T): T => ({
+    ...x,
+    tags: x.tags.map(({ name }) => {
+      const logoCid = cids.get(name);
+      return logoCid ? { name, logoCid } : { name };
+    }),
+  });
+  return {
+    ...body,
+    budget: body.budget.map((l) => ({ ...add(l), items: l.items.map(add) })),
+  };
+}
+
 /** Publish the complete content batch together, or return errors without changes. */
 
 /** For the sync's output: the ballot initiatives whose goal, type and affiliations it left
@@ -369,6 +541,14 @@ async function syncStaged(
       await audit(f.name, async () => {
         if (!slug) throw new Error("filename makes an empty slug");
         const fields = parseInitiativeFile(f.text);
+        if (fields.raiseBody) {
+          const stored = await db.initiatives.bySourceSlug(slug);
+          fields.raiseBody = await withTagLogos(
+            fields.raiseBody,
+            stored?.raiseBody,
+            async (name) => (await db.logos.get(name))?.cid ?? null,
+          );
+        }
         // Matched by the row the file updates (its Safe), never by the file's slug.
         let kept = false;
         const r = await db.initiatives.upsertContent(slug, fields, {

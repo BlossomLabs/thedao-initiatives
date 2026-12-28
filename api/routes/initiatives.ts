@@ -56,6 +56,7 @@ import {
   bodyKey,
   type CheckBacker,
   checkSubmission,
+  type DraftType,
   type Finding,
   isStructured,
   LIMITS,
@@ -73,13 +74,17 @@ export const pledgeBackers = (pledges: Pledge[]): CheckBacker[] =>
  * the goal (the stored one, or the one the edit sets), links. The other page
  * facts and backers are checked where they are edited; the stored pledges still count as backers here, since a top-up's
  * adoption floor is measured against what this grant raises. */
-export function editChecks(initiative: Pick<Initiative, "type" | "topup" | "goalUsd">, text: {
-  title: string;
-  summary: string;
-  sections: Initiative["sections"];
-  milestones: Initiative["milestones"];
-  links: Initiative["links"];
-}, backers: CheckBacker[]) {
+export function editChecks(
+  initiative: Pick<Initiative, "topup" | "goalUsd"> & { type: DraftType },
+  text: {
+    title: string;
+    summary: string;
+    sections: Initiative["sections"];
+    milestones: Initiative["milestones"];
+    links: Initiative["links"];
+  },
+  backers: CheckBacker[],
+) {
   return checkSubmission({
     type: initiative.type,
     topup: Boolean(initiative.topup),
@@ -414,6 +419,10 @@ export function initiativeRoutes(deps: Deps) {
       if (!revision) throw new HttpError(400, "Nothing changed.");
       return saved(next, revision, []);
     }
+    const { type } = initiative;
+    if (type === "raise") {
+      throw new HttpError(400, "A raise's text is edited in its content file.");
+    }
     const cur = pickText(initiative);
     const structuredBody = ["sections", "milestones", "links"].some((k) => body[k] !== undefined);
     if (!structuredBody) {
@@ -433,7 +442,7 @@ export function initiativeRoutes(deps: Deps) {
       sections: body.sections ?? cur.sections,
       milestones: body.milestones ?? cur.milestones,
       links: body.links ?? cur.links,
-    }, initiative.type);
+    }, type);
     let goalUsd = initiative.goalUsd;
     if (body.goal !== undefined) {
       const [goal, err] = parseGoal(body.goal);
@@ -452,7 +461,7 @@ export function initiativeRoutes(deps: Deps) {
     const backers = pledgeBackers(await db.pledges.list(initiative.id));
     const findings = mergeFindings(
       caps,
-      editChecks({ ...initiative, goalUsd }, { ...base, ...structured }, backers),
+      editChecks({ ...initiative, type, goalUsd }, { ...base, ...structured }, backers),
       tags,
     );
     assertNoErrors(findings);
@@ -542,6 +551,9 @@ export function initiativeRoutes(deps: Deps) {
       "website",
     ]);
     if (s(body.website)) throw new HttpError(400, "bad request"); // honeypot
+    if (body.type === "raise") {
+      throw new HttpError(400, "A raise is added from its content file, not submitted here.");
+    }
     if (!(await hasDisplayName(proposer))) {
       throw new HttpError(403, "Set a display name (or an ENS primary name) before submitting.");
     }

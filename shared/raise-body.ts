@@ -1,0 +1,234 @@
+/** A raise's text: its Markdown body read into parts, checked, and written back. */
+import { LIMITS } from "./draft/normalise.ts";
+import { usd } from "./draft/amount.ts";
+import { tooLong } from "./draft/caps.ts";
+
+/** A team or project named on the budget; the content sync adds its pinned logo. */
+export interface BudgetTag {
+  name: string;
+  logoCid?: string;
+}
+export interface BudgetItem {
+  title: string;
+  text: string;
+  tags: BudgetTag[];
+}
+export interface BudgetLine {
+  name: string;
+  minUsd: number;
+  maxUsd: number;
+  /** The range is per team, not for the whole line. */
+  each: boolean;
+  intro: string;
+  tags: BudgetTag[];
+  items: BudgetItem[];
+}
+export interface Question {
+  question: string;
+  /** Markdown. */
+  answer: string;
+}
+export interface RaiseBody {
+  intro: string;
+  budget: BudgetLine[];
+  budgetNote: string;
+  why: string;
+  how: string;
+  questions: Question[];
+}
+
+/** The `##` headings of a raise, in page order. */
+const HEADINGS = {
+  intro: "Summary",
+  budget: "What your money pays for",
+  why: "Why fund this",
+  how: "How it works",
+  questions: "Questions",
+} as const;
+const NOTE = "Note";
+
+/** "$150,000", "150000" or "1,234.50" as a number; null for anything else, "150,00" included. */
+export function readUsd(raw: string): number | null {
+  const s = raw.trim();
+  return /^\$?(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$/.test(s) ? Number(s.replace(/[$,]/g, "")) : null;
+}
+
+/** Cut at the headings of one level: the text before the first, then each with its text.
+ * Lines in a code block are never headings; `open` is a code block that never ends. */
+function cut(
+  md: string,
+  level: number,
+): { lead: string; blocks: { title: string; text: string }[]; open: boolean } {
+  const heading = new RegExp(`^ {0,3}#{${level}}(?:[ \\t]+(.*?))?[ \\t]*$`);
+  const lead: string[] = [];
+  const blocks: { title: string; lines: string[] }[] = [];
+  let fence = "";
+  for (const line of md.split("\n")) {
+    const [, mark = "", rest = ""] = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
+    const h = fence || mark ? null : heading.exec(line);
+    // As CommonMark: closed by at least as many of the same mark with nothing after them;
+    // a line with more backticks after the first ones opens nothing.
+    if (fence) {
+      if (mark.startsWith(fence) && !rest.trim()) fence = "";
+    } else if (mark[0] === "~" || !rest.includes("`")) fence = mark;
+    if (h) blocks.push({ title: (h[1] ?? "").trim(), lines: [] });
+    else (blocks.at(-1)?.lines ?? lead).push(line);
+  }
+  return {
+    lead: lead.join("\n").trim(),
+    blocks: blocks.map((b) => ({ title: b.title, text: b.lines.join("\n").trim() })),
+    open: fence !== "",
+  };
+}
+
+/** A line meant as tags, "Tags: a, b" or close to it. */
+const TAGS_LIKE = /^\s*(?:[-*+]\s+)?[*_]*tags?[*_]*\s*:/i;
+
+const excerpt = (s: string) => s.slice(0, 80).replace(/\n/g, " / ");
+
+/** Read the body; throws with every reason it can't be a raise's. */
+export function parseRaiseBody(md: string): RaiseBody {
+  const reasons: string[] = [];
+
+  /** Take the "Tags: a, b" line out of a text. */
+  const takeTags = (raw: string, where: string): { text: string; tags: BudgetTag[] } => {
+    const lines = raw.split("\n");
+    const rows = lines.filter((l) => l.startsWith("Tags:"));
+    // Left alone it would be shown on the page as text.
+    const near = lines.find((l) => TAGS_LIKE.test(l) && !l.startsWith("Tags:"));
+    if (near) reasons.push(`${where}: write the tags as "Tags: a, b", got "${near}"`);
+    if (!rows.length) return { text: raw, tags: [] };
+    const names = rows[0].slice("Tags:".length).split(",").map((n) => n.trim()).filter(Boolean);
+    if (rows.length > 1) reasons.push(`${where}: only one Tags line`);
+    if (!names.length) reasons.push(`${where}: the Tags line is empty`);
+    if (new Set(names).size !== names.length) reasons.push(`${where}: a tag is listed twice`);
+    return {
+      text: lines.filter((l) => !l.startsWith("Tags:")).join("\n").trim(),
+      tags: names.map((name) => ({ name })),
+    };
+  };
+
+  const readLine = (title: string, raw: string): BudgetLine => {
+    const [name, range = "", each, ...rest] = title.split("|").map((c) => c.trim());
+    if (!name) reasons.push("a budget line has no name");
+    const where = name || "budget line";
+    const ends = /^(\$\S+) to (\$\S+)$/.exec(range);
+    const min = ends && readUsd(ends[1]);
+    const max = ends && readUsd(ends[2]);
+    if (min === null || max === null) {
+      reasons.push(`${where}: needs a range like "$1,000 to $2,000", got "${range}"`);
+    } else if (max <= 0 || min > max) {
+      reasons.push(`${where}: the range ${range} goes the wrong way`);
+    }
+    if ((each !== undefined && each !== "each") || rest.length) {
+      reasons.push(`${where}: only "each" can follow the range`);
+    }
+    const { lead, blocks } = cut(raw, 4);
+    const intro = takeTags(lead, where);
+    return {
+      name,
+      minUsd: min ?? 0,
+      maxUsd: max ?? 0,
+      each: each === "each",
+      intro: intro.text,
+      tags: intro.tags,
+      items: blocks.map((b) => {
+        if (!b.title) reasons.push(`${where}: an item has no title`);
+        return { title: b.title, ...takeTags(b.text, b.title || where) };
+      }),
+    };
+  };
+
+  const { lead, blocks, open } = cut(md.replace(/\r\n/g, "\n"), 2);
+  if (open) reasons.push("a code block is never closed");
+  if (lead) reasons.push(`text before the first heading: ${excerpt(lead)}`);
+  const known = Object.values(HEADINGS) as string[];
+  const texts = new Map<string, string>();
+  for (const b of blocks) {
+    if (!known.includes(b.title)) reasons.push(`unknown heading: ${b.title}`);
+    else if (texts.has(b.title)) reasons.push(`listed twice: ${b.title}`);
+    else texts.set(b.title, b.text);
+  }
+  const missing = known.filter((h) => !texts.get(h));
+  if (missing.length) reasons.push(`missing: ${missing.join(", ")}`);
+  const text = (k: keyof typeof HEADINGS) => texts.get(HEADINGS[k]) ?? "";
+
+  const money = cut(text("budget"), 3);
+  if (money.lead) reasons.push(`text before the first budget line: ${excerpt(money.lead)}`);
+  const notes = money.blocks.filter((b) => b.title === NOTE);
+  if (notes.length > 1) reasons.push(`listed twice: ${NOTE}`);
+  if (notes.some((n) => n.text.split("\n").some((l) => TAGS_LIKE.test(l)))) {
+    reasons.push(`${NOTE}: tags go under a budget line or item`);
+  }
+  const budget = money.blocks.filter((b) => b.title !== NOTE).map((b) => readLine(b.title, b.text));
+  if (text("budget") && !budget.length) reasons.push("no budget lines");
+
+  const asked = cut(text("questions"), 3);
+  if (asked.lead) reasons.push(`text before the first question: ${excerpt(asked.lead)}`);
+  if (text("questions") && !asked.blocks.length) reasons.push("no questions");
+  for (const q of asked.blocks) {
+    if (!q.title) reasons.push("a question is empty");
+    else if (!q.text) reasons.push(`no answer: ${q.title}`);
+  }
+
+  const body: RaiseBody = {
+    intro: text("intro"),
+    budget,
+    budgetNote: notes[0]?.text ?? "",
+    why: text("why"),
+    how: text("how"),
+    questions: asked.blocks.map((q) => ({ question: q.title, answer: q.text })),
+  };
+  reasons.push(...lengthReasons(body));
+  if (reasons.length) throw new Error("not a raise: " + reasons.join("; "));
+  return body;
+}
+
+/** Never cut a file's text: a part past its cap is a sync error to fix in the file. */
+function lengthReasons(b: RaiseBody): string[] {
+  const parts: [string, string][] = [
+    [HEADINGS.intro, b.intro],
+    [NOTE, b.budgetNote],
+    [HEADINGS.why, b.why],
+    [HEADINGS.how, b.how],
+    ...b.budget.flatMap((l): [string, string][] => [
+      [l.name, l.intro],
+      ...l.items.map((i): [string, string] => [i.title, i.text]),
+    ]),
+    ...b.questions.map((q): [string, string] => [q.question, q.answer]),
+  ];
+  const out = parts.filter(([, t]) => t.length > LIMITS.SECTION_CHARS)
+    .map(([label]) => tooLong(label, LIMITS.SECTION_CHARS));
+  if (new TextEncoder().encode(JSON.stringify(b)).length > LIMITS.STRUCTURED_BYTES) {
+    out.push(tooLong("The text of the raise", LIMITS.STRUCTURED_BYTES));
+  }
+  return out;
+}
+
+/** The body as Markdown, in page order. Logos are not part of it. */
+export function renderRaiseMd(b: RaiseBody): string {
+  const tagLine = (tags: BudgetTag[]) =>
+    tags.length ? `Tags: ${tags.map((t) => t.name).join(", ")}` : "";
+  return [
+    `## ${HEADINGS.intro}`,
+    b.intro,
+    `## ${HEADINGS.budget}`,
+    ...b.budget.flatMap((l) => [
+      `### ${l.name} | ${usd(l.minUsd)} to ${usd(l.maxUsd)}${l.each ? " | each" : ""}`,
+      l.intro,
+      tagLine(l.tags),
+      ...l.items.flatMap((i) => [`#### ${i.title}`, i.text, tagLine(i.tags)]),
+    ]),
+    ...(b.budgetNote ? [`### ${NOTE}`, b.budgetNote] : []),
+    `## ${HEADINGS.why}`,
+    b.why,
+    `## ${HEADINGS.how}`,
+    b.how,
+    `## ${HEADINGS.questions}`,
+    ...b.questions.flatMap((q) => [`### ${q.question}`, q.answer]),
+  ].filter(Boolean).join("\n\n");
+}
+
+/** The same text, with the same logos. */
+export const sameRaiseBody = (a?: RaiseBody, b?: RaiseBody): boolean =>
+  JSON.stringify(a) === JSON.stringify(b);

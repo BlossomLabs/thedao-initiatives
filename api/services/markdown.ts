@@ -7,6 +7,7 @@
 import type { Initiative, Pledge } from "../db/types.ts";
 import { escapeBackerCell, FIELDS, milestonesToMd, SECTIONS } from "../../shared/draft/mod.ts";
 import { videoLines } from "../../shared/videos.ts";
+import { renderRaiseMd } from "../../shared/raise-body.ts";
 import { isStructured } from "../../shared/draft/normalise.ts";
 
 /** A front-matter value: one line, or indented continuation lines. */
@@ -66,7 +67,9 @@ export function initiativeMarkdown(
   fm.push("---");
 
   const body: string[] = [];
-  if (isStructured(r)) {
+  if (r.type === "raise") {
+    if (r.raiseBody) body.push(renderRaiseMd(r.raiseBody));
+  } else if (isStructured(r)) {
     for (const key of SECTIONS[r.type]) {
       const text = (r.sections?.[key] ?? "").trim();
       if (text) body.push(`## ${FIELDS[key].heading}`, "", text, "");

@@ -128,8 +128,11 @@ export function sameStructured(a: Structured, b: Structured): boolean {
   return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 }
 
-export const isStructured = (s: Pick<Structured, "sections" | "milestones"> | null | undefined) =>
+/** A raise's body (shared/raise-body.ts) is structured too. */
+export const isStructured = (
+  s: Pick<Structured, "sections" | "milestones"> & { raiseBody?: unknown } | null | undefined,
+) =>
   Boolean(
-    s && (Object.values(s.sections ?? {}).some((v) => v && v.trim()) ||
+    s && (s.raiseBody || Object.values(s.sections ?? {}).some((v) => v && v.trim()) ||
       (s.milestones?.length ?? 0) > 0),
   );

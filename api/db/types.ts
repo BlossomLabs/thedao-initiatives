@@ -2,9 +2,12 @@ import type { Swap } from "../../shared/swaps.ts";
 import type { Milestone, Sections } from "../../shared/draft/types.ts";
 import type { Video } from "../../shared/videos.ts";
 import type { Stars } from "../../shared/ratings.ts";
+import type { InitiativeType } from "../../shared/initiative-type.ts";
+import type { Raise } from "../../shared/raise.ts";
+import type { RaiseBody } from "../../shared/raise-body.ts";
 
 export type InitiativeStatus = "pending" | "approved" | "rejected" | "archived";
-export type InitiativeType = "rfp" | "grant";
+export type { InitiativeType };
 
 export interface Initiative {
   id: string;
@@ -67,6 +70,10 @@ export interface Initiative {
   sections: Sections;
   milestones: Milestone[];
   links: string[];
+  /** Raises only: marks, closing time, notes and state. Not versioned. */
+  raise?: Raise;
+  /** Raises only: the text, in place of sections and milestones. */
+  raiseBody?: RaiseBody;
   /** Number of the current (live) revision; 0 = written before revisions existed. */
   revision: number;
   /** The proposer's edit waiting for an admin (approved rows only), if any. */
@@ -87,8 +94,8 @@ export type RevisionSource = "submit" | "proposer" | "admin" | "content" | "impo
  * `rejected`: turned down. `superseded`: replaced before it was decided. */
 export type RevisionState = "live" | "pending" | "rejected" | "superseded";
 
-/** One version of the public text (title, summary, and either the legacy
- * `details` or the structured body). Immutable except `archived` and the
+/** One version of the public text (title, summary, and the legacy `details`,
+ * the structured body or a raise's body). Immutable except `archived` and the
  * review fields. */
 export interface Revision {
   rfpId: string;
@@ -100,6 +107,8 @@ export interface Revision {
   sections: Sections;
   milestones: Milestone[];
   links: string[];
+  /** Raises only. */
+  raiseBody?: RaiseBody;
   /** The categories of this version. Revisions written before they were
    * recorded lack the key. */
   categories?: string[];

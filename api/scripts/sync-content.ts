@@ -8,7 +8,7 @@
  *
  * Env: API_URL (default http://localhost:8000), WEB_ORIGIN or VITE_SITE_URL
  * (resolved like the API does), CONTENT_DIR (default content/initiatives at the
- * repo root).
+ * repo root), CONTENT_LOGOS_DIR (default `logos` in CONTENT_DIR).
  */
 import { syncKeptNote } from "../services/content.ts";
 import { env, siweLogin } from "./lib.ts";
@@ -29,10 +29,10 @@ if (!token) {
   token = (await siweLogin({ apiUrl, webOrigin, privateKey: key })).token;
 }
 
-// Logos first: content/initiatives/logos/<name> is pinned once (same bytes = same CID),
-// so a backers line can name the file.
+// Logos first: logos/<name> in the content directory is pinned once (same bytes = same CID),
+// so a backers line can name the file and a raise's tags find theirs.
 const logosDir = env("CONTENT_LOGOS_DIR") ||
-  new URL("../../content/initiatives/logos/", import.meta.url).pathname;
+  `${dir.replace(/\/+$/, "")}/logos`;
 let logos = 0;
 try {
   for await (const e of Deno.readDir(logosDir)) {

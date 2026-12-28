@@ -1,8 +1,11 @@
 import { collect, K, type ReadOptions } from "./keys.ts";
+import { TYPE_LABEL } from "../../shared/initiative-type.ts";
 import type { Initiative, InitiativeStatus, Revision, RevisionSource } from "./types.ts";
 import { newId } from "../lib/ids.ts";
 import { slugify } from "../lib/slug.ts";
 import { isStructured, sameStructured } from "../../shared/draft/mod.ts";
+import { sameRaiseBody } from "../../shared/raise-body.ts";
+import type { Raise } from "../../shared/raise.ts";
 
 /** Reviewed and public: listed or linked from the site, and open to search engines. */
 export const isPublished = (r: Pick<Initiative, "status">) =>
@@ -14,10 +17,10 @@ export type InitiativeInput = Partial<Omit<Initiative, "id" | "createdAt" | "rev
 
 /** The public text fields: the only thing a revision holds. `details` is the
  * legacy markdown body; a structured row has sections/milestones/links and
- * `details: ""`. */
+ * `details: ""`; a raise has `raiseBody` and no other body. */
 export type InitiativeText = Pick<
   Initiative,
-  "title" | "summary" | "details" | "sections" | "milestones" | "links"
+  "title" | "summary" | "details" | "sections" | "milestones" | "links" | "raiseBody"
 >;
 export type RevisionOrigin = { author: string; source: RevisionSource };
 /** What `revise` accepts: the legacy trio always, the structured fields
@@ -36,6 +39,7 @@ export function pickText(r: Partial<InitiativeText>): InitiativeText {
     sections: r.sections ?? {},
     milestones: r.milestones ?? [],
     links: r.links ?? [],
+    ...(r.raiseBody ? { raiseBody: r.raiseBody } : {}),
   };
 }
 
@@ -43,7 +47,7 @@ export const sameText = (a: Partial<InitiativeText>, b: Partial<InitiativeText>)
   const x = pickText(a);
   const y = pickText(b);
   return x.title === y.title && x.summary === y.summary && x.details === y.details &&
-    sameStructured(x, y);
+    sameStructured(x, y) && sameRaiseBody(x.raiseBody, y.raiseBody);
 };
 
 /** What `revise` accepts: the text, and the categories and the goal when
@@ -74,6 +78,7 @@ export const CARD_FIELDS = [
   "approvedAt",
   "pendingRevision",
   "withdrawalsOpen",
+  "raise",
 ] as const;
 export type CardRow = Pick<Initiative, typeof CARD_FIELDS[number]>;
 export function cardRow(r: Initiative): CardRow {
@@ -85,7 +90,8 @@ export function cardRow(r: Initiative): CardRow {
 /** Under meta: the status index (#47) is complete at this shape. Missing (a database from
  * before it, or one restored from a backup) means the next cards() read rebuilds it. */
 export const STATUS_INDEX_MARK = "rfp_by_status";
-const STATUS_INDEX_VERSION = 4; // 2: cards carry recipientTeam; 3: and vote affiliations; 4: and pendingRevision
+// 2: cards carry recipientTeam; 3: and vote affiliations; 4: and pendingRevision; 5: and raise
+const STATUS_INDEX_VERSION = 5;
 
 export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOptions = undefined) {
   /** Every row write also writes its card under its status, off the old status when it moved. */
@@ -207,6 +213,7 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
         topup: fields.topup ?? false,
         milestoneReviewer: fields.milestoneReviewer ?? "",
         categories: fields.categories ?? [],
+        ...(fields.raise ? { raise: fields.raise } : {}),
         ...(fields.videos?.length ? { videos: fields.videos } : {}),
         ...(fields.videoThumbnail ? { videoThumbnail: fields.videoThumbnail } : {}),
         revision: 1,
@@ -397,6 +404,7 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
     "videos",
     "videoThumbnail",
     "withdrawalsOpen",
+    "raise",
   ]);
 
   /** Patch allowed fields; keeps the Safe index in step. `allow` sees the row
@@ -638,7 +646,9 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
   /**
    * Create or update from a content file. Files own the words and the goal;
    * the admin panel owns the lifecycle, so an update never touches status,
-   * safeAddress, or money data. Changed words become a revision.
+   * safeAddress, or money data. Changed words become a revision. A raise's
+   * marks, closing time, goal and categories are read when its file creates
+   * the row; later only its words, draft banner and notes are.
    */
   async function upsertContent(
     slug: string,
@@ -649,6 +659,10 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
       sections?: Initiative["sections"];
       milestones?: Initiative["milestones"];
       links?: Initiative["links"];
+      raise?: Raise;
+      raiseBody?: Initiative["raiseBody"];
+      /** A raise's, for the new row. */
+      categories?: string[];
       goalUsd: number;
       discourseUrl: string;
       status: InitiativeStatus;
@@ -672,6 +686,13 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
     const origin: RevisionOrigin = { author: "", source: "content" };
     const existing = await bySourceSlug(slug);
     if (existing) {
+      if (f.type !== existing.type && [f.type, existing.type].includes("raise")) {
+        throw new Error(
+          `type: this file's initiative is a ${
+            TYPE_LABEL[existing.type]
+          }; a raise never changes type`,
+        );
+      }
       const keep = opts.keep?.(existing) === true;
       // Its sections follow its type: a file of the other type would replace them.
       if (keep && f.type !== existing.type) {
@@ -682,7 +703,11 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
         );
       }
       const patch: Partial<Initiative> = {
-        ...(keep ? {} : { goalUsd: f.goalUsd, type: f.type }),
+        ...(f.raise && existing.raise
+          ? { raise: { ...existing.raise, draft: f.raise.draft, notes: f.raise.notes } }
+          : keep
+          ? {}
+          : { goalUsd: f.goalUsd, type: f.type }),
         discourseUrl: f.discourseUrl,
         durationMonths: f.durationMonths,
         recipientTeam: f.recipientTeam,
@@ -695,9 +720,18 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
       if (f.videoThumbnail !== undefined) patch.videoThumbnail = f.videoThumbnail;
       if (f.affiliations !== undefined && !keep) patch.affiliations = f.affiliations;
       await update(existing.id, patch);
-      await revise(existing.id, keep ? { ...f, goalUsd: undefined } : f, origin);
+      await revise(
+        existing.id,
+        f.raise
+          ? { ...f, goalUsd: undefined, categories: undefined }
+          : keep
+          ? { ...f, goalUsd: undefined }
+          : f,
+        origin,
+      );
       return { action: "updated", id: existing.id };
     }
+    if (f.raise && f.raise.closesAt <= now()) throw new Error("closes: that time has passed");
     const row = await insert({ ...f }, slug, origin);
     return { action: "created", id: row.id };
   }

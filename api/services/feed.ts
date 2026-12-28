@@ -5,7 +5,7 @@
  * revisions, comments, contacts, funder leads, donor wallets or admin fields.
  */
 import type { Deps } from "../middleware/context.ts";
-import type { Initiative, Pledge } from "../db/types.ts";
+import type { Initiative, InitiativeType, Pledge } from "../db/types.ts";
 import { type Card, pctOf } from "../routes/board.ts";
 import { type Tier, tierName } from "../../shared/vote/ballot.ts";
 import { CHAIN_ID, COUNTED_ONLY, NATIVE_ETH, TOKENS } from "../config.ts";
@@ -14,6 +14,7 @@ import { categoriesOf, categoryOf } from "../../shared/categories.ts";
 import { pickText } from "../db/initiatives.ts";
 import { isStructured } from "../../shared/draft/normalise.ts";
 import { usd } from "../../shared/draft/amount.ts";
+import { TYPE_LABEL } from "../../shared/initiative-type.ts";
 
 /** 2: `status` gained "ballot". 3: `fromVote`, TheDAO vote's award: one it gave a share is
  * "funded", and `pctFunded` counts that share. */
@@ -26,7 +27,7 @@ export interface FeedInitiative {
   url: string;
   markdownUrl: string;
   title: string;
-  type: "rfp" | "grant";
+  type: InitiativeType;
   categories: { slug: string; label: string }[];
   /** "ballot": on the production round's ballot (a fully funded one stays "funded"). */
   status: "open" | "ballot" | "funded";
@@ -142,7 +143,7 @@ export function feedInitiative(
         amountUsd: p.amountUsd,
         status: p.status as "pledged" | "received",
       })),
-    sections: SECTIONS[r.type]
+    sections: (r.type === "raise" ? [] : SECTIONS[r.type])
       .map((key) => ({
         key,
         heading: FIELDS[key].heading,
@@ -217,12 +218,10 @@ export function liveFeed(base: Feed, cards: Card[], now: number): Feed | null {
   return feedOf(initiatives, now);
 }
 
-const typeName = (t: string) => (t === "grant" ? "Grant" : "RFP");
-
 /** The facts block every markdown output shares. */
 function factLines(x: FeedInitiative): string[] {
   const lines = [
-    `- Type: ${typeName(x.type)}`,
+    `- Type: ${TYPE_LABEL[x.type]}`,
     `- Categories: ${x.categories.map((c) => c.label).join(", ") || "none yet"}`,
     `- Status: ${
       x.status === "funded"
@@ -329,7 +328,7 @@ export function llmsIndex(feed: Feed, origin: string): string {
     "## Initiatives",
     "",
     ...feed.initiatives.map((x) =>
-      `- [${x.title}](${x.markdownUrl}): ${typeName(x.type)}, ${
+      `- [${x.title}](${x.markdownUrl}): ${TYPE_LABEL[x.type]}, ${
         x.categories[0]?.label ?? "uncategorized"
       }, ${x.pctFunded}% funded of ${usd(x.goalUsd)}`
     ),

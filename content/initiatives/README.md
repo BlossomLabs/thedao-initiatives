@@ -56,7 +56,8 @@ Frontmatter keys:
 - `video_thumbnail` (optional, the IPFS CID of the videos' thumbnail). Without the key, the
   admin's stays; left empty, it is cleared.
 
-- `type` (optional, `rfp` or `grant`, default `rfp`: an RFP is an open
+- `type` (optional, `rfp`, `grant` or `raise`, default `rfp`. A raise has its own
+  format: see "Raises" below. An RFP is an open
   competitive bid with no preset vendor; a Grant means the team presenting
   the idea does the work)
 - `duration` (recommended, whole months from funding to the last milestone;
@@ -84,6 +85,80 @@ panel for the type from `content/boilerplate/*.md`. Do not paste a header
 table, the proposal window, the milestones preamble, the disclosure sentence,
 "Milestone review and acceptance", "Process" or the closing line; the sync
 warns when a file still carries a Process or Milestone review heading.
+
+## Raises
+
+A raise is one large fundraise: a budget of ranges, goals up to a cap and a
+closing time. Its file has other keys and headings, and the sync refuses any it
+doesn't know.
+
+```markdown
+---
+title: Example raise
+type: raise
+slug: example-raise
+status: pending
+summary: The board-card text.
+categories: opsec, research-education
+marks:
+  1000000 | Minimum
+  3000000 | Our target
+  9000000 | Maximum
+closes: 2028-03-20 18:00 UTC
+safe: 0x839395e20bbB182fa440d08F850E6c7A8f6F0780
+draft: A banner shown while the text isn't final.
+pledge_note: Shown by the pledge button until the minimum is reached.
+pledge_note_reached: Shown there afterwards.
+donate_note: The same for donations.
+donate_note_reached: The same, afterwards.
+---
+
+## Summary
+
+## What your money pays for
+
+### Harbour crews | $120,000 to $700,000 | each
+
+What this line is. `| each` means the range is per team.
+
+Tags: North Pier, lamp.js
+
+#### One thing it pays for
+
+Its text, with a `Tags:` line of its own if it needs one.
+
+### Note
+
+Optional: a note under the budget.
+
+## Why fund this
+
+## How it works
+
+## Questions
+
+### A question?
+
+Its answer.
+```
+
+- `status: pending` is required. Only an admin can publish a raise.
+- `marks` are 2 to 6 amounts, lowest first: the first is the minimum, the last is
+  the maximum and the goal. There is no `goal` key.
+- `marks`, `closes`, `safe`, `slug` and `categories` are read only when the file
+  creates the raise. `safe` only fills in the admin form. Later syncs change the
+  title, `summary`, the text, `draft`, the notes, `forum`, `pin`, `videos` and
+  `video_thumbnail`. Leaving out `pin`, `videos` or `video_thumbnail` keeps what is
+  set on the site; leaving out `forum` clears it.
+- `slug` is the address the raise asks for.
+- `draft`, the notes, `safe`, `slug`, `forum`, `pin`, `videos` and
+  `video_thumbnail` are optional. The notes and `draft` are at most 500 characters each.
+- A tag's logo is `logos/<name>.png`, the name in lower case with a hyphen for
+  everything but letters and digits: `lamp.js` is `logos/lamp-js.png`. A tag with
+  no file shows its name alone. Deleting a file later doesn't take the logo away.
+- The text of a raise changes only here, never on the site.
+- A raise can live outside this folder:
+  `CONTENT_DIR=<folder> deno task sync-content`, with its logos in `<folder>/logos`.
 
 ## Safety rules (enforced by the app)
 

@@ -39,6 +39,12 @@ export async function readPageFacts(
   deps: Pick<Deps, "resolve">,
 ): Promise<Partial<Initiative>> {
   const patch: Partial<Initiative> = {};
+  // A raise's goal is its last mark, and only a content file makes one.
+  if (
+    current.type === "raise"
+      ? body.type !== undefined || body.goal !== undefined
+      : body.type === "raise"
+  ) throw new HttpError(400, "A raise's type and goal can't be changed here.");
   if (body.goal !== undefined) {
     const [goal, err] = parseGoal(body.goal);
     if (err) throw new HttpError(400, err);

@@ -193,6 +193,8 @@ export function roundAdminQueue(deps: Deps) {
     ]);
     const now = deps.now();
     const out = await Promise.all(outside.map(async (c, i): Promise<ReadyJson | null> => {
+      const { type } = c;
+      if (type === "raise") return null; // never in a vote
       const s = summaries[i];
       const sumOf = (status: Pledge["status"]) =>
         s.pledges.filter((p) => p.status === status).reduce((n, p) => n + p.amountUsd, 0);
@@ -207,7 +209,7 @@ export function roundAdminQueue(deps: Deps) {
         slug: c.slug,
         goalUsd: c.goalUsd,
         safeAddress: c.safeAddress,
-        type: c.type,
+        type,
         raisedUsd: total,
         affiliations: c.affiliations ?? [],
       };

@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import type { Deps, Vars } from "../middleware/context.ts";
 import { HttpError } from "../lib/errors.ts";
 import { assertOffBallot } from "../services/ballot-lock.ts";
@@ -14,6 +14,7 @@ import { requireClientIp } from "../middleware/ip.ts";
 import { assertInitiativeIdentity } from "../lib/initiative-identity.ts";
 import { jsonBody, s } from "../lib/body.ts";
 import { assertRecentAuth, requireAuth } from "../middleware/auth.ts";
+import { isPrivate, previewLock, unlockTries } from "../lib/preview-lock.ts";
 import { canReadPrivateFields } from "../lib/private-fields.ts";
 import {
   adminInitiative,
@@ -37,7 +38,7 @@ import {
   TOKENS,
 } from "../config.ts";
 import type { Initiative, Pledge, Revision, Session } from "../db/types.ts";
-import { isLive } from "../db/revisions.ts";
+import { isLive, publicFrom } from "../db/revisions.ts";
 import { rewriteBriefSoon } from "../services/vote-briefs.ts";
 import { isPublished, pickText } from "../db/initiatives.ts";
 import { ledgerStatus, refreshLedger, safeApiPausedUntil } from "../services/ledger.ts";
@@ -113,6 +114,8 @@ export function initiativeRoutes(deps: Deps) {
   };
   const r = new Hono<Vars>();
   const { db, config } = deps;
+  const lock = previewLock(deps);
+  const countTry = unlockTries(deps);
 
   /** Site nickname or ENS primary name (ENS answers are cached server-side). */
   const hasDisplayName = async (address: string) =>
@@ -129,7 +132,8 @@ export function initiativeRoutes(deps: Deps) {
    * Published rows for everyone, and a pending one too: its link works for
    * anyone who has it (#73), though nothing lists it (board, feeds, <slug>.md)
    * and the page is served noindex. A rejected one is for its proposer and
-   * admins, so it can be read again.
+   * admins, so it can be read again. A pending raise also needs its password
+   * (lib/preview-lock.ts).
    */
   /** Slug → id as this isolate last read them (the page polls every 15 s). */
   const slugIds = new Map<string, string>();
@@ -140,19 +144,21 @@ export function initiativeRoutes(deps: Deps) {
   };
 
   const visibleOr404 = async (
-    slug: string,
-    user: Session | null,
+    c: Context<Vars>,
     mutation?: Record<string, unknown>,
     /** The slug's id, when the caller already read it. */
     knownId?: string | null,
     /** Its row, when the caller already read that too. */
     knownRow?: Initiative | null,
   ): Promise<Initiative> => {
+    const slug = c.req.param("slug")!;
+    const user = c.var.user;
     const initiative = knownId === undefined
       ? await db.initiatives.bySlug(slug)
       : knownId
       ? knownRow !== undefined ? knownRow : await db.initiatives.get(knownId)
       : null;
+    if (initiative) await lock.assertCanRead(c.req.raw, initiative, user);
     if (initiative && mutation) {
       await assertInitiativeIdentity(db, slug, initiative, mutation.initiativeId);
     }
@@ -171,8 +177,9 @@ export function initiativeRoutes(deps: Deps) {
       throw new HttpError(403, "Only the proposer can edit this initiative.");
     }
   };
-  const editableBy = async (slug: string, user: Session, body: Record<string, unknown>) => {
-    const initiative = await visibleOr404(slug, user, body);
+  const editableBy = async (c: Context<Vars>, body: Record<string, unknown>) => {
+    const user = c.var.user!;
+    const initiative = await visibleOr404(c, body);
     assertEditor(initiative, user);
     return { initiative, proposer: isProposer(initiative, user) };
   };
@@ -239,7 +246,7 @@ export function initiativeRoutes(deps: Deps) {
       rowsRead?.catch(() => {});
       row = id ? await db.initiatives.get(id) : null;
     }
-    let initiative = await visibleOr404(slug, user, undefined, id, row);
+    let initiative = await visibleOr404(c, undefined, id, row);
     rememberSlug(slug, initiative.id);
     // A pending row has no Safe and takes no money: its link (#73) reads, and
     // never starts a ledger or chain refresh.
@@ -257,7 +264,8 @@ export function initiativeRoutes(deps: Deps) {
       ballotFor(db, initiative, { recent: true }),
     ]);
     const { pledges, donations: rows } = page;
-    const revisions = page.revisions.filter((v) => user?.isAdmin || !v.archived);
+    const from = publicFrom(initiative);
+    const revisions = page.revisions.filter((v) => user?.isAdmin || (!v.archived && v.n >= from));
     const donations = rows.filter((d) => d.status === "confirmed");
     // A goal the round has now: the page takes it (#149).
     const settled = await settleOnRead(
@@ -318,16 +326,36 @@ export function initiativeRoutes(deps: Deps) {
     });
   });
 
+  /** The password of a private raise: its cookie, or 401. Not for anything else. A browser
+   * that already has the cookie is in: nothing is counted or hashed. */
+  r.post("/:slug/unlock", async (c) => {
+    const { password } = await jsonBody(c, ["password"]);
+    if (typeof password !== "string") throw new HttpError(400, "Enter the password.");
+    const initiative = await db.initiatives.bySlug(c.req.param("slug"));
+    if (!initiative || !isPrivate(initiative)) throw new HttpError(404, "not found");
+    if (await lock.canRead(c.req.raw, initiative, null)) return c.body(null, 204);
+    const giveBack = await countTry(requireClientIp(c), initiative.id);
+    const cookie = await lock.unlock(c.req.raw, initiative.id, password);
+    if (!cookie) throw new HttpError(401, "That password isn't right.");
+    await giveBack();
+    c.header("Set-Cookie", cookie, { append: true });
+    return c.body(null, 204);
+  });
+
   /** One version of the text as it was published; archived ones are for
-   * admins only, and an edit that is held or was never published (rejected,
-   * superseded) is for its proposer and the admins. */
+   * admins only, as are a raise's drafts from before its approval, and an edit
+   * that is held or was never published (rejected, superseded) is for its
+   * proposer and the admins. */
   r.get("/:slug/revisions/:n", async (c) => {
     const user = c.var.user;
-    const initiative = await visibleOr404(c.req.param("slug"), user);
+    const initiative = await visibleOr404(c);
     const n = Number(c.req.param("n"));
     const rev = Number.isInteger(n) && n > 0 ? await db.revisions.get(initiative.id, n) : null;
-    const mine = Boolean(user?.isAdmin) || isProposer(initiative, user);
-    if (!rev || (rev.archived && !user?.isAdmin) || (!isLive(rev) && !mine)) {
+    const admin = Boolean(user?.isAdmin);
+    const mine = admin || isProposer(initiative, user);
+    if (
+      !rev || (!admin && (rev.archived || n < publicFrom(initiative))) || (!isLive(rev) && !mine)
+    ) {
       throw new HttpError(404, "not found");
     }
     return c.json({ revision: revisionJson(rev) });
@@ -349,7 +377,7 @@ export function initiativeRoutes(deps: Deps) {
   r.post("/:slug/revisions", requireAuth, async (c) => {
     const user = c.var.user!;
     const body = await jsonBody(c, ["initiativeId", ...TEXT_FIELDS, "goal", "categories"]);
-    const { initiative, proposer } = await editableBy(c.req.param("slug"), user, body);
+    const { initiative, proposer } = await editableBy(c, body);
     const tagsOnly = body.categories !== undefined &&
       [...TEXT_FIELDS, "goal"].every((k) => body[k] === undefined);
     // The team may still retag a closed row: unarchiving needs a category.
@@ -390,7 +418,7 @@ export function initiativeRoutes(deps: Deps) {
       // model writes its vote card's bullets again (#96). A held edit waits for its
       // acceptance.
       if (!held && revision.source === "admin" && next.status === "approved") {
-        rewriteBriefSoon(deps, next.id);
+        rewriteBriefSoon(deps, next);
       }
       return c.json({
         initiative: held
@@ -498,7 +526,7 @@ export function initiativeRoutes(deps: Deps) {
   r.patch("/:slug", requireAuth, async (c) => {
     const user = c.var.user!;
     const body = await jsonBody(c, ["initiativeId", ...PAGE_FACT_FIELDS]);
-    const { initiative } = await editableBy(c.req.param("slug"), user, body);
+    const { initiative } = await editableBy(c, body);
     // Checked here for the answer, and again inside the write on the row it
     // commits against: an approval or a new proposer landing mid-request locks it.
     const assertUnlocked = (row: Initiative) => {
@@ -626,6 +654,8 @@ export function initiativeRoutes(deps: Deps) {
       const key = bodyKey(structured.sections, structured.milestones);
       const all = await db.initiatives.list(["pending", "approved", "rejected"]);
       const dup = all.find((x) => {
+        // A raise has none of these (a nameless milestone would match it), and is named here.
+        if (x.type === "raise") return false;
         const t = pickText(x);
         return isStructured(t) && bodyKey(t.sections, t.milestones) === key;
       });

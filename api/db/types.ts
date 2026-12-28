@@ -86,6 +86,9 @@ export interface Initiative {
   lastRevision?: number;
   createdAt: number;
   approvedAt: number | null;
+  /** Raises only: the live revision at the first approval. Its public history starts there;
+   * the drafts before it are the admins' (api/db/revisions.ts `publicFrom`). */
+  approvedRevision?: number;
 }
 
 /** Who wrote a revision: the submit form, the proposer's edit page, the admin
@@ -215,6 +218,8 @@ export interface Comment {
   claimToken: string;
   /** Legacy claims use createdAt + the claim lifetime. */
   claimExpiresAt?: number;
+  /** Given on a private raise (lib/preview-lock.ts): once it is approved, only admins see it. */
+  feedback?: true;
   createdAt: number;
 }
 

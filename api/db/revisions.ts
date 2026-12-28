@@ -1,5 +1,16 @@
 import { collect, K, type ReadOptions } from "./keys.ts";
-import type { Revision } from "./types.ts";
+import type { Initiative, Revision } from "./types.ts";
+
+/** The first revision that isn't for admins only. A raise was private until its approval, so
+ * its history starts with the approved text, or with the current one on a row that doesn't
+ * say which that was. Everything else keeps its whole history, as does a raise nobody has
+ * approved, for those who may read it. */
+export const publicFrom = (
+  r: Pick<Initiative, "type" | "status" | "approvedAt" | "approvedRevision" | "revision">,
+): number =>
+  r.type === "raise" && (r.approvedAt || r.status === "approved")
+    ? r.approvedRevision ?? r.revision
+    : 1;
 
 export const isLive = (r: Pick<Revision, "state">): boolean => (r.state ?? "live") === "live";
 

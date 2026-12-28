@@ -1,10 +1,11 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { api } from "~/lib/api";
 import type { Board, InitiativePage } from "~/lib/api-types";
 import { sessionKey, useSession } from "~/context/session";
 import { boardKey } from "./use-board";
 import { cachedFunding } from "~/lib/cached-funding";
+import { closePrivate, isPrivateError, publicRead } from "~/lib/private-read";
 
 export const initiativeKey = (slug: string) => ["initiative", slug] as const;
 /** As the board: the server reads the balances and donations every two minutes, and a
@@ -12,14 +13,21 @@ export const initiativeKey = (slug: string) => ["initiative", slug] as const;
 export const PAGE_POLL_MS = 30_000;
 
 const fetchPage = (slug: string, qc: QueryClient, signal: AbortSignal, who: string | null) =>
-  cachedFunding<InitiativePage>(
-    qc,
-    [...initiativeKey(slug), who],
-    `/api/initiatives/${encodeURIComponent(slug)}`,
-    (p) => p.refreshDue === true || p.summary.refreshDue === true || p.ledger?.refreshDue === true,
-    signal,
-    !who,
-  );
+  publicRead(!who, (as) =>
+    cachedFunding<InitiativePage>(
+      qc,
+      [...initiativeKey(slug), who],
+      `/api/initiatives/${encodeURIComponent(slug)}`,
+      (p) =>
+        p.refreshDue === true || p.summary.refreshDue === true || p.ledger?.refreshDue === true,
+      signal,
+      as,
+    )).catch((e) => {
+      if (!signal.aborted && isPrivateError(e)) {
+        closePrivate(qc, slug, [...initiativeKey(slug), who]);
+      }
+      throw e;
+    });
 
 /** The board card holds the identity, the pitch and the funding numbers:
  * enough to paint the head of the page at once. The text and the page facts
@@ -76,15 +84,27 @@ export function useInitiative(slug: string) {
     // server cache is stale. Fresh numbers animate without replacing the page.
     // A different visitor may own the refresh. Read KV more often until its
     // result arrives; these snapshot polls never duplicate the upstream work.
-    refetchInterval: (q) => q.state.data?.ledger?.updating ? 2_000 : PAGE_POLL_MS,
+    // Behind its password there is nothing to poll.
+    refetchInterval: (q) =>
+      isPrivateError(q.state.error) ? false : q.state.data?.ledger?.updating ? 2_000 : PAGE_POLL_MS,
     // Signed in, the public page read before (a sign-in on this page) stands in whole
     // until the viewer's own arrives; else the board card's head of the page.
     placeholderData: () =>
       (who ? qc.getQueryData<InitiativePage>([...initiativeKey(slug), null]) : undefined) ??
         fromBoard(qc.getQueryData<Board>(boardKey), slug),
   });
+  // The password gate stays while the page behind it is read again (a tab returned to, the
+  // right password): React Query clears a query's error as soon as it has no data and reads.
+  const denied = isPrivateError(query.error);
+  const reading = query.fetchStatus !== "idle" && (!query.data || query.isPlaceholderData);
+  const [closed, setClosed] = useState("");
+  const page = JSON.stringify([slug, who]);
+  if (denied && closed !== page) setClosed(page);
+  if (!denied && !reading && closed) setClosed("");
   return {
     ...query,
+    /** A private raise, and this browser hasn't given its password. */
+    locked: denied || (reading && closed === page),
     /** The page on screen is the board card's: the text and the facts are still missing. */
     isPlaceholderData: Boolean(query.data && partial.has(query.data)),
     isUpdatingLedger: Boolean(

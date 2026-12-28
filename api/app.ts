@@ -64,8 +64,9 @@ const NO_CARD_WRITES = [
   "/api/vote-test/",
 ];
 
-/** Comments show on neither the board nor the feeds: writing one drops neither copy. */
-const COMMENT_WRITES = /^\/api\/(?:initiatives\/[^/]+\/comments$|comments\/)/;
+/** Comments show on neither the board nor the feeds, and a private raise's password changes
+ * nothing: neither drops a copy. */
+const COMMENT_WRITES = /^\/api\/(?:initiatives\/[^/]+\/(?:comments|unlock)$|comments\/)/;
 
 /** What the server says about an initiative's page before any script runs. */
 interface PageRobots {
@@ -178,7 +179,7 @@ export function createApp(
   // The feeds are open to any origin without credentials; everything else is not.
   const apiCors = cors({
     origin: deps.config.webOrigins,
-    allowHeaders: ["Authorization", "Content-Type", "X-Session-Activity"],
+    allowHeaders: ["Authorization", "Content-Type", "X-Session-Activity", "X-Session-Ignore"],
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     credentials: true,
     maxAge: 600,

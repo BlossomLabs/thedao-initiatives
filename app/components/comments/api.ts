@@ -1,4 +1,5 @@
 import { api } from "~/lib/api";
+import { publicRead } from "~/lib/private-read";
 import type {
   CommentEntry,
   CommentExperts,
@@ -14,16 +15,24 @@ export const expertsKey = (slug: string, who: string | null, initiativeId: strin
 export const mineKey = (scope: string) => ["comments-mine", scope] as const;
 
 export const fetchComments = (slug: string, signal?: AbortSignal, anonymous = false) =>
-  api<CommentsResponse>(`/api/initiatives/${encodeURIComponent(slug)}/comments`, {
-    signal,
+  publicRead(
     anonymous,
-  });
+    (as) =>
+      api<CommentsResponse>(`/api/initiatives/${encodeURIComponent(slug)}/comments`, {
+        signal,
+        ...as,
+      }),
+  );
 /** The badge lookups go to the chain, so they travel apart from the list. */
 export const fetchExperts = (slug: string, signal?: AbortSignal, anonymous = false) =>
-  api<CommentExperts>(`/api/initiatives/${encodeURIComponent(slug)}/comments/experts`, {
-    signal,
+  publicRead(
     anonymous,
-  });
+    (as) =>
+      api<CommentExperts>(`/api/initiatives/${encodeURIComponent(slug)}/comments/experts`, {
+        signal,
+        ...as,
+      }),
+  );
 export const fetchMine = (tokens: string[], signal?: AbortSignal) =>
   api<{ held: HeldMine[] }>("/api/comments/mine", { json: { tokens }, signal, anonymous: true });
 export const postComment = (slug: string, body: Record<string, unknown>) =>

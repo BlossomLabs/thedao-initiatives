@@ -267,6 +267,7 @@ export function commentJson(
     featured: c.featured,
     featuredAt: c.featuredAt,
     votes: c.votes,
+    ...(c.feedback ? { feedback: true } : {}),
     createdAt: c.createdAt,
   };
   if (myVotes) out.myvote = myVotes[c.id] ?? 0;

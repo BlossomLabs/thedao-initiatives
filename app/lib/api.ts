@@ -25,11 +25,15 @@ export interface ApiOptions {
   passive?: boolean;
   /** Public reads after local logout must not reuse a cookie left by an offline logout. */
   anonymous?: boolean;
+  /** Signed-out reads that need another cookie (a private raise's): sent with all of them,
+   * and the server ignores the session's. */
+  ignoreSession?: boolean;
 }
 
 export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
   const headers = new Headers();
   if (opts.passive) headers.set("X-Session-Activity", "passive");
+  if (opts.ignoreSession) headers.set("X-Session-Ignore", "1");
   let body: BodyInit | undefined;
   if (opts.json !== undefined) {
     headers.set("Content-Type", "application/json");
@@ -50,7 +54,9 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
   // is; if that request failed, this one is sent like any other. Only a read
   // sent the same way takes it: an anonymous read never gets one that carried
   // the cookie, and the other way round.
-  const early = method === "GET" ? takeEarly(path, Boolean(opts.anonymous)) : undefined;
+  const early = method === "GET" && !opts.ignoreSession
+    ? takeEarly(path, Boolean(opts.anonymous))
+    : undefined;
   const res = early ? await early.catch(() => request()) : await request();
   noteServerVersion(res);
   const text = await res.text();

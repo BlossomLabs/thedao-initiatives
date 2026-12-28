@@ -21,6 +21,22 @@ export async function bumpCounter(
   return Number.MAX_SAFE_INTEGER;
 }
 
+/** Take one back from a counter; one that is gone (its window ended) stays gone. */
+export async function dropCounter(
+  kv: Deno.Kv,
+  key: Deno.KvKey,
+  expireInMs: number,
+  maxAttempts = 8,
+): Promise<void> {
+  for (let i = 0; i < maxAttempts; i++) {
+    const cur = await kv.get<number>(key);
+    if (!cur.value) return;
+    const res = await kv.atomic().check(cur).set(key, cur.value - 1, { expireIn: expireInMs })
+      .commit();
+    if (res.ok) return;
+  }
+}
+
 /**
  * `bumpCounter` for many callers at once: bumps of a key that arrive while one is in flight
  * wait and go together as the next, one read and one write for all of them. A page that

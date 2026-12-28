@@ -28,10 +28,12 @@ import { type AdminReview, useReviews } from "~/hooks/use-admin-ratings";
 
 const PAGE = 20;
 
-export default function CommentsSection({ initiativeId, slug, open }: {
+export default function CommentsSection({ initiativeId, slug, open, feedback = false }: {
   initiativeId: string;
   slug: string;
   open: boolean;
+  /** A private raise: what is written here is feedback, and nobody rates it yet. */
+  feedback?: boolean;
 }) {
   const { session, requireSession } = useSession();
   const { isConnected } = useWallet();
@@ -270,7 +272,15 @@ export default function CommentsSection({ initiativeId, slug, open }: {
           </p>
         </div>
       ))}
-      {open && <Composer onPost={onPost} onReview={reviews.enabled ? reviews.post : undefined} />}
+      {open && feedback && (
+        <p className="text-muted">Only people with the password can see this feedback.</p>
+      )}
+      {open && (
+        <Composer
+          onPost={onPost}
+          onReview={reviews.enabled && !feedback ? reviews.post : undefined}
+        />
+      )}
     </section>
   );
 }

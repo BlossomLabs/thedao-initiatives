@@ -217,6 +217,8 @@ export interface CommentEntry {
   featured: number;
   featuredAt: number;
   votes: number;
+  /** Given on a private raise: once it is approved, only admins get it. */
+  feedback?: true;
   createdAt: number;
   myvote?: number;
   replies?: CommentEntry[];

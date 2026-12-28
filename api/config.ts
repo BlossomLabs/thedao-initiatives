@@ -65,6 +65,9 @@ export const SUBMISSIONS_PER_HOUR_PER_IP = 5;
 export const REVISIONS_PER_HOUR_PER_ADDRESS = 20;
 /** Backer logos pinned before a submission (POST /api/uploads/logo). */
 export const LOGO_UPLOADS_PER_HOUR_PER_ADDRESS = 12;
+/** Wrong passwords for a private raise (lib/preview-lock.ts): from one IP, and for one raise. */
+export const UNLOCK_TRIES_PER_HOUR_PER_IP = 10;
+export const UNLOCK_TRIES_PER_HOUR = 100;
 export const LOGIN_ATTEMPTS_PER_MINUTE_PER_IP = 5;
 export const SUPPORT_MESSAGES_PER_HOUR_PER_IP = 5;
 export const LOGIN_ATTEMPTS_PER_MINUTE_GLOBAL = 60;

@@ -169,6 +169,7 @@ export default function EntryCard({
           )}
           <div className="mb-2.5 flex flex-wrap items-center gap-2.5">
             <IdentityRow c={c} me={myAddress} />
+            {isAdmin && c.feedback && <QaChip>private feedback</QaChip>}
             {c.type === "question" && c.answered && <QaChip tone="ok">answered ✓</QaChip>}
             {c.type === "suggestion" && c.reviewed && <QaChip>reviewed</QaChip>}
           </div>

@@ -35,7 +35,8 @@ export function sessionCookieName(req: Request): string {
   return isSecureRequest(req) ? SECURE_SESSION_COOKIE : PLAIN_SESSION_COOKIE;
 }
 
-function attrs(req: Request, maxAge: number): string {
+/** What every cookie of ours carries: HttpOnly, SameSite=Lax, and Secure over HTTPS. */
+export function cookieAttrs(req: Request, maxAge: number): string {
   const secure = isSecureRequest(req);
   return `Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax` + (secure ? "; Secure" : "");
 }
@@ -47,12 +48,14 @@ export function setSessionCookie(
   ttlSecs: number,
 ): string {
   // Max-Age is an integer; the clock (Date.now()/1000) is not.
-  return `${sessionCookieName(req)}=${token}; ${attrs(req, Math.max(0, Math.floor(ttlSecs)))}`;
+  return `${sessionCookieName(req)}=${token}; ${
+    cookieAttrs(req, Math.max(0, Math.floor(ttlSecs)))
+  }`;
 }
 
 /** `Set-Cookie` value that removes the session cookie. */
 export function clearSessionCookie(req: Request): string {
-  return `${sessionCookieName(req)}=; ${attrs(req, 0)}`;
+  return `${sessionCookieName(req)}=; ${cookieAttrs(req, 0)}`;
 }
 
 /** The session token from the cookie, "" when the request carries none. */

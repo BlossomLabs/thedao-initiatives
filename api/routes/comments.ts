@@ -1,11 +1,10 @@
 /** Initiative comments, with historical question/suggestion threads kept readable. */
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import type { Deps, Vars } from "../middleware/context.ts";
 import { HttpError } from "../lib/errors.ts";
 import { requireClientIp } from "../middleware/ip.ts";
 import { assertInitiativeIdentity } from "../lib/initiative-identity.ts";
 import { jsonBody, s } from "../lib/body.ts";
-import { requireAuth } from "../middleware/auth.ts";
 import { type CommentJson, commentJson } from "../lib/json.ts";
 import { capped } from "../lib/validate.ts";
 import { assertEthNameOwned } from "../services/names.ts";
@@ -17,7 +16,8 @@ import {
   storedRoles,
   voteEligible,
 } from "../services/roles.ts";
-import type { Comment } from "../db/types.ts";
+import type { Comment, Initiative } from "../db/types.ts";
+import { isPrivate, previewLock } from "../lib/preview-lock.ts";
 import { COMMENT_BODY_MAX } from "../config.ts";
 import { screenFields } from "../services/ai.ts";
 import { COMMENT_NAME_MAX } from "../../shared/comments.ts";
@@ -36,6 +36,7 @@ export function sortEntries<
 export function commentRoutes(deps: Deps) {
   const r = new Hono<Vars>();
   const { db } = deps;
+  const lock = previewLock(deps);
   const rolesFor = (address: string, rfpId: string, isAdmin: boolean, withBadge = true) =>
     commentRoles(deps, address, rfpId, withBadge).then((roles) =>
       isAdmin && !roles.includes("ADMIN") ? ["ADMIN", ...roles] : roles
@@ -46,20 +47,38 @@ export function commentRoutes(deps: Deps) {
     if (out.error) deps.log(`AI screen failed, comment held: ${out.error}`);
     return out;
   };
-  const listed = async (slug: string) => {
-    const initiative = await db.initiatives.bySlug(slug);
-    if (!initiative || !["approved", "archived"].includes(initiative.status)) {
+  /** One whose comments show: public, or a private raise for whoever may read it. */
+  const listed = async (c: Context<Vars>) => {
+    const initiative = await db.initiatives.bySlug(c.req.param("slug")!);
+    if (!initiative) throw new HttpError(404, "not found");
+    await lock.assertCanRead(c.req.raw, initiative, c.var.user);
+    if (!isPrivate(initiative) && !["approved", "archived"].includes(initiative.status)) {
       throw new HttpError(404, "not found");
     }
     return initiative;
+  };
+  /** Feedback given while the raise was private: once it isn't, for admins only. */
+  const hidden = (c: Context<Vars>, initiative: Initiative, row: Comment) =>
+    Boolean(row.feedback) && !isPrivate(initiative) && !c.var.user?.isAdmin;
+  const shownComments = async (c: Context<Vars>, initiative: Initiative) =>
+    (await db.comments.forInitiative(initiative.id)).filter((row) => !hidden(c, initiative, row));
+  /** A published comment the viewer may read, and its initiative; else 401 or 404. */
+  const readable = async (c: Context<Vars>) => {
+    const row = await db.comments.get(c.req.param("id")!);
+    if (!row || row.status !== "published") throw new HttpError(404, "not found");
+    const initiative = await db.initiatives.get(row.rfpId);
+    if (!initiative) throw new HttpError(404, "not found");
+    await lock.assertCanRead(c.req.raw, initiative, c.var.user);
+    if (hidden(c, initiative, row)) throw new HttpError(404, "not found");
+    return { row, initiative };
   };
 
   r.get("/initiatives/:slug/comments", async (c) => {
     if (!(await db.rateLimit("cml:" + requireClientIp(c), 60, 60))) {
       throw new HttpError(429, "slow down");
     }
-    const initiative = await listed(c.req.param("slug"));
-    const rows = await db.comments.forInitiative(initiative.id);
+    const initiative = await listed(c);
+    const rows = await shownComments(c, initiative);
     const user = c.var.user;
     // No chain here: what the badge adds comes from /comments/experts.
     let myVotes: Record<string, number> = {};
@@ -97,8 +116,8 @@ export function commentRoutes(deps: Deps) {
     if (!(await db.rateLimit("cex:" + requireClientIp(c), 60, 60))) {
       throw new HttpError(429, "slow down");
     }
-    const initiative = await listed(c.req.param("slug"));
-    const rows = await db.comments.forInitiative(initiative.id);
+    const initiative = await listed(c);
+    const rows = await shownComments(c, initiative);
     const user = c.var.user;
     const [experts, viewerCanVote] = await Promise.all([
       badgeHolders(deps.chain, rows.map((row) => row.address)),
@@ -119,8 +138,10 @@ export function commentRoutes(deps: Deps) {
       "email",
     ]);
     if (!initiative) throw new HttpError(404, "not found");
+    await lock.assertCanRead(c.req.raw, initiative, c.var.user);
     await assertInitiativeIdentity(db, c.req.param("slug"), initiative, body.initiativeId);
-    if (initiative.status !== "approved") throw new HttpError(404, "not found");
+    const feedback = isPrivate(initiative) && initiative.status === "pending";
+    if (initiative.status !== "approved" && !feedback) throw new HttpError(404, "not found");
     // honeypot: accept and discard silently
     if (s(body.website)) return c.json({ status: "published", id: "", claimToken: "" });
     // Older browser bundles send these fixed defaults. They cannot create
@@ -150,7 +171,8 @@ export function commentRoutes(deps: Deps) {
     }
     const roles = await rolesFor(address, initiative.id, Boolean(user?.isAdmin));
     const fastLane = roles.some((x) => ROLE_FAST_LANE.has(x));
-    const screened = fastLane ? null : await screen("other", "", text, name);
+    // Feedback on a private raise stays here: the AI screen is another company's.
+    const screened = fastLane || feedback ? null : await screen("other", "", text, name);
     const status = screened?.status ?? "published";
     if (screened && status === "discarded") {
       deps.log(
@@ -171,7 +193,10 @@ export function commentRoutes(deps: Deps) {
       address,
       roles: storedRoles(roles),
       status,
-      ...(screened ? screenFields(screened, deps.now()) : { aiSummary: "role fast-lane" }),
+      ...(screened ? screenFields(screened, deps.now()) : {
+        aiSummary: feedback ? "private feedback" : "role fast-lane",
+      }),
+      ...(feedback ? { feedback } : {}),
     }, startVote);
     return c.json({
       status,
@@ -225,15 +250,15 @@ export function commentRoutes(deps: Deps) {
     return c.json({ claimToken: row.claimToken, expiresAt: row.claimExpiresAt });
   });
 
-  r.post("/comments/:id/vote", requireAuth, async (c) => {
-    const user = c.var.user!;
+  r.post("/comments/:id/vote", async (c) => {
+    // Before the sign-in: a private raise's comment answers as its page does.
+    const { row } = await readable(c);
+    const user = c.var.user;
+    if (!user) throw new HttpError(401, "sign in with your wallet first");
     if (!(await db.rateLimit("cvote:" + user.address.toLowerCase(), 30, 3600))) {
       throw new HttpError(429, "too many votes, slow down");
     }
-    const row = await db.comments.get(c.req.param("id"));
-    if (!row || row.status !== "published" || row.parentId) {
-      throw new HttpError(404, "not found");
-    }
+    if (row.parentId) throw new HttpError(404, "not found");
     const body = await jsonBody(c, ["dir"]);
     const dir = s(body.dir, 10) || "up";
     if (dir !== "up" && dir !== "down") throw new HttpError(400, "bad vote direction");
@@ -252,8 +277,7 @@ export function commentRoutes(deps: Deps) {
     if (!(await db.rateLimit("crep:" + requireClientIp(c), 10, 86400))) {
       throw new HttpError(429, "too many reports today");
     }
-    const row = await db.comments.get(c.req.param("id"));
-    if (!row || row.status !== "published") throw new HttpError(404, "not found");
+    const { row } = await readable(c);
     await db.comments.addReport(row.id);
     return c.json({ ok: true });
   });
@@ -264,10 +288,10 @@ export function commentRoutes(deps: Deps) {
    * may be held, with a private claim token so the author can see them. */
   r.post("/comments/:id/reply", async (c) => {
     const user = c.var.user;
-    const parent = await db.comments.get(c.req.param("id"));
-    if (!parent || parent.status !== "published" || parent.parentId) {
-      throw new HttpError(404, "not found");
-    }
+    const { row: parent, initiative } = await readable(c);
+    if (parent.parentId) throw new HttpError(404, "not found");
+    // A reply to feedback is feedback too, whoever writes it and whenever.
+    const feedback = parent.feedback || isPrivate(initiative);
     const body = await jsonBody(c, ["body", "name"]);
     const text = s(body.body, COMMENT_BODY_MAX + 1);
     if (!text || text.length > COMMENT_BODY_MAX) {
@@ -288,7 +312,9 @@ export function commentRoutes(deps: Deps) {
     }
     const roles = user ? await rolesFor(user.address, parent.rfpId, user.isAdmin) : [];
     const fastLane = roles.some((x) => ROLE_FAST_LANE.has(x));
-    const screened = fastLane ? null : await screen(parent.type, parent.topic, text, name);
+    const screened = fastLane || feedback
+      ? null
+      : await screen(parent.type, parent.topic, text, name);
     const status = screened?.status ?? "published";
     if (screened && status === "discarded") {
       deps.log(`reply discarded by AI screen (comment ${parent.id}): ${screened.summary}`);
@@ -312,7 +338,10 @@ export function commentRoutes(deps: Deps) {
       address,
       roles: storedRoles(roles),
       status,
-      ...(screened ? screenFields(screened, deps.now()) : { aiSummary: "role fast-lane" }),
+      ...(screened ? screenFields(screened, deps.now()) : {
+        aiSummary: feedback ? "private feedback" : "role fast-lane",
+      }),
+      ...(feedback ? { feedback: true as const } : {}),
     });
     let answered = parent.answered;
     if (fastLane && parent.type === "question" && !parent.answered) {
@@ -328,7 +357,7 @@ export function commentRoutes(deps: Deps) {
           liveRoles(
             await deps.admins.set(),
             address,
-            await db.initiatives.get(parent.rfpId),
+            initiative,
             roles.includes("EXPERT"),
           ),
         )

@@ -8,6 +8,7 @@ import { Hono } from "hono";
 import type { Deps, Vars } from "../middleware/context.ts";
 import { HttpError } from "../lib/errors.ts";
 import { requireAdmin, requireRecentAuth } from "../middleware/auth.ts";
+import { isPrivate } from "../lib/preview-lock.ts";
 import { initiativeMarkdown } from "../services/markdown.ts";
 import { feedFrontMatter } from "../services/feed.ts";
 import { type FeedCache, feedResponse } from "./feeds.ts";
@@ -36,7 +37,9 @@ export function markdownRoutes({ db, now }: Deps, feeds?: FeedCache) {
   r.get(MARKDOWN_PATHS.public, async (c) => {
     const slug = c.req.param("file").slice(0, -3);
     const initiative = await db.initiatives.bySlug(slug);
-    if (!initiative || !["approved", "archived"].includes(initiative.status)) {
+    if (
+      !initiative || !["approved", "archived"].includes(initiative.status) || isPrivate(initiative)
+    ) {
       throw new HttpError(404, "not found");
     }
     const entry = initiative.status === "approved" && feeds

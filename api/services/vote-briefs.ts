@@ -101,12 +101,13 @@ export async function writeBrief(
 /** An admin approved the initiative, accepted an edit, or edited it live: rewrite its
  * bullets without holding up the response (one model call, ~10 s), unless they already
  * stand for its text. A failure is logged;
- * the admin's initiative page shows the bullets out of date, with Rewrite summary. */
+ * the admin's initiative page shows the bullets out of date, with Rewrite summary. A raise is
+ * never in a vote: it has no card to write. */
 export function rewriteBriefSoon(
   deps: Pick<Deps, "db" | "ai" | "now" | "log" | "background">,
-  id: string,
+  { id, type }: Pick<Initiative, "id" | "type">,
 ): void {
-  if (!deps.ai.enabled) return;
+  if (!deps.ai.enabled || type === "raise") return;
   // Nothing to do when they already stand for this text (a retag, an approval again).
   const work = briefFor(deps, id).then((b) => b.current ? undefined : writeBrief(deps, id)).catch((
     e,

@@ -127,6 +127,16 @@ egress policy and request/resource limits.
   by changing the evidence model; it does not claim cryptographic donor consent or establish ASVS
   compliance. See `docs/donation-checkbox-evidence.md` for the residual spoofing risk and validation
   criteria.
+- **A raise is private until it is approved** (`lib/preview-lock.ts`). Everyone but the admins and its
+  proposer needs its one shared password: `POST /api/initiatives/:slug/unlock` answers with a signed
+  HttpOnly cookie for that raise (30 days). Without it, every read by slug or id answers 401 with
+  `code: "private"` and nothing else, and no list or feed names it. The hash is under `["secret", …]`,
+  out of backups; with none set only the team gets in, and a new password ends all access. Wrong
+  tries are limited to 10 an hour per IP and 100 per raise. Comments made meanwhile are marked
+  `feedback`: published at once, never sent to the AI screen, and for admins only after approval. The
+  public history starts with the text first approved (`approvedRevision`); the drafts before it are
+  for admins only. A new route that reads an initiative by slug or id must ask `assertCanRead`, and
+  one that serves revisions `publicFrom`. `X-Session-Ignore: 1` makes a read ignore the session.
 - **Uploads go to Pinata** (backer logos, profile pictures); only the CID is stored. Set
   `PINATA_JWT`; until then uploads answer 503.
 - **Initiatives are structured** (submission redesign, Sep 2026): the text of a row is `sections`

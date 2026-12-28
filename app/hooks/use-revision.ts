@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { sessionKey, useSession } from "~/context/session";
 import { api, ApiError } from "~/lib/api";
 import type { Revision } from "~/lib/api-types";
+import { publicRead } from "~/lib/private-read";
 
 export const revisionKey = (slug: string, n: number) => ["revision", slug, n] as const;
 
@@ -18,20 +19,21 @@ export function useRevision(slug: string, n: number | null) {
     staleTime: 0,
     refetchOnWindowFocus: true,
     queryFn: ({ signal }) =>
-      api<{ revision: Revision }>(
-        `/api/initiatives/${encodeURIComponent(slug)}/revisions/${n}`,
-        { signal, anonymous: !who },
-      ).then((r) => r.revision).catch((error) => {
-        if (
-          !signal.aborted && error instanceof ApiError && [401, 403, 404].includes(error.status)
-        ) {
-          // A failed background refetch normally retains old data. An access denial must erase it.
-          qc.getQueryCache().find({ queryKey: key, exact: true })?.setState({
-            data: undefined,
-            dataUpdatedAt: 0,
-          });
-        }
-        throw error;
-      }),
+      publicRead(!who, (as) =>
+        api<{ revision: Revision }>(
+          `/api/initiatives/${encodeURIComponent(slug)}/revisions/${n}`,
+          { signal, ...as },
+        )).then((r) => r.revision).catch((error) => {
+          if (
+            !signal.aborted && error instanceof ApiError && [401, 403, 404].includes(error.status)
+          ) {
+            // A failed background refetch normally retains old data. An access denial must erase it.
+            qc.getQueryCache().find({ queryKey: key, exact: true })?.setState({
+              data: undefined,
+              dataUpdatedAt: 0,
+            });
+          }
+          throw error;
+        }),
   });
 }

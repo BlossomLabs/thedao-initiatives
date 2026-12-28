@@ -1,4 +1,5 @@
 import { api } from "./api";
+import type { InitiativePage } from "./api-types";
 import type { SavedDraft } from "@shared/draft/autosave";
 import type { QueryClient } from "@tanstack/react-query";
 
@@ -33,6 +34,12 @@ export function cancelPrivateDrafts() {
 let cacheGeneration = 0;
 export const privateCacheGeneration = () => cacheGeneration;
 
+/** A raise's page before it is approved (api/lib/preview-lock.ts `isPrivate`). */
+const isPrivatePage = (data: unknown): boolean => {
+  const r = (data as InitiativePage | undefined)?.initiative;
+  return r?.type === "raise" && !r.approvedAt;
+};
+
 /** ASVS-12: erase credentials' cached data before another viewer can observe it. */
 export function clearPrivateQueries(qc: QueryClient) {
   cacheGeneration++;
@@ -43,15 +50,18 @@ export function clearPrivateQueries(qc: QueryClient) {
     "revision",
     "sessions",
     "comments",
+    "comment-experts",
     "comments-mine",
     "watchlist",
   ]);
   const filters = {
-    predicate: (q: { queryKey: readonly unknown[] }) =>
+    predicate: (q: { queryKey: readonly unknown[]; state: { data: unknown } }) =>
       roots.has(String(q.queryKey[0])) &&
       // An initiative's page read signed out (["initiative", slug, null]) went without the
-      // cookie: it is the public page, kept so a sign-in on it doesn't blank it (#82).
-      !(q.queryKey[0] === "initiative" && q.queryKey.length === 3 && q.queryKey[2] === null),
+      // cookie: it is the public page, kept so a sign-in on it doesn't blank it (#82). A
+      // private raise's was read with one, and goes.
+      !(q.queryKey[0] === "initiative" && q.queryKey.length === 3 && q.queryKey[2] === null &&
+        !isPrivatePage(q.state.data)),
   };
   void qc.cancelQueries(filters);
   qc.removeQueries(filters);

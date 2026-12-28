@@ -8,6 +8,7 @@ import { isStars, type RatingSummary, summarize } from "../../shared/ratings.ts"
 import type { Review } from "../db/types.ts";
 import { K } from "../db/keys.ts";
 
+import { isPrivate, previewLock } from "../lib/preview-lock.ts";
 import { ownsReviewToken, reviewTokenIds } from "../chain/reviewer.ts";
 
 const WRITES_PER_MINUTE = 30;
@@ -30,6 +31,7 @@ type ReviewVars = Vars & { Variables: { reviewTokenIds: string[] } };
 export function reviewRoutes(deps: Deps) {
   const r = new Hono<ReviewVars>();
   const { db } = deps;
+  const lock = previewLock(deps);
 
   const tokenIdsFor = async (address: string) => {
     try {
@@ -71,9 +73,12 @@ export function reviewRoutes(deps: Deps) {
     await next();
   };
 
-  const initiativeOr404 = async (id: string) => {
-    const initiative = await db.initiatives.get(id);
-    if (!initiative || !["approved", "archived"].includes(initiative.status)) {
+  /** On the board or archived, or a private raise for whoever may read it (it has none yet). */
+  const initiativeOr404 = async (c: Context<ReviewVars>) => {
+    const initiative = await db.initiatives.get(c.req.param("id")!);
+    if (!initiative) throw new HttpError(404, "not found");
+    await lock.assertCanRead(c.req.raw, initiative, c.var.user);
+    if (!isPrivate(initiative) && !["approved", "archived"].includes(initiative.status)) {
       throw new HttpError(404, "not found");
     }
     return initiative;
@@ -99,7 +104,9 @@ export function reviewRoutes(deps: Deps) {
       db.initiatives.cards("approved"),
       db.initiatives.cards("archived"),
     ]);
-    const onBoard = new Set([...approved, ...archived].map((r) => r.id));
+    const onBoard = new Set(
+      [...approved, ...archived].filter((r) => !isPrivate(r)).map((r) => r.id),
+    );
     const out: Record<string, RatingSummary> = {};
     for (const [id, list] of ratings) {
       if (onBoard.has(id)) out[id] = summarize(list, c.req.query("tokenId"));
@@ -109,7 +116,7 @@ export function reviewRoutes(deps: Deps) {
 
   /** One initiative's reviews, oldest first, and its summary. */
   r.get("/initiatives/:id/reviews", async (c) => {
-    const initiative = await initiativeOr404(c.req.param("id"));
+    const initiative = await initiativeOr404(c);
     const [rows, ratings] = await Promise.all([
       db.reviews.forInitiative(initiative.id),
       db.reviews.ratingsFor(initiative.id),
@@ -129,7 +136,7 @@ export function reviewRoutes(deps: Deps) {
     if (!(await db.rateLimit("review:" + address.toLowerCase(), WRITES_PER_MINUTE, 60))) {
       throw new HttpError(429, "slow down");
     }
-    const initiative = await initiativeOr404(c.req.param("id"));
+    const initiative = await initiativeOr404(c);
     if (initiative.status !== "approved") {
       throw new HttpError(400, "only initiatives on the board can be rated");
     }
@@ -164,7 +171,7 @@ export function reviewRoutes(deps: Deps) {
 
   /** Only the author deletes a review; their previous one then counts again. */
   r.delete("/initiatives/:id/reviews/:reviewId", requireAuth, requireHolder, async (c) => {
-    const initiative = await initiativeOr404(c.req.param("id"));
+    const initiative = await initiativeOr404(c);
     const ok = await db.reviews.remove(
       initiative.id,
       c.req.param("reviewId"),

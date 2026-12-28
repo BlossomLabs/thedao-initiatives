@@ -26,6 +26,7 @@ import Links from "~/components/initiative/Links";
 import { DiffBlock, type ViewMode } from "~/components/initiative/RevisionBar";
 import CommentsClosed from "~/components/comments/CommentsClosed";
 import CommentsSection from "~/components/comments/CommentsSection";
+import PasswordGate from "~/components/raise/PasswordGate";
 import Identity from "~/components/wallet/Identity";
 import { initiativeKey, useInitiative } from "~/hooks/use-initiative";
 import { useRevision } from "~/hooks/use-revision";
@@ -55,7 +56,7 @@ export function meta() {
 
 export default function Initiative() {
   const slug = (useParams().slug ?? "").toLowerCase();
-  const { data: page, isLoading, error, refetch, isPlaceholderData, isUpdatingLedger } =
+  const { data: page, isLoading, error, locked, refetch, isPlaceholderData, isUpdatingLedger } =
     useInitiative(slug);
   const qc = useQueryClient();
 
@@ -91,8 +92,12 @@ export default function Initiative() {
   const prev = useRevision(slug, mode === "changes" && prevMeta ? prevMeta.n : null);
 
   useEffect(() => {
-    if (page) document.title = `${page.initiative.title} · ${SITE_NAME}`;
-  }, [page]);
+    if (locked) document.title = `Private proposal · ${SITE_NAME}`;
+    else if (page) document.title = `${page.initiative.title} · ${SITE_NAME}`;
+  }, [page, locked]);
+
+  // Also over a page already read: its password changed since.
+  if (locked) return <PasswordGate key={slug} slug={slug} onOpen={refetch} />;
 
   if (error instanceof ApiError && error.status === 404) {
     // At the root any address may be meant, not only an initiative's.
@@ -124,6 +129,10 @@ export default function Initiative() {
   }
   if (isLoading || !page) return <PageSkeleton />;
   const r = page.initiative;
+  // A raise waiting for approval is private, and open for feedback.
+  const feedback = r.type === "raise" && r.status === "pending";
+  // Archived before anyone approved it: still private, so no public record.
+  const neverPublic = r.type === "raise" && !r.approvedAt;
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: initiativeKey(slug) });
     void qc.invalidateQueries({ queryKey: ["board"] });
@@ -184,8 +193,9 @@ export default function Initiative() {
               This initiative is archived.
             </p>
             <p className="m-0 text-[13.5px] leading-relaxed text-white/72">
-              It is no longer raising funds and is not on the board. The page stays as a record: the
-              funding below is final.
+              {neverPublic
+                ? "It was never approved and is not on the board. Only people with the password can read it."
+                : "It is no longer raising funds and is not on the board. The page stays as a record: the funding below is final."}
             </p>
           </div>
         </div>
@@ -217,7 +227,9 @@ export default function Initiative() {
         {r.status === "pending" && (
           <span
             className="chip chip-badge st-pending"
-            title="Anyone with the link can read it; it is not listed until it is approved"
+            title={feedback
+              ? "Only people with the password can read it until it is approved"
+              : "Anyone with the link can read it; it is not listed until it is approved"}
           >
             pending review
           </span>
@@ -336,13 +348,14 @@ export default function Initiative() {
               </>
             )}
           {!isPlaceholderData && hasDraft(r) && <RulesPanel r={r} />}
-          {r.status === "approved" || r.status === "archived"
+          {r.status === "approved" || r.status === "archived" || feedback
             ? (
               <CommentsSection
                 key={r.id}
                 initiativeId={r.id}
                 slug={r.slug}
-                open={r.status === "approved"}
+                open={r.status === "approved" || feedback}
+                feedback={feedback}
               />
             )
             : <CommentsClosed status={r.status} />}
@@ -368,7 +381,9 @@ export default function Initiative() {
                 <span>on {dt(r.createdAt)}</span>
               </>
             )}
-            {(r.status === "approved" || r.status === "archived") && <MarkdownLink slug={r.slug} />}
+            {(r.status === "approved" || (r.status === "archived" && !neverPublic)) && (
+              <MarkdownLink slug={r.slug} />
+            )}
           </p>
         </div>
         <SideCards

@@ -1176,7 +1176,7 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
         throw new HttpError(409, "That edit is no longer waiting for review.");
       }
       // Accepted: the live text changed, the vote card's bullets follow.
-      if (verdict === "accept") rewriteBriefSoon(deps, initiative.id);
+      if (verdict === "accept") rewriteBriefSoon(deps, initiative);
       return c.json({
         initiative: adminInitiative(
           done.initiative,
@@ -1257,7 +1257,7 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
     const next = await applyStatus(initiative, action);
     // Approved: the model writes its vote card's bullets. (A bulk approve leaves that to
     // the page, one request per initiative.)
-    if (action === "approve") rewriteBriefSoon(deps, next.id);
+    if (action === "approve") rewriteBriefSoon(deps, next);
     return c.json({
       initiative: adminInitiative(next, canReadPrivateFields(next, c.var.user, deps.now())),
     });

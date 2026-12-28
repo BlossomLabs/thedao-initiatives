@@ -28,7 +28,10 @@ export function sessionLoader(
     const token = /^Bearer\s+(.+)$/i.exec(h)?.[1]?.trim() ||
       readSessionCookie(c.req.raw);
     c.set("token", token);
-    if ((c.req.method === "GET" || c.req.method === "HEAD") && PUBLIC_READS.test(c.req.path)) {
+    const isRead = c.req.method === "GET" || c.req.method === "HEAD";
+    // A signed-out page reading a private raise needs its other cookies, never a session
+    // left behind by an offline logout (app/lib/private-read.ts).
+    if (isRead && (c.req.header("X-Session-Ignore") || PUBLIC_READS.test(c.req.path))) {
       c.set("user", null);
       return await next();
     }

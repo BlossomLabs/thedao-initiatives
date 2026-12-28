@@ -28,7 +28,8 @@ export interface SiteLock {
 }
 
 const enc = new TextEncoder();
-function same(a: string, b: string): boolean {
+/** Equal, compared in constant time for one length. */
+export function same(a: string, b: string): boolean {
   const x = enc.encode(a), y = enc.encode(b);
   if (x.length !== y.length) return false;
   let d = 0;

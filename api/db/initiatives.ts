@@ -239,6 +239,7 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
         createdAt: t,
         approvedAt: fields.approvedAt ?? (status === "approved" ? t : null),
       };
+      if (initiative.type === "raise" && initiative.approvedAt) initiative.approvedRevision = 1;
       for (let retry = 0; retry < 8; retry++) {
         const index = await kv.get<string>(K.initiativeBySlug(s));
         const owner = index.value ? await kv.get<Initiative>(K.initiative(index.value)) : null;
@@ -382,6 +383,9 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
         slug,
         status: "approved",
         approvedAt: old.approvedAt ?? now(),
+        ...(old.type === "raise" && !old.approvedAt
+          ? { approvedRevision: Math.max(1, old.revision ?? 0) }
+          : {}),
         safeDeploymentKey: old.safeDeploymentKey ?? old.slug,
       };
       const op = kv.atomic().check(cur, index).set(K.initiative(id), next)

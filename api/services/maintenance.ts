@@ -27,7 +27,8 @@ export interface MaintenanceState {
 const OFF: MaintenanceState = { on: false, by: "", at: 0, note: "" };
 
 /** Writes that stay open: sign-in/out and session management, the toggle
- * itself, backup and restore, and the two reads the API takes as POST. */
+ * itself, backup and restore, and the reads the API takes as POST (a private raise's
+ * password is one: it opens the page and changes nothing). */
 export const maintenanceAllows = (path: string): boolean =>
   path.startsWith("/api/auth/") ||
   path === "/api/admin/maintenance" ||
@@ -35,7 +36,8 @@ export const maintenanceAllows = (path: string): boolean =>
   path === "/api/admin/backup" ||
   path === "/api/admin/restore" ||
   path === "/api/comments/mine" ||
-  path === "/api/ai-search";
+  path === "/api/ai-search" ||
+  /^\/api\/initiatives\/[^/]+\/unlock$/.test(path);
 
 export function createMaintenance(db: Db, now: () => number) {
   let cache: { state: MaintenanceState; at: number } | null = null;

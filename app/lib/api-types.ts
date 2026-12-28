@@ -516,7 +516,6 @@ export type AdminTodoRow = CardInitiative & {
   needsSafe?: boolean;
 };
 
-/** GET /api/admin/todo: the dashboard's first paint, KV only. */
 /** Money that may be in a raise's total twice (api/services/raise-money.ts): a recorded donation
  * about as large as an open pledge, one still being checked, or what the Safe has more than
  * the recorded donations. `id` goes back with the decision, to say it was seen. */
@@ -546,6 +545,7 @@ export interface AdminTodoRaise {
   state: RaiseState;
 }
 
+/** GET /api/admin/todo: the dashboard's first paint, KV only. */
 export interface AdminTodo {
   /** Pending submissions, oldest first. */
   submissions: AdminTodoRow[];

@@ -1,3 +1,4 @@
+import { minimumOf } from "@shared/raise";
 import Backers from "~/components/initiative/Backers";
 import { DiffBlock } from "~/components/initiative/RevisionBar";
 import SectionHeading from "~/components/layout/SectionHeading";
@@ -5,14 +6,15 @@ import Markdown from "~/components/Markdown";
 import InitiativeVideo from "~/components/ui/InitiativeVideo";
 import Skeleton from "~/components/ui/Skeleton";
 import type { InitiativePage, RevisionText } from "~/lib/api-types";
+import { usdShort } from "~/lib/format";
 import { changed, type TextDiff } from "~/lib/revision-diff";
-import BudgetGroups from "./BudgetGroups";
+import BudgetTable from "./BudgetTable";
 import Questions from "./Questions";
 import RaiseProgress from "./RaiseProgress";
 
 /**
  * A raise's page: this column and its cards (RaiseCards). On phones both columns give up
- * their boxes and their parts share one order: progress, Pledge, the text, Donate,
+ * their boxes and their parts share one order: progress, the text, Pledge, Donate,
  * comments and donations, the other cards.
  */
 export const RAISE_LAYOUT =
@@ -32,6 +34,7 @@ export default function RaiseMain(
 ) {
   const r = page.initiative;
   const { raiseBody: body } = text;
+  const minimum = page.raise && usdShort(minimumOf(page.raise));
   return (
     <div className="min-w-0 max-[960px]:contents">
       <div className="min-w-0 max-[960px]:order-1">
@@ -45,9 +48,9 @@ export default function RaiseMain(
               status={r.status}
             />
           )
-          : <Skeleton className="h-[290px] rounded-[20px]" />}
+          : <Skeleton className="h-[220px] rounded-[18px]" />}
       </div>
-      <div className="min-w-0 max-[960px]:order-3">
+      <div className="min-w-0 max-[960px]:order-2">
         {r.videos?.length > 0 && (
           <div className="mt-6">
             <InitiativeVideo r={r} />
@@ -72,10 +75,16 @@ export default function RaiseMain(
             <>
               <SectionHeading>Summary</SectionHeading>
               <Markdown text={body.intro} />
-              <SectionHeading>What your money pays for</SectionHeading>
-              <BudgetGroups budget={body.budget} note={body.budgetNote} />
               <SectionHeading>Why fund this</SectionHeading>
               <Markdown text={body.why} />
+              <SectionHeading>What we're funding</SectionHeading>
+              <BudgetTable budget={body.budget} beyond={body.beyond} minimum={minimum} />
+              {body.budgetNote && (
+                <Markdown
+                  text={body.budgetNote}
+                  className="mt-2.5 text-[13px] leading-[1.5] [&>:last-child]:mb-0"
+                />
+              )}
               <SectionHeading>How it works</SectionHeading>
               <Markdown text={body.how} className="md-steps" />
               <SectionHeading>Questions</SectionHeading>
@@ -89,7 +98,7 @@ export default function RaiseMain(
             </>
           )}
       </div>
-      <div className="min-w-0 max-[960px]:order-5">{children}</div>
+      <div className="min-w-0 max-[960px]:order-4">{children}</div>
     </div>
   );
 }

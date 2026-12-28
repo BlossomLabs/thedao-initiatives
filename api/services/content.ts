@@ -16,6 +16,7 @@ import type { InitiativeStatus, InitiativeType } from "../db/types.ts";
 import { isAddress, toChecksum } from "../chain/address.ts";
 import { readCategories } from "../../shared/categories.ts";
 import { marksError, type Raise } from "../../shared/raise.ts";
+import { avoidedWords } from "../../shared/raise-words.ts";
 import {
   type BudgetTag,
   parseRaiseBody,
@@ -191,6 +192,8 @@ const RAISE_KEYS = new Set([
   "closes",
   "safe",
   "draft",
+  "goal_note",
+  "goal_note_reached",
   "pledge_note",
   "pledge_note_reached",
   "donate_note",
@@ -212,6 +215,8 @@ const RAISE_EXPORT_KEYS = new Set([
   "closed_at",
   "pledge_note_now",
   "donate_note_now",
+  "goal_note_when",
+  "goal_note_reached_when",
   "pledge_note_when",
   "pledge_note_reached_when",
   "donate_note_when",
@@ -282,6 +287,8 @@ function parseRaiseFields(fields: Record<string, string>, body: string) {
     closesAt: parseCloses(fields.closes ?? ""),
     draft: note("draft"),
     notes: {
+      goal: note("goal_note"),
+      goalReached: note("goal_note_reached"),
       pledge: note("pledge_note"),
       pledgeReached: note("pledge_note_reached"),
       donate: note("donate_note"),
@@ -418,6 +425,8 @@ export interface SyncResult {
   errors: string[];
   /** On the ballot: their goal, type and affiliations stayed as they were (#149). */
   kept: string[];
+  /** Raises whose text has a word the site avoids: synced all the same. */
+  warnings: string[];
 }
 
 /**
@@ -556,7 +565,14 @@ async function syncStaged(
   audit: <T>(name: string, run: () => Promise<T>) => Promise<T>,
   round: VoteManifest | undefined,
 ): Promise<SyncResult> {
-  const out: SyncResult = { created: 0, updated: 0, backers: 0, errors: [], kept: [] };
+  const out: SyncResult = {
+    created: 0,
+    updated: 0,
+    backers: 0,
+    errors: [],
+    kept: [],
+    warnings: [],
+  };
   for (const f of [...files].sort((a, b) => a.name.localeCompare(b.name))) {
     if (!f.name.endsWith(".md") || f.name === "README.md") continue;
     const slug = slugFromFilename(f.name);
@@ -565,6 +581,10 @@ async function syncStaged(
         if (!slug) throw new Error("filename makes an empty slug");
         const fields = parseInitiativeFile(f.text);
         if (fields.raiseBody) {
+          const words = avoidedWords(f.text);
+          if (words.length) {
+            out.warnings.push(`${f.name}: words the site avoids for a raise: ${words.join(", ")}`);
+          }
           const stored = await db.initiatives.bySourceSlug(slug);
           fields.raiseBody = await withTagLogos(
             fields.raiseBody,

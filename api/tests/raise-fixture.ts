@@ -22,6 +22,8 @@ marks:
 closes: 2028-03-20 18:00 UTC
 safe: ${SAFE}
 draft: Two harbour masters are still on holiday.
+goal_note: One million lights the first lamp.
+goal_note_reached: The first lamp is lit, on to the next harbour.
 pledge_note: Sign today, bring coins when the lamps arrive.
 pledge_note_reached: The lamps are ordered: send your coins this month.
 donate_note: Coins go in the box now. A small box buys candles.
@@ -34,7 +36,12 @@ Every harbour on the coast needs a new lamp before winter.
 
 The first million buys lamps, the rest [spare parts](https://lamps.example/parts).
 
-## What your money pays for
+## Why fund this
+
+- **Winter is close.** The old lamps [won't last](https://lamps.example/old).
+- **Sailors get lost.** One dark harbour is enough for a wreck.
+
+## What we're funding
 
 ### Harbour crews | $120,000 to $700,000 | each
 
@@ -64,14 +71,13 @@ Tags: Blue Gull
 
 Wicks, glass and a very long ladder.
 
+### Lamp oil for later | above the minimum
+
+The **harbour masters** look after it.
+
 ### Note
 
 Ladders are shared between harbours.
-
-## Why fund this
-
-- **Winter is close.** The old lamps [won't last](https://lamps.example/old).
-- **Sailors get lost.** One dark harbour is enough for a wreck.
 
 ## How it works
 
@@ -101,6 +107,8 @@ export const RAISE: Raise = {
   closesAt: Date.UTC(2028, 2, 20, 18) / 1000,
   draft: "Two harbour masters are still on holiday.",
   notes: {
+    goal: "One million lights the first lamp.",
+    goalReached: "The first lamp is lit, on to the next harbour.",
     pledge: "Sign today, bring coins when the lamps arrive.",
     pledgeReached: "The lamps are ordered: send your coins this month.",
     donate: "Coins go in the box now. A small box buys candles.",

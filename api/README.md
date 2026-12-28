@@ -504,14 +504,16 @@ drops the memory in its isolate and the KV copy for everyone; another isolate's 
 5 minutes behind.
 
 `initiatives.json` is at schema version 4 (`api/services/feed-schema.ts`). A raise has its own fields
-there: `marks`, `closesAt`, `state`, `pledgeNote`, `donateNote`, `budget`, `budgetNote` and
-`questions`. Its `goalUsd` is its
+there: `marks`, `closesAt`, `state`, `pledgeNote`, `donateNote`, `budget`, `budgetNote`,
+`beyond` and `questions`. Its `goalUsd` is its
 maximum, its `status` is `open`, or `closed` once it takes no more money, and its amounts are rounded
 down. No other type has these fields. `totals.raises` counts them; `totals.goalUsd` leaves their
 maximums out, and `totals.raisedUsd` has their money.
 
 A raise's `.md` holds what its content file has (`api/services/markdown.ts`), so the sync reads it
 again once it has a `status: pending` line. The draft's banner is only in the admins' export.
+The sync's answer lists in `warnings` the words of `shared/raise-words.ts` a raise's file has; it is
+synced all the same.
 
 ## Scripts
 

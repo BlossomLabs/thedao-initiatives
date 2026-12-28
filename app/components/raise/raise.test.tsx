@@ -17,10 +17,9 @@ import { structuredRow } from "../../../test/fixtures";
 import type { Initiative as Row, InitiativePage, PageRaise, Summary } from "~/lib/api-types";
 import { diffRevisions } from "~/lib/revision-diff";
 import Initiative from "~/routes/initiative";
-import BudgetGroups from "./BudgetGroups";
+import BudgetTable from "./BudgetTable";
 import Questions from "./Questions";
 import RaiseProgress from "./RaiseProgress";
-import StageBar from "./StageBar";
 import { CELEBRATE_MS, FILL_MS, useGoalCelebration } from "./useGoalCelebration";
 
 const confetti = vi.hoisted(() => vi.fn());
@@ -83,6 +82,8 @@ const RAISE: PageRaise = {
   closesAt: CLOSES,
   draft: "Two harbour masters are still on holiday.",
   notes: {
+    goal: "One million lights the first lamp.",
+    goalReached: "The first lamp is lit, on to the next harbour.",
     pledge: "Sign today, bring coins when the lamps arrive.",
     pledgeReached: "The lamps are ordered: send your coins this month.",
     donate: "Coins go in the box now. A small box buys candles.",
@@ -126,6 +127,7 @@ const BODY: RaiseBody = {
     },
   ],
   budgetNote: "Ladders are shared between harbours.",
+  beyond: [{ title: "Lamp oil for later", text: "The **harbour masters** look after it." }],
   why: "- **Winter is close.**",
   how: "1. Crews order the lamps.\n2. A keeper lights each one.",
   questions: [
@@ -190,9 +192,6 @@ const progress = (
 const settle = (ms = CELEBRATE_MS) => act(() => vi.advanceTimersByTimeAsync(ms));
 const bar = () => screen.getByRole("progressbar");
 const fill = () => bar().querySelector<HTMLElement>("[data-fill]");
-const ticks = () =>
-  [...document.querySelectorAll("[data-mark]")].filter((m) => m.querySelector("svg"))
-    .map((m) => m.textContent);
 
 /** The whole page, from a served answer. */
 async function open(raise: PageRaise, total: number, row: Partial<Row> = {}) {
@@ -256,8 +255,8 @@ it("the page has a raise's sections in order, and nothing of a grant's", async (
   expect(heads).toEqual([
     "Pledges",
     "Summary",
-    "What your money pays for",
     "Why fund this",
+    "What we're funding",
     "How it works",
     "Questions",
     "Comments",
@@ -275,37 +274,29 @@ it("the page has a raise's sections in order, and nothing of a grant's", async (
   ) expect(document.body).not.toHaveTextContent(gone);
 });
 
-it("the minimum confirmed: the next stage, its marks and the pill", async () => {
+it("the minimum confirmed: the site's bar for the next goal, when it closes, and the pill", async () => {
   render(progress(reachedRaise(), 1_100_000));
   await settle();
   expect(screen.getByText("$1,100,000")).toBeInTheDocument();
-  expect(screen.getByText("raised. Next goal: $3,000,000")).toBeInTheDocument();
+  expect(facts()).toMatch(
+    /^\$1,100,000 of \$3,000,000\$990,000 pledged by backers\$110,000 donated on-chain36\.6% of goalCloses in 50 days\$1M minimum/,
+  );
   expect(screen.getAllByRole("progressbar")).toHaveLength(1);
   expect(bar()).toHaveAccessibleName(
     "$1,100,000 raised. $1,000,000 minimum goal reached. Next goal: $3,000,000.",
   );
-  expect(bar().querySelectorAll("[data-fill]")).toHaveLength(1);
-  expect(parseFloat(fill()!.style.width)).toBeCloseTo(18.33);
-  expect([...document.querySelectorAll("[data-mark]")].map((m) => m.textContent))
-    .toEqual(["$1M", "$3M", "$6M"]);
-  expect(ticks()).toEqual(["$1M"]);
-  // One goal ahead inside the bar.
-  expect(document.querySelectorAll("[data-goal-line]")).toHaveLength(1);
-  const target = document.querySelector<HTMLElement>("[data-target]")!;
-  expect(screen.getAllByText("Our target")).toEqual([target]);
-  expect([...target.childNodes].map((n) => n.textContent)).toEqual(["", "Our target", ""]);
-  expect(target.style.getPropertyValue("--from")).toBe("50%");
+  expect(bar()).toHaveClass("bar", "bar-big");
+  expect(bar().children).toHaveLength(1);
+  expect(fill()!.style.width).toBe("36.6%");
   expect(screen.getByText("$1M minimum goal reached.")).toBeInTheDocument();
 });
 
 it("the minimum not confirmed: full, but nothing says it was reached", () => {
   render(progress(RAISE, 1_100_000));
-  expect(screen.getByText("raised of $1,000,000")).toBeInTheDocument();
+  expect(facts()).toContain("$1,100,000 of $1,000,000");
   expect(bar()).toHaveAccessibleName("$1,100,000 raised of $1,000,000.");
   expect(fill()!.style.width).toBe("100%");
-  expect(ticks()).toEqual([]);
   expect(document.body).not.toHaveTextContent("reached");
-  expect(screen.getByText("Minimum")).toBeInTheDocument();
 });
 
 it("nothing raised yet", () => {
@@ -316,8 +307,8 @@ it("nothing raised yet", () => {
 
 it.each(
   [
-    [3_000_000, "reached", "$3M target goal reached.", "raised. Next goal: $6,000,000"],
-    [6_000_000, "reached", "$6M target goal reached.", "raised. Maximum: $9,000,000"],
+    [3_000_000, "reached", "$3M target goal reached.", "of $6,000,000"],
+    [6_000_000, "reached", "$6M target goal reached.", "of $9,000,000"],
     [9_000_000, "full", "This raise reached its maximum.", "raised"],
   ] as const,
 )("at %d", async (total, state, pill, text) => {
@@ -331,10 +322,10 @@ it("a price that dips takes no goal back", async () => {
   render(progress(reachedRaise({ topMark: 1 }), 2_900_000));
   await settle();
   expect(screen.getByText("$3M target goal reached.")).toBeInTheDocument();
-  expect(ticks()).toEqual(["$1M", "$3M"]);
+  expect(facts()).toContain("$2,900,000 of $6,000,000");
 });
 
-it("the fill grows from zero on load, for another total and for another stage", async () => {
+it("the fill grows from zero on load, for another total and for another goal", async () => {
   const id = newId();
   const { rerender } = render(progress(RAISE, 400_000, id));
   const first = fill()!;
@@ -352,32 +343,32 @@ it("the fill grows from zero on load, for another total and for another stage", 
 });
 
 it.each([
-  [0, 1_100_000, ["$0", "$1MMinimum"], "18.33%"],
-  [2, 6_100_000, ["$1M", "$3M", "$6M"], "67.78%"],
+  [0, 1_100_000, "of $1,000,000", "36.6%", "of $3,000,000"],
+  [1, 3_100_000, "of $3,000,000", "51.6%", "of $6,000,000"],
+  [2, 6_100_000, "of $6,000,000", "67.7%", "of $9,000,000"],
 ])(
-  "a finished stage fills up first, then the next bar (mark %d)",
-  async (mark, total, labels, after) => {
+  "a goal just reached fills up first, then the next one's bar (mark %d)",
+  async (mark, total, goal, after, next) => {
     render(progress(reachedRaise({ topMark: mark }), total));
     const full = fill()!;
     expect(full.style.width).toBe("100%");
-    const row = [...document.querySelectorAll("[data-mark]")].map((m) => m.textContent);
-    expect(row).toEqual(labels.filter((l) => l !== "$0"));
-    expect(screen.getByText("raised")).toBeInTheDocument();
+    expect(screen.getByText(goal)).toBeInTheDocument();
+    expect(facts()).toContain("100.0% of goal");
     expect(confetti).not.toHaveBeenCalled();
     await settle(FILL_MS);
     expect(confetti).toHaveBeenCalledTimes(1);
     await settle();
     expect(fill()).not.toBe(full);
     expect(fill()!.style.width).toBe(after);
+    expect(screen.getByText(next)).toBeInTheDocument();
     expect(confetti).toHaveBeenCalledTimes(1);
   },
 );
 
-it("with reduced motion a goal has its tick and its line, and no confetti", async () => {
+it("with reduced motion a goal has its line, and no confetti", async () => {
   still = true;
   render(progress(reachedRaise(), 1_100_000));
-  await waitFor(() => expect(fill()!.style.width).toBe("18.33%"));
-  expect(ticks()).toEqual(["$1M"]);
+  await waitFor(() => expect(fill()!.style.width).toBe("36.6%"));
   expect(screen.getByText("$1M minimum goal reached.")).toBeInTheDocument();
   await settle();
   expect(confetti).not.toHaveBeenCalled();
@@ -477,20 +468,22 @@ it("a browser without storage still shows the page", async () => {
   render(progress(reachedRaise(), 1_100_000));
   await settle();
   expect(confetti).toHaveBeenCalledTimes(1);
-  expect(fill()!.style.width).toBe("18.33%");
+  expect(fill()!.style.width).toBe("36.6%");
 });
 
 const facts = () => screen.getByRole("region", { name: "Progress" }).textContent!;
 
 it("counts down in days, then in hours and minutes, and closes on time", async () => {
+  // Only this test moves the clock: a slow run must not eat the second before a day is left.
+  vi.useFakeTimers({ now: NOW });
   render(progress(RAISE, 400_000));
   const timer = screen.getByRole("timer");
-  expect(facts()).toContain("Closes in50 days");
+  expect(facts()).toContain("Closes in 50 days");
   // Not read out every second.
   expect(timer.closest('[aria-live="polite"], [role="status"]')).toBeNull();
   const date = document.querySelector("time")!;
   expect(date.dateTime).toBe("2028-03-20T18:00:00.000Z");
-  expect(date.title).toBe("Mar 20, 18:00 UTC");
+  expect(date.title).toMatch(/^Mar 2[01], 2028, \d\d:\d\d /);
   const at = async (left: number) => {
     vi.setSystemTime((CLOSES - left) * 1000);
     await settle(1000);
@@ -507,13 +500,15 @@ it("counts down in days, then in hours and minutes, and closes on time", async (
   expect(screen.getByText("Closed. We're confirming the final total.")).toBeInTheDocument();
 });
 
-it("the date says its year only when it is another one", () => {
-  render(progress(RAISE, 1));
+it("a full raise's date says its year only when it is another one", async () => {
+  const full = reachedRaise({ state: "full", topMark: 3 });
+  render(progress(full, 9_000_000));
   expect(document.querySelector("time")!.textContent).not.toContain("2028");
   cleanup();
   vi.setSystemTime(Date.UTC(2027, 5, 1));
-  render(progress(RAISE, 1));
+  render(progress(full, 9_000_000));
   expect(document.querySelector("time")!.textContent).toMatch(/^Mar \d+, 2028, \d\d:\d\d /);
+  await settle();
 });
 
 const final = (totalUsd: number, reached: boolean) => ({ at: CLOSES + 60, totalUsd, reached });
@@ -550,7 +545,7 @@ it.each(
   ] as const,
 )("%s: its line, the date, and no way to give", async (_, raise, total, label, line) => {
   await open(raise, total);
-  expect(facts()).toMatch(new RegExp(`${label}Mar 2[01]`));
+  expect(facts()).toMatch(new RegExp(`${label} Mar 2[01]`));
   expect(screen.queryByRole("timer")).toBeNull();
   expect(screen.getByText(line)).toBeInTheDocument();
   expect(screen.queryByText("Pledge to this initiative")).toBeNull();
@@ -570,14 +565,32 @@ it("closed early: the day it closed, not the one it was due", async () => {
   }
 });
 
+it("at the foot of the progress box, a sentence before the minimum and one up to the last goal", () => {
+  const { goal, goalReached } = RAISE.notes;
+  const foot = (raise: PageRaise, total: number) => {
+    render(progress(raise, total));
+    const text = within(screen.getByRole("region", { name: "Progress" })).getByRole("status")
+      .textContent;
+    cleanup();
+    return text;
+  };
+  expect(foot(RAISE, 400_000)).toBe(goal);
+  expect(foot(reachedRaise(), 1_100_000)).toBe(`$1M minimum goal reached.${goalReached}`);
+  expect(foot(reachedRaise({ topMark: 2 }), 6_100_000)).toBe("$6M target goal reached.");
+  expect(foot({ ...RAISE, notes: { ...RAISE.notes, goal: "" } }, 1)).toBe("");
+  // The first sentence is the strong one.
+  render(progress({ ...RAISE, notes: { ...RAISE.notes, goal: "One lamp. Then ten." } }, 1));
+  expect(screen.getByText("One lamp.").tagName).toBe("B");
+});
+
 it("closed: only the confirmed total, not parts that no longer add up to it", async () => {
   const raise = reachedRaise({ state: "closed", topMark: 1, final: final(4_200_000, true) });
   render(progress(raise, 4_100_000));
   expect(facts()).toContain("$4,200,000");
-  expect(facts()).not.toMatch(/Pledged|Donated/);
+  expect(facts()).not.toMatch(/pledged|donated/);
   cleanup();
   render(progress(reachedRaise({ state: "closing", topMark: 1 }), 4_100_000));
-  expect(facts()).toMatch(/Pledged\$3,690,000Donated\$410,000/);
+  expect(facts()).toMatch(/\$3,690,000 pledged by backers\$410,000 donated on-chain/);
   await settle();
 });
 
@@ -604,23 +617,9 @@ it("archived without a result: its total, and nothing about goals or closing", a
 
 it("a total just under a goal never reads as the goal", () => {
   render(progress(RAISE, 999_999.6));
-  expect(facts()).toContain("$999,999 raised of $1,000,000");
+  expect(facts()).toMatch(/^\$999,999 of \$1,000,000.*99\.9% of goal/);
   expect(bar()).toHaveAccessibleName("$999,999 raised of $1,000,000.");
   expect(bar()).toHaveAttribute("aria-valuenow", "99");
-});
-
-it("two shared goals have the label between them, three have it in a row of its own", () => {
-  const { rerender } = render(<StageBar raise={reachedRaise()} total={2e6} label="x" />);
-  const target = () => document.querySelector("[data-target]")!;
-  expect(target()).toHaveClass("top-0", "max-[600px]:top-[22px]");
-  const marks = [1e6, 3e6, 5e6, 6e6].map((usd, i) => ({
-    usd,
-    label: i ? "Our target" : "Minimum",
-  }));
-  rerender(<StageBar raise={reachedRaise({ marks })} total={2e6} label="x" />);
-  expect(target()).toHaveClass("top-[22px]", "right-0");
-  expect(target()).not.toHaveClass("top-0");
-  expect(target().parentElement).toHaveClass("h-[42px]");
 });
 
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
@@ -660,7 +659,7 @@ it("open and reached: each card says its own note", async () => {
   expect(await screen.findByRole("button", { name: "Pledge" })).toBeEnabled();
   expect(screen.getAllByRole("button", { name: "Donate now" })).toHaveLength(1);
   expect(within(screen.getByRole("region", { name: "Progress" })).getByRole("status"))
-    .toBeEmptyDOMElement();
+    .not.toHaveTextContent("reached");
   cleanup();
   await open(reachedRaise(), 1_100_000);
   expect(screen.getByText(RAISE.notes.pledgeReached)).toBeInTheDocument();
@@ -683,25 +682,40 @@ it("pending with nothing more to say: the banner is its heading", async () => {
   expect(banner.querySelector("p")).toBeNull();
 });
 
-it("a budget line: its range, what it covers and its teams", () => {
-  render(<BudgetGroups budget={BODY.budget} note={BODY.budgetNote} />);
-  const crews = screen.getByRole("region", { name: "Harbour crews" });
-  const amount = crews.querySelector<HTMLElement>("[data-amount]")!;
-  // Its name is read before its amount.
-  expect(within(crews).getByRole("heading", { level: 3 }).compareDocumentPosition(amount))
+it("the budget's last row is what comes above the minimum, and the note is under them all", async () => {
+  await open(reachedRaise(), 1_100_000);
+  const table = screen.getByRole("table", { name: "" });
+  const rows = within(table).getAllByRole("row");
+  expect(rows.at(-2)).toHaveTextContent("Lamp oil for laterAbove $1M");
+  expect(rows.at(-1)).toHaveTextContent("The harbour masters look after it.");
+  expect(rows.at(-1)!.querySelector("strong")).toHaveTextContent("harbour masters");
+  expect(table.compareDocumentPosition(screen.getByText(BODY.budgetNote)))
     .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-  expect([...amount.children].map((c) => c.textContent))
-    .toEqual(["$40,000 to $300,000", "for each team"]);
-  expect(amount).toHaveClass("bg-[rgba(0,255,136,.09)]", "border-[rgba(165,236,176,.3)]");
-  const tags = within(crews).getAllByRole("listitem");
+});
+
+it("the budget is a table: a name and an amount, and under them what it covers", () => {
+  render(<BudgetTable budget={BODY.budget} />);
+  const rows = screen.getAllByRole("row").slice(1); // the head is for screen readers
+  const cells = (r: HTMLElement) => [...r.children].map((c) => c.textContent);
+  expect(rows).toHaveLength(4);
+  expect(cells(rows[0])).toEqual(["Harbour crews", "$40k to $300k each"]);
+  expect(rows[1].children).toHaveLength(1);
+  expect(rows[1]).toHaveTextContent("Three crews look after the lamps.");
+  expect(rows[1]).toHaveTextContent("Mend storm damageSwept up by morning.");
+  const tags = within(rows[1]).getAllByRole("listitem");
   expect(tags.map((t) => t.textContent)).toEqual(["North Pier", "lamp.js", "Blue Gull"]);
   expect(tags[0].firstElementChild).toHaveAttribute("alt", "");
   expect(tags[0].querySelector("img")!.src).toMatch(/\/ipfs\/QmLamp$/);
   expect(tags[1].querySelector("img")).toBeNull();
-  const parts = screen.getByRole("region", { name: "Spare parts" });
-  expect(parts).toHaveTextContent("$0 to $1,250,000");
-  expect(parts).not.toHaveTextContent("for each team");
-  expect(screen.getByText(BODY.budgetNote)).toBeVisible();
+  expect(cells(rows[2])).toEqual(["Spare parts", "$0 to $1.25M "]);
+  expect(rows[3]).toHaveTextContent("Wicks and glass.");
+});
+
+it("a budget line with one amount shows it once, and one with no text has no second row", () => {
+  const line = { ...BODY.budget[0], maxUsd: 40_000, intro: "", tags: [], items: [] };
+  render(<BudgetTable budget={[line]} />);
+  expect(screen.getByRole("cell").textContent).toBe("$40k each");
+  expect(screen.getAllByRole("row")).toHaveLength(2);
 });
 
 it("questions are closed, with their answers in the page", () => {
@@ -720,10 +734,4 @@ it("changes between two revisions mark a new budget amount", () => {
   expect(diff.filter((c) => c.removed).map((c) => c.value).join("")).toContain("300");
   expect(diff.filter((c) => c.added).map((c) => c.value).join("")).toContain("350");
   expect(diffRevisions(text, text, "raise").raise.some((c) => c.added || c.removed)).toBe(false);
-});
-
-it("the small bar is the bar alone", () => {
-  render(<StageBar raise={reachedRaise()} total={1_100_000} label="So far" size="sm" />);
-  expect(bar()).toHaveAccessibleName("So far");
-  expect(document.querySelectorAll("[data-mark]")).toHaveLength(0);
 });

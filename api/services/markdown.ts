@@ -39,6 +39,8 @@ function raiseLines(r: Initiative, privateFields: boolean): string[] {
   const lines: [string, string][] = [
     ["draft", privateFields ? draft : ""],
     ["safe", privateFields ? safe : ""],
+    ...noted("goal_note", notes.goal, BEFORE),
+    ...noted("goal_note_reached", notes.goalReached, `${AFTER}, up to its last goal`),
     ...noted("pledge_note", notes.pledge, BEFORE),
     ...noted("pledge_note_reached", notes.pledgeReached, AFTER),
     ...noted("donate_note", notes.donate, BEFORE),

@@ -286,6 +286,9 @@ Deno.test("initiatives.json: a raise's goals, closing time, state, budget and qu
     assertEquals(x.budget![0].tags, ["North Pier", "lamp.js"]);
     assertEquals(x.budget![1].items[0].tags, ["Blue Gull"]);
     assertEquals(x.budgetNote, "Ladders are shared between harbours.");
+    assertEquals(x.beyond, [
+      { title: "Lamp oil for later", text: "The **harbour masters** look after it." },
+    ]);
     assertEquals(x.questions!.map((q) => q.question), [
       "Why new lamps?",
       "Who feeds the harbour cat?",
@@ -432,9 +435,10 @@ Deno.test("llms.txt and llms-full.txt: a raise with its goals, closing time in U
         `- Donate: Safe ${OWN_SAFE} on Ethereum mainnet`,
         `- Page: ${ORIGIN}/example-raise`,
         "### Summary",
-        "### What your money pays for",
+        "### What we're funding",
         "#### Harbour crews | $120,000 to $700,000 | each",
         "##### Fit the new lamps",
+        "#### Lamp oil for later | above the minimum",
         "#### Why new lamps?",
       ]
     ) assertStringIncludes(full, line);

@@ -207,7 +207,8 @@ export const FEED_JSON_SCHEMA = {
         },
         budget: {
           type: "array",
-          description: "Raises only. What the money pays for, a range per line",
+          description:
+            "Raises only. What the money pays for, a range per line (one amount: both ends the same)",
           items: {
             type: "object",
             required: ["name", "minUsd", "maxUsd", "each", "intro", "tags", "items"],
@@ -234,6 +235,18 @@ export const FEED_JSON_SCHEMA = {
           },
         },
         budgetNote: { type: "string", description: "Raises only. Markdown, empty for none" },
+        beyond: {
+          type: "array",
+          description: "Raises only. What comes past the minimum, no amounts; empty for none",
+          items: {
+            type: "object",
+            required: ["title", "text"],
+            properties: {
+              title: { type: "string" },
+              text: { type: "string", description: "Markdown" },
+            },
+          },
+        },
         questions: {
           type: "array",
           description: "Raises only",
@@ -259,6 +272,7 @@ export const FEED_JSON_SCHEMA = {
               "donateNote",
               "budget",
               "budgetNote",
+              "beyond",
               "questions",
             ],
           },

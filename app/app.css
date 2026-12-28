@@ -121,7 +121,7 @@
       background-position: -50% 0;
     }
   }
-  /* A raise's bar: it always fills from zero (StageBar). */
+  /* A raise's bar: it always fills from zero (GoalBar). */
   --animate-stage-fill: stage-fill 1.1s cubic-bezier(0.2, 0.7, 0.2, 1) both;
   @keyframes stage-fill {
     from {
@@ -1089,15 +1089,15 @@
   }
   .md-steps > ol > li {
     position: relative;
-    margin: 0 0 16px;
-    padding: 1px 0 0 44px;
-    min-height: 30px;
+    margin: 0 0 12px;
+    padding: 0 0 0 36px;
+    min-height: 26px;
     counter-increment: step;
   }
   .md-steps > ol > li::before {
     content: counter(step);
-    @apply absolute left-0 top-0 grid size-[30px] place-items-center rounded-full border
-      border-[#a5ecb0] text-[14px] font-semibold leading-none text-[#a5ecb0];
+    @apply absolute left-0 top-0 grid size-6 place-items-center rounded-full border
+      border-[#a5ecb0] text-[12px] font-semibold leading-none text-[#a5ecb0];
   }
   .md li.task {
     list-style: none;

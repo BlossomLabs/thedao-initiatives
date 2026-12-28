@@ -1,8 +1,8 @@
 import { assertEquals } from "@std/assert";
 import {
   capOf,
-  currentStage,
   endedText,
+  goalNote,
   goalText,
   markReachedText,
   marksError,
@@ -31,7 +31,14 @@ const RAISE: Raise = {
   ],
   closesAt: C,
   draft: "",
-  notes: { pledge: "", pledgeReached: "", donate: "", donateReached: "" },
+  notes: {
+    goal: "",
+    goalReached: "",
+    pledge: "",
+    pledgeReached: "",
+    donate: "",
+    donateReached: "",
+  },
   proposedSafe: "",
   minimumReachedAt: null,
   topMark: -1,
@@ -92,21 +99,24 @@ Deno.test("marks count once the minimum is confirmed and are never taken back", 
   assertEquals(reachedMark({ ...OK, topMark: 1 }, 2_900_000), 1); // a price dip takes nothing back
 });
 
-Deno.test("a stage ends at the last mark of a label", () => {
-  assertEquals(currentStage(RAISE, 1_100_000), { startUsd: 0, endUsd: 1e6, marks: [1e6] });
-  assertEquals(currentStage(OK, 1_100_000), {
-    startUsd: 1e6,
-    endUsd: 6e6,
-    marks: [1e6, 3e6, 6e6],
-  });
-  assertEquals(currentStage(OK, 5_999_999).endUsd, 6e6);
-  assertEquals(currentStage(OK, 6_000_000), {
-    startUsd: 6e6,
-    endUsd: 9e6,
-    marks: [1e6, 3e6, 6e6, 9e6],
-  });
-  assertEquals(currentStage(OK, 10_000_000).endUsd, 9e6);
-  assertEquals(currentStage({ ...OK, topMark: 2 }, 5_900_000).endUsd, 9e6); // a price dip doesn't go back a stage
+Deno.test("the goal it is at: the first one not reached, and the maximum at the end", () => {
+  assertEquals(nextMark(RAISE, 1_100_000).usd, 1e6); // not confirmed
+  assertEquals(nextMark(OK, 1_100_000).usd, 3e6);
+  assertEquals(nextMark(OK, 5_999_999).usd, 6e6);
+  assertEquals(nextMark(OK, 6_000_000).usd, 9e6);
+  assertEquals(nextMark(OK, 10_000_000).usd, 9e6);
+  assertEquals(nextMark({ ...OK, topMark: 2 }, 5_900_000).usd, 9e6); // a price dip goes back no goal
+});
+
+Deno.test("the sentence under the progress: before the minimum, up to the last goal, then none", () => {
+  const notes = { ...RAISE.notes, goal: "first", goalReached: "next" };
+  const says = (r: Raise, total: number) =>
+    goalNote({ ...r, notes }, total, raiseState(r, total, C - 1));
+  assertEquals([says(RAISE, 0), says(RAISE, 1_100_000)], ["first", "first"]); // not confirmed
+  assertEquals([says(OK, 1_000_000), says(OK, 5_999_999)], ["next", "next"]);
+  assertEquals([says(OK, 6_000_000), says(OK, 9_000_000)], ["", ""]);
+  assertEquals(says({ ...OK, topMark: 2 }, 5_900_000), ""); // a price dip doesn't bring it back
+  assertEquals(goalNote({ ...OK, notes }, 2e6, "closing"), "");
 });
 
 Deno.test("the goal text names the next goal", () => {
@@ -141,8 +151,6 @@ Deno.test("a mark with cents is named to the cent", () => {
 
 Deno.test("a raise with only a minimum and a maximum", () => {
   const ok = { ...TWO, minimumReachedAt: 1 };
-  assertEquals(currentStage(TWO, 1200), { startUsd: 0, endUsd: 1000, marks: [1000] });
-  assertEquals(currentStage(ok, 1200), { startUsd: 1000, endUsd: 3000, marks: [1000, 3000] });
   assertEquals(goalText(TWO, 500, "open"), "raised of $1,000");
   assertEquals(goalText(ok, 1200, "reached"), "raised. Maximum: $3,000");
 });

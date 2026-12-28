@@ -183,6 +183,7 @@ Deno.test("sync: the file's address is given on creation, and never changed by i
       backers: 0,
       errors: [],
       kept: [],
+      warnings: [],
     });
     const row = (await h.db.initiatives.bySlug("example-raise"))!;
     assertEquals(initiativePath(row), "/example-raise");

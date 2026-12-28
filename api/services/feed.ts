@@ -55,6 +55,8 @@ interface RaiseEntry {
     items: { title: string; text: string; tags: string[] }[];
   }[];
   budgetNote: string;
+  /** What comes past the minimum, with no amounts; empty for none. */
+  beyond: { title: string; text: string }[];
   questions: RaiseBody["questions"];
 }
 
@@ -193,6 +195,7 @@ function raiseText(b: RaiseBody) {
       items: l.items.map((i) => ({ title: i.title, text: i.text, tags: names(i.tags) })),
     })),
     budgetNote: b.budgetNote,
+    beyond: b.beyond ?? [],
     questions: b.questions,
   };
 }
@@ -209,6 +212,7 @@ function raiseEntryMd(x: FeedInitiative): string {
       items: l.items.map((i) => ({ ...i, tags: tags(i.tags) })),
     })),
     budgetNote: x.budgetNote ?? "",
+    beyond: x.beyond,
     why: section("why"),
     how: section("how"),
     questions: x.questions ?? [],

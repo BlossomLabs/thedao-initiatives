@@ -46,6 +46,9 @@ Deno.test("raise file: settings, categories and the budget with its exact ranges
     tags: [{ name: "Blue Gull" }],
   }]);
   assertEquals(b.budgetNote, "Ladders are shared between harbours.");
+  assertEquals(b.beyond, [
+    { title: "Lamp oil for later", text: "The **harbour masters** look after it." },
+  ]);
   assertEquals(b.questions[0], {
     question: "Why new lamps?",
     answer: "The old ones burn oil.\n\nThey are also dim.",
@@ -61,7 +64,10 @@ Deno.test("raise file: labels and tag names are trimmed, Safe and notes may be m
   assertEquals(parseInitiativeFile(spaced).raise!.marks, RAISE.marks);
   const tags = edited("Tags: North Pier, lamp.js", "Tags:  North Pier ,lamp.js ");
   assertEquals(parseInitiativeFile(tags).raiseBody, parseRaiseBody(BODY));
-  const bare = EXAMPLE_FILE.replace(/^(safe|draft|pledge_note|donate_note\w*):.*\n/gm, "");
+  const bare = EXAMPLE_FILE.replace(
+    /^(safe|draft|goal_note|pledge_note|donate_note\w*):.*\n/gm,
+    "",
+  );
   const r = parseInitiativeFile(bare).raise!;
   assertEquals([r.proposedSafe, r.draft, r.notes.pledge, r.notes.donate], ["", "", "", ""]);
   assertEquals(r.notes.pledgeReached, RAISE.notes.pledgeReached);
@@ -77,6 +83,33 @@ Deno.test("raise body: rendering and parsing again gives the same body", () => {
   );
   assertEquals(code.questions.length, 2);
   assertEquals(parseRaiseBody(renderRaiseMd(code)), code);
+});
+
+Deno.test("raise body: a budget line may state one amount instead of a range", () => {
+  const one = parseRaiseBody(edited("$120,000 to $700,000", "$120,000", BODY));
+  assertEquals([one.budget[0].minUsd, one.budget[0].maxUsd, one.budget[0].each], [
+    120_000,
+    120_000,
+    true,
+  ]);
+  const md = renderRaiseMd(one);
+  assertEquals(md.includes("### Harbour crews | $120,000 | each\n"), true);
+  assertEquals(parseRaiseBody(md), one);
+  refused("$120,000 to $700,000", "$0", "Harbour crews");
+  refused("$120,000 to $700,000", "$120,00", "Harbour crews");
+});
+
+Deno.test("raise body: what comes beyond the minimum may be left out, but not half written", () => {
+  const line = "### Lamp oil for later | above the minimum\n\n";
+  const box = line + "The **harbour masters** look after it.\n";
+  const b = parseRaiseBody(edited(box, "", BODY));
+  assertEquals("beyond" in b, false);
+  assertEquals(parseRaiseBody(renderRaiseMd(b)), b);
+  refused(box, line, "Lamp oil for later: needs a text");
+  refused("Lamp oil for later | above", "| above", "a budget line has no name");
+  refused("above the minimum", "over the minimum", "Lamp oil for later: needs an amount");
+  refused(box, box + "\nTags: Blue Gull\n", "Lamp oil for later: tags go under");
+  refused("The **harbour masters**", "w".repeat(LIMITS.SECTION_CHARS + 1), "too long");
 });
 
 Deno.test("raise body: only a real code block hides a heading, and one left open is refused", () => {
@@ -317,5 +350,31 @@ Deno.test("raise: cards carry its settings; an index from before them is rebuilt
   await h.kv.set(K.initiativeByStatus("approved", row.id), old);
   await h.kv.set(K.meta(STATUS_INDEX), 4);
   assertEquals((await h.db.initiatives.cards("approved"))[0].raise, RAISE);
+  h.close();
+});
+
+Deno.test("raise sync: words the site avoids are named in the result, and synced all the same", async () => {
+  const h = await harness({ env: { RATE_LIMIT_MODE: "off" } });
+  const push = async (text: string) => {
+    const res = await h.req("/api/admin/sync-content", {
+      method: "POST",
+      token: await h.mint(ADMIN, true),
+      json: { files: [{ name: NAME, text }] },
+    });
+    return await res.json() as { created: number; updated: number; warnings: string[] };
+  };
+  assertEquals((await push(EXAMPLE_FILE)).warnings, []);
+  let text = edited("Sign today", "Fully Refundable: sign today");
+  text = edited("Wicks, glass", "Wicks held by a 3 of 5, glass", text);
+  // In a link's address the word is nobody's copy.
+  text = edited("https://lamps.example/old", "https://lamps.example/escrow", text);
+  const result = await push(text);
+  assertEquals([result.updated, result.warnings], [1, [
+    `${NAME}: words the site avoids for a raise: refundable, held, 3 of 5`,
+  ]]);
+  const row = (await h.db.initiatives.bySourceSlug("example-raise"))!;
+  assert(row.raise!.notes.pledge.startsWith("Fully Refundable"));
+  // Nobody but the admin who syncs is told.
+  assert(!(await (await h.req("/api/initiatives/example-raise")).text()).includes("avoids"));
   h.close();
 });

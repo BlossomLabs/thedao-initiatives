@@ -107,6 +107,8 @@ marks:
 closes: 2028-03-20 18:00 UTC
 safe: 0x839395e20bbB182fa440d08F850E6c7A8f6F0780
 draft: A banner shown while the text isn't final.
+goal_note: A sentence at the foot of the progress box until the minimum is reached.
+goal_note_reached: Another one, until the last goal before the maximum is reached.
 pledge_note: Shown by the pledge button until the minimum is reached.
 pledge_note_reached: Shown there afterwards.
 donate_note: The same for donations.
@@ -115,11 +117,13 @@ donate_note_reached: The same, afterwards.
 
 ## Summary
 
-## What your money pays for
+## Why fund this
+
+## What we're funding
 
 ### Harbour crews | $120,000 to $700,000 | each
 
-What this line is. `| each` means the range is per team.
+What this line is. `| each` means the range is per team. One amount works too: `| $120,000`.
 
 Tags: North Pier, lamp.js
 
@@ -127,11 +131,13 @@ Tags: North Pier, lamp.js
 
 Its text, with a `Tags:` line of its own if it needs one.
 
+### Lamp oil for later | above the minimum
+
+Optional: a line for what comes above the minimum. It has a text and no amount.
+
 ### Note
 
-Optional: a note under the budget.
-
-## Why fund this
+Optional: a note under the whole budget.
 
 ## How it works
 
@@ -143,6 +149,7 @@ Its answer.
 ```
 
 - `status: pending` is required. Only an admin can publish a raise.
+- The page writes the raise's own minimum beside a line `above the minimum`: "Above $1M".
 - `marks` are 2 to 6 amounts, lowest first: the first is the minimum, the last is
   the maximum and the goal. There is no `goal` key.
 - `marks`, `closes`, `safe`, `slug` and `categories` are read only when the file

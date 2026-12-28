@@ -66,7 +66,7 @@ const button = (name: string) => screen.queryByRole("button", { name });
 describe.each(["card", "row"] as const)("a raise's %s", (view) => {
   const mount = (card: Card) => VIEWS[view](card);
 
-  it("at $1.1M: the amount, the next goal, when it closes, and the bar of this stage", () => {
+  it("at $1.1M: the amount, the next goal, when it closes, and the bar of that goal", () => {
     const e = mount(SHOWN.reached);
     expect(said(e)).toContain("$1,100,000");
     expect(said(e)).toContain("Next goal: $3,000,000");
@@ -77,9 +77,7 @@ describe.each(["card", "row"] as const)("a raise's %s", (view) => {
     expect(bars[0]).toHaveAccessibleName(
       "$1,100,000 raised. $1,000,000 minimum goal reached. Next goal: $3,000,000.",
     );
-    expect(fill(e)).toBe("18.33%"); // of the $6M that ends this stage
-    expect(e.querySelectorAll("[data-goal-line]")).toHaveLength(1);
-    expect(e.querySelector("[data-mark]")).toBeNull(); // the bar alone
+    expect(fill(e)).toBe("36.6%"); // of the $3M it is at
     expect(within(e as HTMLElement).getByRole("link", { name: "Example raise" }))
       .toHaveAttribute("href", "/example-raise");
   });
@@ -123,7 +121,7 @@ describe.each(["card", "row"] as const)("a raise's %s", (view) => {
     (state) => {
       const e = mount(SHOWN[state]);
       expect(said(e)).not.toMatch(/funded|vote|qualif|ballot|tier|rate|review/i);
-      expect(e.querySelector("[data-vote-fill], [data-awarded], .funded-chip, .bar")).toBeNull();
+      expect(e.querySelector("[data-vote-fill], [data-awarded], .funded-chip")).toBeNull();
       expect(e.querySelector(".lucide-party-popper")).toBeNull();
       expect(e.innerHTML).not.toMatch(/text-vote|bg-vote|border-vote/);
       expect(screen.queryByRole("button", { name: /rat(e|ing)|review/i })).toBeNull();

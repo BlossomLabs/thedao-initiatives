@@ -17,7 +17,7 @@ import { cn } from "~/lib/utils";
 /** Under both buttons while the raise waits for approval. */
 const OPENS = "Opens when this proposal is approved.";
 const UNAVAILABLE = "Donations are temporarily unavailable.";
-const NOTE = "m-0 text-[14px] leading-[1.5] text-white/88";
+const NOTE = "m-0 text-[13px] leading-[1.5] text-soft";
 
 /** The cards beside a raise. See RaiseMain for their order on phones. */
 export default function RaiseCards(
@@ -32,7 +32,7 @@ export default function RaiseCards(
       {page.raise && (
         <MoneyCards key={page.initiative.id} page={page} raise={page.raise} onDonated={onDonated} />
       )}
-      <div className="contents max-[960px]:order-6 max-[960px]:mt-3.5 max-[960px]:flex max-[960px]:flex-col max-[960px]:gap-3.5 max-[960px]:empty:hidden">
+      <div className="contents max-[960px]:order-5 max-[960px]:mt-3.5 max-[960px]:flex max-[960px]:flex-col max-[960px]:gap-3.5 max-[960px]:empty:hidden">
         <DiscussionCard url={page.initiative.discourseUrl} />
         <MoreCards page={page} revisions={revisions} />
       </div>
@@ -64,7 +64,7 @@ function MoneyCards(
   return (
     <>
       {shown && (
-        <div className="panel border-[rgba(255,59,56,.45)] max-[960px]:order-2 max-[960px]:mt-3.5">
+        <div className="panel max-[960px]:order-3 max-[960px]:mt-7">
           <span className="k">Pledge to this initiative</span>
           <p className={NOTE}>{reached ? notes.pledgeReached : notes.pledge}</p>
           {pending
@@ -77,7 +77,12 @@ function MoneyCards(
             : <PledgeRequestLink initiativeId={r.id} />}
         </div>
       )}
-      <div className="panel border-[rgba(92,183,90,.45)] max-[960px]:order-4 max-[960px]:mt-7">
+      <div
+        className={cn(
+          "panel border-[rgba(92,183,90,.45)] max-[960px]:order-3",
+          shown ? "max-[960px]:mt-3.5" : "max-[960px]:mt-7",
+        )}
+      >
         <span className="k">Donate to this initiative</span>
         <p className={cn(NOTE, "mb-3.5")}>
           {!shown

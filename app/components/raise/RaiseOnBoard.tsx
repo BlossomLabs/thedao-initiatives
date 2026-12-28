@@ -17,7 +17,7 @@ import { WhenDay } from "~/components/vote/When";
 import type { PageRaise } from "~/lib/api-types";
 import { pctText, usd } from "~/lib/format";
 import { cn } from "~/lib/utils";
-import StageBar from "./StageBar";
+import GoalBar, { goalPct } from "./GoalBar";
 
 interface Props {
   /** As it is now (useLiveRaise). */
@@ -26,15 +26,14 @@ interface Props {
   total: number;
 }
 
-/** The small bar of the stage it is in. */
+/** The small bar of the goal it is at. */
 export function RaiseBar({ raise, total: raised, className }: Props & { className?: string }) {
   const total = shownTotal(raise, raised, raise.state);
   return (
-    <StageBar
+    <GoalBar
       raise={raise}
       total={total}
       label={raiseSentence(raise, total, raise.state)}
-      size="sm"
       className={className}
     />
   );
@@ -68,8 +67,7 @@ export function RaiseCardMoney({ raise, total: raised }: Props) {
 export function RaiseRowProgress({ raise, total: raised }: Props) {
   const total = shownTotal(raise, raised, raise.state);
   const reached = reachedMark(raise, total);
-  // Rounded down: 99.99% is not there yet.
-  const pct = Math.min(100, Math.floor((total / minimumOf(raise)) * 1000) / 10);
+  const pct = goalPct(total, minimumOf(raise));
   return (
     <span
       data-raise-progress=""

@@ -6,23 +6,26 @@ import { cn } from "~/lib/utils";
 export default function TeamTags({ tags, className }: { tags: BudgetTag[]; className?: string }) {
   if (!tags.length) return null;
   return (
-    <ul className={cn("m-0 flex list-none flex-wrap gap-1.5 p-0", className)}>
+    <ul
+      className={cn(
+        // In columns, in line with the text of the bullets over it.
+        "m-0 grid list-none grid-cols-4 gap-x-3 gap-y-2.5 p-0 pl-6 max-[600px]:grid-cols-2",
+        className,
+      )}
+    >
       {tags.map(({ name, logoCid }) => (
         <li
           key={name}
-          className={cn(
-            "inline-flex min-h-[30px] items-center gap-[7px] rounded-full bg-white/[.13] py-[3px] pr-[11px] text-[14px] text-white",
-            logoCid ? "pl-1" : "pl-[11px]",
-          )}
+          className="flex min-w-0 items-center gap-2 text-[14px] leading-[1.3] text-white"
         >
           {logoCid && (
             <img
               src={videoUrl(logoCid)}
               alt=""
-              width={22}
-              height={22}
+              width={20}
+              height={20}
               loading="lazy"
-              className="size-[22px] flex-none rounded-full object-cover"
+              className="size-5 flex-none rounded-full object-cover"
             />
           )}
           {name}

@@ -13,7 +13,16 @@ export interface Raise {
   closesAt: number;
   /** Banner text, "" for none. */
   draft: string;
-  notes: { pledge: string; pledgeReached: string; donate: string; donateReached: string };
+  /** What the page says, each with its text once the minimum is reached: `goal` is at the foot of
+   * the progress box, the others by their buttons. */
+  notes: {
+    goal: string;
+    goalReached: string;
+    pledge: string;
+    pledgeReached: string;
+    donate: string;
+    donateReached: string;
+  };
   /** From the content file; only fills in the admin form. */
   proposedSafe: string;
   minimumReachedAt: number | null;
@@ -53,23 +62,12 @@ export function reachedMark(r: RaiseFacts, totalUsd: number): number {
 export const nextMark = (r: RaiseFacts, totalUsd: number): RaiseMark =>
   r.marks[Math.min(reachedMark(r, totalUsd) + 1, r.marks.length - 1)];
 
-/**
- * The stage being raised now; its bar runs from 0 to `endUsd`, and `startUsd` is
- * where the stage before it ended. Marks in a row with one label make one stage.
- */
-export function currentStage(
-  r: RaiseFacts,
-  totalUsd: number,
-): { startUsd: number; endUsd: number; marks: number[] } {
-  const reached = reachedMark(r, totalUsd);
-  const ends = r.marks.flatMap((m, i) => m.label === r.marks[i + 1]?.label ? [] : [i]);
-  const next = ends.findIndex((i) => i > reached);
-  const stage = next < 0 ? ends.length - 1 : next;
-  return {
-    startUsd: stage ? r.marks[ends[stage - 1]].usd : 0,
-    endUsd: r.marks[ends[stage]].usd,
-    marks: r.marks.slice(0, ends[stage] + 1).map((m) => m.usd),
-  };
+/** The sentence under a raise's progress: until its minimum is confirmed, then another one
+ * until it reaches its last goal before the maximum; "" for none. */
+export function goalNote(r: RaiseFacts, totalUsd: number, state: RaiseState): string {
+  if (state === "open") return r.notes.goal;
+  if (state !== "reached") return "";
+  return reachedMark(r, totalUsd) < r.marks.length - 2 ? r.notes.goalReached : "";
 }
 
 /** What follows the total: "raised of $1,000", "raised. Next goal: $3,000". */

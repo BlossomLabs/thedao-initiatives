@@ -18,6 +18,7 @@ import {
   SORTS,
   STATUS_LABELS,
 } from "~/lib/board-view";
+import { TYPE_PLURAL } from "@shared/initiative-type";
 import { cn } from "~/lib/utils";
 import { FILTER_PILL, FILTER_PILL_ON } from "./CategoryTrigger";
 import FundingGlyph from "./FundingGlyph";
@@ -30,8 +31,7 @@ export const SORT_FOCUS_KEY = "board-sort";
 
 export const TYPE_LABELS: Record<BoardType, string> = {
   all: "All types",
-  rfp: "RFPs",
-  grant: "Grants",
+  ...TYPE_PLURAL,
 };
 export const typePill = (value: BoardType) => cn(FILTER_PILL, value !== "all" && FILTER_PILL_ON);
 export const statusPill = (value: BoardStatus) =>

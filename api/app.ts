@@ -2,7 +2,7 @@ import { draftRoutes } from "./routes/draft.ts";
 import { currentVote } from "./services/vote-active.ts";
 import { roundStanding } from "./services/round-standing.ts";
 import { withDataset } from "./db/dataset.ts";
-import { Hono, type MiddlewareHandler } from "hono";
+import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { cors } from "hono/cors";
 import { bodyLimit } from "hono/body-limit";
 import { compress } from "hono/compress";
@@ -33,6 +33,8 @@ import { auditIntent, securityAudit } from "./services/audit.ts";
 import { maintenanceGate } from "./services/maintenance.ts";
 import { auditRoutes } from "./routes/audit.ts";
 import { voteRoutes } from "./routes/vote.ts";
+import { initiativePath, RESERVED_SLUGS } from "../shared/initiative-path.ts";
+import { MAX_SLUG_CHARS } from "./db/initiatives.ts";
 import { dropBoardData } from "./services/board-snapshot.ts";
 import type { StaticSite } from "./site.ts";
 
@@ -65,18 +67,40 @@ const NO_CARD_WRITES = [
 /** Comments show on neither the board nor the feeds: writing one drops neither copy. */
 const COMMENT_WRITES = /^\/api\/(?:initiatives\/[^/]+\/comments$|comments\/)/;
 
-/** Whether an initiative's page is for search engines, kept a minute per isolate: the page
- * shell's only use of KV. A write clears it, like the board's copy. */
+/** What the server says about an initiative's page before any script runs. */
+interface PageRobots {
+  /** For search engines. */
+  approved: boolean;
+  /** Its address at the root of the site; null when it has none, or doesn't exist. */
+  rootPath: string | null;
+  /** False for one the API hides from the public too: its answer must not tell it exists. */
+  exists: boolean;
+}
+
+/** How many slugs an isolate remembers; past it, it starts over. */
+const ROBOTS_MAX = 2000;
+
+/** The same per slug (an old one too), kept a minute per isolate: the page shell's only use
+ * of KV, unknown slugs included (at most ROBOTS_MAX). A write clears it, like the board's copy. */
 function robotsCache(deps: Deps, ttlMs = 60_000) {
-  const known = new Map<string, { approved: boolean; until: number }>();
+  const known = new Map<string, PageRobots & { until: number }>();
   return {
-    async approved(slug: string): Promise<boolean> {
+    async of(slug: string): Promise<PageRobots> {
+      if (slug.length > MAX_SLUG_CHARS) return { approved: false, rootPath: null, exists: false };
       const hit = known.get(slug);
-      if (hit && hit.until > Date.now()) return hit.approved;
-      const approved = (await deps.db.initiatives.bySlug(slug))?.status === "approved";
-      if (known.size > 2000) known.clear();
-      known.set(slug, { approved, until: Date.now() + ttlMs });
-      return approved;
+      if (hit && hit.until > Date.now()) return hit;
+      const found = await deps.db.initiatives.bySlug(slug);
+      // As the initiative's API route: a rejected one is for its proposer and admins.
+      const row = found?.status === "rejected" ? null : found;
+      const page = {
+        approved: row?.status === "approved",
+        rootPath: row?.rootPath ? initiativePath(row) : null,
+        exists: row !== null,
+        until: Date.now() + ttlMs,
+      };
+      if (known.size >= ROBOTS_MAX) known.clear();
+      known.set(slug, page);
+      return page;
     },
     clear: () => known.clear(),
   };
@@ -269,14 +293,35 @@ export function createApp(
     // opens for anyone with the link (#73) and an archived one stays as a
     // record (#87), both noindex: the shell is the same file for every slug,
     // so the header is the only place to say it before any script runs.
-    app.get("/initiative/:slug{[a-z0-9-]+}", async (c) => {
-      const slug = c.req.param("slug");
-      const [res, approved] = await Promise.all([site.serve(c.req.raw), robots.approved(slug)]);
-      if (approved) return res;
+    // An initiative with an address of its own answers there, and redirects to it from
+    // /initiative/<slug>, an old slug or other capitals.
+    const page = async (c: Context<Vars>, slug: string, atRoot: boolean) => {
+      const [res, { approved, rootPath, exists }] = await Promise.all([
+        site.serve(c.req.raw),
+        robots.of(slug.toLowerCase()),
+      ]);
+      const { pathname, search } = new URL(c.req.url);
+      if (rootPath && pathname !== rootPath) {
+        await res.body?.cancel();
+        // Checked each time: a browser that kept the redirect would loop once the address moves back.
+        c.header("Cache-Control", "no-cache");
+        return c.redirect(rootPath + search, 301);
+      }
+      if (approved || (atRoot && !exists)) return res;
       const headers = new Headers(res.headers);
       headers.set("X-Robots-Tag", "noindex");
       return new Response(res.body, { status: res.status, headers });
-    });
+    };
+    for (const end of ["", "/"]) {
+      app.get(
+        `/initiative/:slug{[A-Za-z0-9-]+}${end}`,
+        (c) => page(c, c.req.param("slug")!, false),
+      );
+      app.get(`/:slug{[A-Za-z0-9-]+}${end}`, (c, next) => {
+        const slug = c.req.param("slug")!;
+        return RESERVED_SLUGS.has(slug.toLowerCase()) ? next() : page(c, slug, true);
+      });
+    }
     app.all("*", (c) => site.serve(c.req.raw));
   }
 

@@ -28,6 +28,8 @@ import {
   SUPPORT_SCREENSHOT_MAX,
   SUPPORT_TRANSACTION_URL_MAX,
 } from "../../shared/support.ts";
+import { initiativePath } from "../../shared/initiative-path.ts";
+import { TYPE_LABEL } from "../../shared/initiative-type.ts";
 import { commentLinks } from "../../shared/comment-links.ts";
 import type { SupportScreen } from "../services/ai.ts";
 
@@ -131,8 +133,8 @@ export function supportRoutes(deps: Deps) {
         n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
       pledgeInfo.push(
         `Title: ${initiative.title}`,
-        `Link: ${config.webOrigins[0]}/initiative/${encodeURIComponent(initiative.slug)}`,
-        `Type: ${initiative.type === "rfp" ? "RFP" : "Grant"}`,
+        `Link: ${config.webOrigins[0]}${initiativePath(initiative)}`,
+        `Type: ${TYPE_LABEL[initiative.type]}`,
         `Funding Goal: ${usd(initiative.goalUsd)}`,
         `Safe Address: ${initiative.safeAddress || "Not deployed"}`,
         "",

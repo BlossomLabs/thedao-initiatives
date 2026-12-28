@@ -1,5 +1,11 @@
 import { cn } from "~/lib/utils";
-import type { InitiativeType } from "~/lib/api-types";
+import { type InitiativeType, TYPE_LABEL } from "@shared/initiative-type";
+
+const TYPE_CLASS: Record<InitiativeType, string> = {
+  rfp: "t-rfp",
+  grant: "t-grant",
+  raise: "t-raise",
+};
 
 export function TypeBadge(
   { type, className, inline }: { type: InitiativeType; className?: string; inline?: boolean },
@@ -8,14 +14,14 @@ export function TypeBadge(
     <span
       className={cn(
         "type-badge",
-        type === "grant" ? "t-grant" : "t-rfp",
+        TYPE_CLASS[type],
         // On a card: centred on the title's first line of text (24px padding + half the 20px
         // text box), its right edge on the card padding like the progress bar.
         !inline && "absolute top-[34px] right-6 -translate-y-1/2",
         className,
       )}
     >
-      {type === "grant" ? "Grant" : "RFP"}
+      {TYPE_LABEL[type]}
     </span>
   );
 }

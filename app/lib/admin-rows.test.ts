@@ -1,10 +1,5 @@
 import { expect, it } from "vitest";
-import {
-  adminFacetCounts,
-  approvedCounts,
-  filterAdminRows,
-  roundAdminTodoLine,
-} from "./admin-rows";
+import { adminFacetCounts, filterAdminRows, roundAdminTodoLine } from "./admin-rows";
 import { parseAdminQuery } from "./admin-query";
 import type { AdminInitiative } from "~/lib/api-types";
 
@@ -68,14 +63,9 @@ it("each qualifier narrows, and they combine", () => {
 
 it("pill counts: each facet counted with the other filters applied", () => {
   const c = adminFacetCounts(rows, parseAdminQuery("type:rfp").query);
-  expect(c.type).toEqual({ all: 4, grant: 2, rfp: 2 });
+  expect(c.type).toEqual({ all: 4, grant: 2, rfp: 2, raise: 0 });
   expect(c.status).toEqual({ all: 2, pending: 0, approved: 1, rejected: 1, archived: 0 });
   expect(c.cats).toEqual({ opsec: 2, defi: 1 });
-});
-
-it("counts approved initiatives by type, and grants plus RFPs is the total", () => {
-  expect(approvedCounts(rows)).toEqual({ total: 2, grants: 1, rfps: 1 });
-  expect(approvedCounts([])).toEqual({ total: 0, grants: 0, rfps: 0 });
 });
 
 it("roundAdminTodoLine words what waits for a round admin", () => {

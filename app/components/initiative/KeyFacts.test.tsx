@@ -1,9 +1,9 @@
 import { render, screen } from "@testing-library/react";
 import KeyFacts from "./KeyFacts";
 import RulesPanel from "./RulesPanel";
-import type { Initiative, Summary } from "~/lib/api-types";
+import type { DraftInitiative, Summary } from "~/lib/api-types";
 
-const base: Initiative = {
+const base: DraftInitiative = {
   id: "1",
   slug: "x",
   title: "X",

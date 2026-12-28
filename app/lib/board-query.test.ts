@@ -7,6 +7,7 @@ it("reads type:, cat: and funding:, the rest are the keyword words", () => {
     problems: [],
   });
   expect(parseBoardQuery("TYPE:RFP").query.type).toBe("rfp");
+  expect(parseBoardQuery("type:raise")).toMatchObject({ query: { type: "raise" }, problems: [] });
   expect(parseBoardQuery('"secure element"').query.words).toEqual(["secure element"]);
 });
 

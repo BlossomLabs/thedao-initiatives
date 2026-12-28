@@ -34,6 +34,7 @@ import { usePrefetchInitiative } from "~/hooks/use-initiative";
 import { cn } from "~/lib/utils";
 import RatingChip, { RatingForm } from "~/components/ratings/RatingChip";
 import type { RatingSummary } from "@shared/ratings";
+import { initiativePath } from "@shared/initiative-path";
 
 /**
  * Figma card: 16px radius, 24px padding, white/5 fill, white/10 border; Inter
@@ -195,7 +196,7 @@ export default function InitiativeCard({
         )}
         <CardTitle
           title={r.title}
-          href={`/initiative/${r.slug}`}
+          href={initiativePath(r)}
           categories={r.categories}
           onPrefetch={prefetch}
           className={watch ? "pr-[100px]" : undefined}
@@ -333,7 +334,7 @@ export default function InitiativeCard({
         <LinkButton
           variant="ghost"
           sm
-          to={`/initiative/${r.slug}`}
+          to={initiativePath(r)}
           prefetch="intent"
           onMouseEnter={prefetch}
           onFocus={prefetch}

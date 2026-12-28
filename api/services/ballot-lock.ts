@@ -10,6 +10,9 @@ import { roundOf, type VoteRoundSetting, voteSettingKey } from "./vote-active.ts
 
 export { ON_BALLOT };
 
+/** Why an initiative on the ballot can't get another address. */
+export const ON_BALLOT_ADDRESS = "On the ballot, an initiative's address can't change.";
+
 /** The production round as admins last stored it (KV only, no chain read). */
 export const productionManifest = async (db: Db): Promise<VoteManifest | undefined> =>
   roundOf(await db.meta.get<VoteRoundSetting>(voteSettingKey("production")))?.manifest;

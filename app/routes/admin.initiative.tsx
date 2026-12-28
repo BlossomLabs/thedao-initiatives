@@ -43,6 +43,8 @@ import { useBallotRuns, useRoundAdminQueue } from "~/components/admin/vote/round
 import { onBallotSlugs, roundDeployed } from "../../shared/vote/manifest";
 import { ballotClosed, voteState } from "../../shared/vote";
 import { useSiteSettings } from "~/hooks/use-site-settings";
+import { initiativePath } from "@shared/initiative-path";
+import { hasDraft } from "@shared/initiative-type";
 
 /** The round the site runs now, before the page shows it. */
 export const clientLoader = roundLoader;
@@ -343,13 +345,13 @@ export default function ManageInitiative() {
 
           <SafeCard page={data} safe={safe} onChange={refresh} />
 
-          <OpenPoints r={r} pledges={data.pledges} />
+          {hasDraft(r) && <OpenPoints r={r} pledges={data.pledges} />}
 
           <div className="panel">
             <span className="k">Links</span>
             <ul className="m-0 flex list-none flex-col gap-2 p-0 small">
               <li>
-                <Link to={`/initiative/${r.slug}`}>
+                <Link to={initiativePath(r)}>
                   Public page{r.status !== "approved" && " (unlisted)"}
                 </Link>
               </li>

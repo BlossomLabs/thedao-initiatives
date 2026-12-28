@@ -5,6 +5,7 @@ import { createStaticSite } from "../site.ts";
 import { MINIMAL_CSP, scriptHash } from "../lib/site-headers.ts";
 import { LOCK_COOKIE } from "../lib/sitelock.ts";
 import { SECURE_SESSION_COOKIE } from "../lib/session-cookie.ts";
+import { insertRaise } from "./raise-fixture.ts";
 import { ADMIN, harness, ORIGIN, PLAIN, testConnection } from "./app-helpers.ts";
 
 const SITE_URL = "https://initiatives.thedao.fund";
@@ -224,6 +225,114 @@ Deno.test("site: only an approved initiative's page is for search engines", asyn
       assertEquals(md.status, 200);
       assertEquals(md.headers.get("X-Robots-Tag"), want, `md ${row.status}`);
       await md.body?.cancel();
+    }
+  } finally {
+    await h.close();
+  }
+});
+
+Deno.test("site: an initiative with its own address answers there, and its others redirect", async () => {
+  const h = await siteHarness();
+  try {
+    const row = await insertRaise(h);
+    const get = async (path: string) => {
+      const res = await h.req(path);
+      return { status: res.status, headers: res.headers, body: await res.text() };
+    };
+    for (
+      const [path, to] of [
+        ["/initiative/example-raise", "/example-raise"],
+        ["/initiative/example-raise/", "/example-raise"],
+        ["/initiative/Example-Raise?rev=2", "/example-raise?rev=2"],
+        ["/EXAMPLE-RAISE", "/example-raise"],
+        ["/example-raise/?rev=2", "/example-raise?rev=2"],
+      ]
+    ) {
+      const res = await get(path);
+      assertEquals([res.status, res.headers.get("Location")], [301, to], path);
+      // The address can move back one day: a browser asks again each time.
+      assertEquals(res.headers.get("Cache-Control"), "no-cache", path);
+    }
+    const page = await get("/example-raise");
+    assertEquals([page.status, page.body], [200, "<html>SPA FALLBACK</html>"]);
+    assertEquals(page.headers.get("X-Robots-Tag"), "noindex");
+    assertEquals(page.headers.get("Cache-Control"), "no-cache");
+    sharedHeaders({ headers: page.headers } as Response);
+    // Approved: for search engines (an app of its own, without the answer kept above).
+    await h.db.initiatives.update(row.id, { status: "approved" });
+    const approved = await createApp(h.deps, undefined, h.site)
+      .request(`${PREVIEW}/example-raise`, {}, testConnection());
+    assertEquals([approved.status, approved.headers.get("X-Robots-Tag")], [200, null]);
+    await approved.body?.cancel();
+    // Everything else at the root answers as before.
+    for (const path of ["/vote", "/submit", "/nothing-here", "/wp-login.php", "/a/b"]) {
+      const res = await get(path);
+      assertEquals([res.status, res.body], [200, "<html>SPA FALLBACK</html>"], path);
+      assertEquals(res.headers.get("X-Robots-Tag"), null, path);
+    }
+    // One without its own address stays where it is: no redirect, and unlisted at the root.
+    const plain = await h.db.initiatives.insert({ title: "Plain one", status: "pending" });
+    for (const path of [`/initiative/${plain.slug}`, `/${plain.slug}`]) {
+      const res = await get(path);
+      assertEquals([res.status, res.headers.get("X-Robots-Tag")], [200, "noindex"], path);
+    }
+    const md = await get("/initiative/example-raise.md");
+    assertEquals(md.status, 200);
+  } finally {
+    await h.close();
+  }
+});
+
+Deno.test("site: a rejected initiative answers like a name nobody has", async () => {
+  const h = await siteHarness();
+  try {
+    await h.db.initiatives.insert({ title: "Turned down", status: "rejected" });
+    const own = await h.db.initiatives.insert({ title: "Old pier", status: "pending" });
+    await h.db.initiatives.setSlug(own.id, "new-pier");
+    await h.db.initiatives.update(own.id, { status: "rejected" });
+    const answer = async (path: string) => {
+      const res = await h.req(path);
+      return { status: res.status, headers: [...res.headers], body: await res.text() };
+    };
+    const unknown = {
+      "/": await answer("/nothing-here"),
+      "/initiative/": await answer("/initiative/nothing-here"),
+    };
+    for (const [at, want] of Object.entries(unknown)) {
+      // Its address, an old one and other capitals.
+      for (const slug of ["turned-down", "new-pier", "old-pier", "New-Pier"]) {
+        assertEquals((await h.req(`/api/initiatives/${slug.toLowerCase()}`)).status, 404);
+        assertEquals(await answer(at + slug), want, at + slug);
+      }
+    }
+    // An archived one is public, as in the API: it keeps its address, out of search.
+    await h.db.initiatives.insert({
+      title: "Closed",
+      status: "archived",
+      rootPath: true,
+    }, "closed-pier");
+    assertEquals((await h.req("/api/initiatives/closed-pier")).status, 200);
+    assertEquals((await h.req("/initiative/closed-pier")).headers.get("Location"), "/closed-pier");
+    assertEquals((await h.req("/closed-pier")).headers.get("X-Robots-Tag"), "noindex");
+  } finally {
+    await h.close();
+  }
+});
+
+Deno.test("site: a name too long to be a slug answers the shell, or 404 from the API", async () => {
+  const h = await siteHarness();
+  try {
+    for (const n of [250, 501, 3000]) {
+      const name = "a".repeat(n);
+      for (const path of [`/${name}`, `/initiative/${name}`]) {
+        const res = await h.req(path);
+        assertEquals([res.status, await res.text()], [200, "<html>SPA FALLBACK</html>"], `${n}`);
+      }
+      for (const path of [`/api/initiatives/${name}`, `/initiative/${name}.md`]) {
+        const res = await h.req(path);
+        await res.body?.cancel();
+        assertEquals(res.status, 404, `${n} ${path.slice(0, 20)}`);
+      }
     }
   } finally {
     await h.close();

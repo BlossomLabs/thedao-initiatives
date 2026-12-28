@@ -40,6 +40,20 @@ it("the type is in the sheet: counts per type, provisional, counted on the butto
   expect(onApply).toHaveBeenCalledWith({ type: "rfp", cats: [], status: "all" });
 });
 
+it("offers raises only when the board has one", () => {
+  const first = sheet();
+  openSheet();
+  expect(within(dialog()).queryByRole("radio", { name: /Raises/ })).toBeNull();
+  first.unmount();
+  const raise = mk("r", ["defi"]);
+  sheet(DEFAULT_VIEW, vi.fn(), [
+    ...cards,
+    { ...raise, initiative: { ...raise.initiative, type: "raise" } } as Card,
+  ]);
+  openSheet();
+  expect(within(dialog()).getByRole("radio", { name: /Raises\s*1/ })).toBeInTheDocument();
+});
+
 it("the button counts a type", () => {
   sheet({ ...DEFAULT_VIEW, type: "grant" });
   expect(screen.getByRole("button", { name: "Filters (1)" })).toBeInTheDocument();

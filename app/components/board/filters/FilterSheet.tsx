@@ -16,14 +16,17 @@ import {
   type BoardType,
   type BoardView,
   facetCounts,
+  offeredTypes,
 } from "~/lib/board-view";
 import TypeGlyph from "./TypeGlyph";
+import { TYPE_PLURAL } from "@shared/initiative-type";
 import { CATEGORIES } from "~/lib/categories";
 import { plural } from "~/lib/format";
+import { cn } from "~/lib/utils";
 
 type Picks = Pick<BoardView, "type" | "cats" | "status">;
 
-const TYPES: [BoardType, string][] = [["all", "All"], ["rfp", "RFPs"], ["grant", "Grants"]];
+const TYPE_NAMES: Record<BoardType, string> = { all: "All", ...TYPE_PLURAL };
 
 const STATUSES: [BoardStatus, string][] = [
   ["all", "Any funding status"],
@@ -71,6 +74,7 @@ export default function FilterSheet(
     next,
     watched,
   ]);
+  const types = offeredTypes(facets.type, picks.type);
   const counts = facets.cats;
   const query = q.trim().toLowerCase();
   const list = CATEGORIES.filter((c) => c.label.toLowerCase().includes(query));
@@ -108,22 +112,25 @@ export default function FilterSheet(
               </div>
               <Drawer.Content className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
                 <span className="k mb-2 block" id={`${ids}-type`}>Type</span>
-                {/* Three short choices: one segmented row, not three list rows. */}
+                {/* Three or four short choices: one segmented row, not list rows. */}
                 <RadioGroup
                   value={picks.type}
                   onValueChange={(type) => setPicks((p) => ({ ...p, type: type as BoardType }))}
                   aria-labelledby={`${ids}-type`}
-                  className="mb-5 grid grid-cols-3 gap-1 rounded-[12px] border border-white/10 bg-white/[.03] p-1"
+                  className={cn(
+                    "mb-5 grid gap-1 rounded-[12px] border border-white/10 bg-white/[.03] p-1",
+                    types.length > 3 ? "grid-cols-2" : "grid-cols-3",
+                  )}
                 >
-                  {TYPES.map(([v, label]) => (
+                  {types.map((v) => (
                     <Radio.Root
                       key={v}
                       value={v}
                       className="flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-[9px] border-0 bg-transparent px-2 font-inter-tight text-[14px] text-white/70 outline-none focus-visible:outline-2 focus-visible:outline-dao-bright data-[checked]:bg-white/[.12] data-[checked]:text-white"
                     >
                       <TypeGlyph type={v} />
-                      {label}
-                      <span className="tnum text-white/40">{facets.type[v]}</span>
+                      {TYPE_NAMES[v]}
+                      <span className="tnum text-white/40">{facets.type[v] ?? 0}</span>
                     </Radio.Root>
                   ))}
                 </RadioGroup>

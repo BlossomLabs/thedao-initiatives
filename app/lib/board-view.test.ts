@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { Card } from "./api-types";
+import type { Card, InitiativeType } from "./api-types";
 import { CATEGORIES } from "./categories";
 import {
   activeFilterCount,
@@ -17,6 +17,7 @@ import {
   groupByRating,
   hasFeatured,
   isFiltered,
+  offeredTypes,
   rankBySearch,
   readView,
   redrawCategoryOrder,
@@ -34,7 +35,7 @@ let n = 0;
 const card = (
   title: string,
   o: {
-    type?: "rfp" | "grant";
+    type?: InitiativeType;
     cats?: string[];
     goal?: number;
     raised?: number;
@@ -706,4 +707,19 @@ describe("search order (#145)", () => {
     const cs = [card("B"), card("A")];
     expect(rankBySearch(cs, " ", () => 9)).toBe(cs);
   });
+});
+
+it("the type filter offers raises only when the board has one, or the URL asks for them", () => {
+  const plain = [card("One"), card("Two", { type: "rfp" })];
+  const none = facetCounts(plain, DEFAULT_VIEW).type;
+  expect(none).toEqual({ all: 2, rfp: 1, grant: 1 });
+  expect(offeredTypes(none, "all")).toEqual(["all", "rfp", "grant"]);
+  expect(offeredTypes(none, "raise")).toEqual(["all", "rfp", "grant", "raise"]);
+  const raise = card("Three", { type: "raise", cats: ["defi"] });
+  const view = readView(new URLSearchParams("type=raise"));
+  expect(applyView([...plain, raise], view)).toEqual([raise]);
+  // Still offered while another filter hides it.
+  const hidden = facetCounts([...plain, raise], { ...DEFAULT_VIEW, cats: ["opsec"] }).type;
+  expect(hidden).toEqual({ all: 0, rfp: 0, grant: 0, raise: 0 });
+  expect(offeredTypes(hidden, "all")).toContain("raise");
 });

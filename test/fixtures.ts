@@ -1,8 +1,8 @@
 /** Shared fixtures for the vitest suites. */
-import type { Initiative } from "~/lib/api-types";
+import type { DraftInitiative } from "~/lib/api-types";
 
 /** A pending structured grant as the API answers its proposer (private fields included). */
-export const structuredRow = (): Initiative => ({
+export const structuredRow = (): DraftInitiative => ({
   id: "1",
   slug: "audit-tooling",
   title: "Audit tooling for rollups",

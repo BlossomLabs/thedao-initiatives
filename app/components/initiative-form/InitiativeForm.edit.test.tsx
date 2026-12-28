@@ -4,7 +4,7 @@ import { structuredRow } from "../../../test/fixtures";
 import InitiativeForm, { LOCK_NOTE } from "./InitiativeForm";
 import type { InitiativeFormProps } from "./InitiativeForm";
 import { fromInitiative } from "./useDraft";
-import type { Initiative } from "~/lib/api-types";
+import type { DraftInitiative } from "~/lib/api-types";
 
 const setup = (props: Partial<InitiativeFormProps> = {}) => {
   const onSubmit = props.onSubmit ?? vi.fn(async () => {});
@@ -49,7 +49,7 @@ describe("InitiativeForm in edit mode", () => {
 
   it("a top-up edit counts the stored pledges: floor and share against what this grant raises", () => {
     // ethdebug in solc, 2026-09-15: goal 281,000, Argot committed 150,000
-    const row: Initiative = {
+    const row: DraftInitiative = {
       ...structuredRow(),
       topup: true,
       goalUsd: 281_000,

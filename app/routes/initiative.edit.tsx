@@ -18,11 +18,19 @@ import { useSession } from "~/context/session";
 import { initiativeKey, useInitiative } from "~/hooks/use-initiative";
 import { useRevision } from "~/hooks/use-revision";
 import { api, ApiError, errorMessage } from "~/lib/api";
-import type { GoalRequestJson, Initiative, InitiativePage, Pledge } from "~/lib/api-types";
+import type {
+  DraftInitiative,
+  GoalRequestJson,
+  Initiative,
+  InitiativePage,
+  Pledge,
+} from "~/lib/api-types";
 import GoalAwaiting from "~/components/admin/initiative/GoalAwaiting";
 import { pageFactsPatch, rowFacts, textBody, textChanged } from "~/lib/edit-initiative";
 import { CONTACT_EMAIL, CONTACT_MAILTO, SITE_NAME } from "~/data/site";
 import { generateMeta } from "~/utils/meta";
+import { initiativePath } from "@shared/initiative-path";
+import { hasDraft } from "@shared/initiative-type";
 
 export function meta() {
   return generateMeta({ title: "Edit initiative" });
@@ -126,7 +134,19 @@ export default function EditInitiative() {
             )
             : "It was published from a content file, so it has no proposer wallet."}
         </p>
-        <LinkButton className="self-start" to={`/initiative/${r.slug}`}>
+        <LinkButton className="self-start" to={initiativePath(r)}>
+          Back to the initiative
+        </LinkButton>
+      </div>
+    );
+  } else if (!hasDraft(r)) {
+    body = (
+      <div className="panel mt-2 flex flex-col gap-3">
+        <p className="m-0 font-inter-tight text-[15px] font-semibold">
+          This initiative can't be edited here
+        </p>
+        <p className="m-0 small dim">The text of a raise changes through its content file.</p>
+        <LinkButton className="self-start" to={initiativePath(r)}>
           Back to the initiative
         </LinkButton>
       </div>
@@ -141,7 +161,7 @@ export default function EditInitiative() {
           It is {r.status}. Email <a href={CONTACT_MAILTO}>{CONTACT_EMAIL}</a>{" "}
           if it should be reopened.
         </p>
-        <LinkButton className="self-start" to={`/initiative/${r.slug}`}>
+        <LinkButton className="self-start" to={initiativePath(r)}>
           Back to the initiative
         </LinkButton>
       </div>
@@ -155,7 +175,7 @@ export default function EditInitiative() {
       <Crumbs
         items={[
           { label: "Initiatives", to: "/" },
-          ...(r ? [{ label: r.title, to: `/initiative/${r.slug}` }] : []),
+          ...(r ? [{ label: r.title, to: initiativePath(r) }] : []),
         ]}
       />
       <h1 className="mb-3 mt-1.5 font-inter-tight text-[clamp(26px,4vw,40px)] font-medium leading-[1.12] tracking-[-.02em]">
@@ -173,7 +193,7 @@ export default function EditInitiative() {
         </Status>
       )}
 
-      {body === null && r && base
+      {body === null && page && r && base && hasDraft(base)
         ? (
           <PrivateEditor
             key={r.id}
@@ -271,7 +291,7 @@ function RevisionsCard({ hold }: { hold: boolean }) {
  * an in-progress draft when the five-minute private-read window ends. */
 function PrivateEditor(
   props: {
-    r: Initiative;
+    r: DraftInitiative;
     pledges: Pledge[];
     team: boolean;
     mine: boolean;
@@ -281,7 +301,7 @@ function PrivateEditor(
     liveGoal: number;
   },
 ) {
-  const [initial, setInitial] = useState<Initiative | null>(() =>
+  const [initial, setInitial] = useState<DraftInitiative | null>(() =>
     props.r.contact !== undefined && props.r.funders !== undefined ? props.r : null
   );
   if (initial) return <EditForm {...props} r={initial} />;
@@ -295,7 +315,7 @@ function PrivateEditor(
           fresh.initiative.id !== props.r.id || fresh.initiative.contact === undefined ||
           fresh.initiative.funders === undefined
         ) throw new Error("Private contacts are unavailable for this wallet.");
-        setInitial(fresh.initiative);
+        if (hasDraft(fresh.initiative)) setInitial(fresh.initiative);
       }}
     />
   );
@@ -304,7 +324,7 @@ function PrivateEditor(
 function EditForm(
   { r, pledges, team, mine, hold, onBallot, goalRequest, liveGoal }: {
     /** The row with the text the form starts from (the edit in review, if any). */
-    r: Initiative;
+    r: DraftInitiative;
     pledges: Pledge[];
     team: boolean;
     mine: boolean;
@@ -324,7 +344,7 @@ function EditForm(
   // The facts lock on approval for the proposer, never for the team.
   const open = r.status === "pending" || team;
   // The team comes from the admin page and goes back to it.
-  const back = team && !mine ? `/admin/initiatives/${r.slug}` : `/initiative/${r.slug}`;
+  const back = team && !mine ? `/admin/initiatives/${r.slug}` : initiativePath(r);
   const initial = useMemo(() => fromInitiative(r, pledges), [r, pledges]);
   const path = `/api/initiatives/${encodeURIComponent(r.slug)}`;
 

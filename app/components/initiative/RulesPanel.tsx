@@ -1,9 +1,9 @@
 import Markdown from "~/components/Markdown";
 import { RULES, rulesKindFor } from "~/data/rules";
-import type { Initiative } from "~/lib/api-types";
+import type { DraftInitiative } from "~/lib/api-types";
 
 /** The process rules for this initiative's kind, written by the site, not the submitter. */
-export default function RulesPanel({ r }: { r: Pick<Initiative, "type" | "topup"> }) {
+export default function RulesPanel({ r }: { r: Pick<DraftInitiative, "type" | "topup"> }) {
   const p = RULES[rulesKindFor(r)];
   return (
     <section

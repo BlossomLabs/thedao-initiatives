@@ -14,6 +14,7 @@ import { categoriesOf, categoryOf } from "../../shared/categories.ts";
 import { pickText } from "../db/initiatives.ts";
 import { isStructured } from "../../shared/draft/normalise.ts";
 import { usd } from "../../shared/draft/amount.ts";
+import { initiativePath } from "../../shared/initiative-path.ts";
 import { TYPE_LABEL } from "../../shared/initiative-type.ts";
 
 /** 2: `status` gained "ballot". 3: `fromVote`, TheDAO vote's award: one it gave a share is
@@ -115,7 +116,7 @@ export function feedInitiative(
   const structured = isStructured(t);
   return {
     slug: r.slug,
-    url: `${origin}/initiative/${r.slug}`,
+    url: origin + initiativePath(r),
     markdownUrl: `${origin}/initiative/${r.slug}.md`,
     title: r.title,
     type: r.type,

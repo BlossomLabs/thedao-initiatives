@@ -22,6 +22,7 @@ import {
   publicInitiative,
   revisionJson,
   revisionMeta,
+  rootPathJson,
   swapsJson,
 } from "../lib/json.ts";
 import { cleanText, parseGoal, validateForumUrl } from "../lib/validate.ts";
@@ -196,6 +197,7 @@ export function initiativeRoutes(deps: Deps) {
         .sort((a, b) => b.createdAt - a.createdAt)
         .map(async (x) => ({
           slug: x.slug,
+          ...rootPathJson(x),
           title: x.title,
           type: x.type,
           status: x.status,

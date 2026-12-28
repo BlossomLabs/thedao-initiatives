@@ -150,7 +150,10 @@ Its answer.
   title, `summary`, the text, `draft`, the notes, `forum`, `pin`, `videos` and
   `video_thumbnail`. Leaving out `pin`, `videos` or `video_thumbnail` keeps what is
   set on the site; leaving out `forum` clears it.
-- `slug` is the address the raise asks for.
+- `slug` gives the raise an address at the root of the site: `slug: example-raise` is
+  `/example-raise`. Small letters, digits and single hyphens, 3 to 40 characters; a
+  name the site uses, or one another initiative has or had, is a sync error. Without
+  it the page is at `/initiative/<filename>`.
 - `draft`, the notes, `safe`, `slug`, `forum`, `pin`, `videos` and
   `video_thumbnail` are optional. The notes and `draft` are at most 500 characters each.
 - A tag's logo is `logos/<name>.png`, the name in lower case with a hyphen for

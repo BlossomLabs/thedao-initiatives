@@ -1,8 +1,9 @@
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { structuredRow } from "../../test/fixtures";
+import { ApiError } from "~/lib/api";
 import type { InitiativePage } from "~/lib/api-types";
 import { useInitiative } from "~/hooks/use-initiative";
 import Initiative from "./initiative";
@@ -59,13 +60,21 @@ function feed(isPlaceholderData: boolean) {
   } as unknown as ReturnType<typeof useInitiative>);
 }
 
+/** The address on screen. */
+function Where() {
+  const { pathname, search, hash } = useLocation();
+  return <output data-testid="where">{pathname + search + hash}</output>;
+}
+
 function tree(qc: QueryClient, at = "/initiative/audit-tooling") {
   return (
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[at]}>
         <Routes>
           <Route path="/initiative/:slug" element={<Initiative />} />
+          <Route path="/:slug" element={<Initiative />} />
         </Routes>
+        <Where />
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -357,4 +366,73 @@ it("fully funded from what was raised: no pledge or donate card", () => {
   render(tree(new QueryClient()));
   expect(screen.queryByText("Pledge to this initiative")).toBeNull();
   expect(screen.queryByText("Donate to this initiative")).toBeNull();
+});
+
+const answer = (over: Record<string, unknown>) =>
+  vi.mocked(useInitiative).mockReturnValue({
+    isLoading: false,
+    isPlaceholderData: false,
+    error: null,
+    isUpdatingLedger: false,
+    ...over,
+  } as unknown as ReturnType<typeof useInitiative>);
+
+it("an initiative has one address: any other gives way to it, its query and hash kept", () => {
+  const at = (path: string, rootPath?: true) => {
+    answer({ data: { ...page(), initiative: { ...structuredRow(), slug: "lamps", rootPath } } });
+    const view = render(tree(new QueryClient(), path));
+    const where = screen.getByTestId("where").textContent;
+    view.unmount();
+    return where;
+  };
+  expect(at("/lamps", true)).toBe("/lamps");
+  expect(at("/initiative/lamps?rev=2#qa-1", true)).toBe("/lamps?rev=2#qa-1");
+  expect(at("/old-lamps", true)).toBe("/lamps");
+  expect(at("/LAMPS", true)).toBe("/lamps");
+  expect(at("/initiative/lamps")).toBe("/initiative/lamps");
+  expect(at("/initiative/lamps/")).toBe("/initiative/lamps/");
+  expect(at("/lamps")).toBe("/initiative/lamps");
+  // The data is asked for in small letters, however the address was typed.
+  at("/LAMPS", true);
+  expect(vi.mocked(useInitiative).mock.calls.every(([slug]) => slug === slug.toLowerCase()))
+    .toBe(true);
+});
+
+it("an address that leads nowhere: at the root it may be any page", () => {
+  answer({ data: undefined, error: new ApiError(404, "not found") });
+  const root = render(tree(new QueryClient(), "/nothing-here"));
+  expect(screen.getByText("Page not found.")).toBeInTheDocument();
+  root.unmount();
+  render(tree(new QueryClient(), "/initiative/nothing-here"));
+  expect(screen.getByText("That initiative does not exist or is not published."))
+    .toBeInTheDocument();
+});
+
+it("a raise shows its summary, and nothing that belongs to an RFP or a grant", () => {
+  who.session = { address: "0x1111", isAdmin: false };
+  answer({
+    data: {
+      ...page(),
+      initiative: {
+        ...structuredRow(),
+        type: "raise",
+        proposer: "0x1111",
+        slug: "example-raise",
+        rootPath: true,
+        sections: {},
+        milestones: [],
+        links: [],
+        structured: false,
+      },
+    },
+  });
+  render(tree(new QueryClient(), "/example-raise"));
+  expect(screen.getByText("Raise")).toHaveClass("t-raise");
+  expect(screen.getByText(/A summary long enough/)).toBeInTheDocument();
+  for (const text of ["Key facts", "What happens next", "Full initiative details"]) {
+    expect(screen.queryByText(text)).toBeNull();
+  }
+  expect(document.getElementById("rules")).toBeNull();
+  expect(screen.queryByRole("link", { name: /Edit initiative/ })).toBeNull();
+  who.session = null;
 });

@@ -5,6 +5,7 @@ import { api } from "~/lib/api";
 import type { AdminInitiativePage } from "~/lib/api-types";
 import { dt } from "~/lib/format";
 import type { Run } from "./run";
+import { initiativePath } from "@shared/initiative-path";
 
 const UNPUBLISHED = {
   pending: "in review",
@@ -67,7 +68,7 @@ export default function Revisions(
                 <td className="whitespace-nowrap text-right">
                   <Link
                     className="btn btn-ghost btn-sm mr-1.5"
-                    to={`/initiative/${r.slug}${isCurrent ? "" : `?rev=${v.n}`}`}
+                    to={`${initiativePath(r)}${isCurrent ? "" : `?rev=${v.n}`}`}
                   >
                     View
                   </Link>

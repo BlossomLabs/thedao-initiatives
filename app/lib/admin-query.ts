@@ -13,7 +13,7 @@ import {
  * contact ("quoted phrases" stay together). The pills edit the same text, so
  * the box, the pills and the URL (?q=) never disagree.
  */
-export type AdminType = "all" | "grant" | "rfp";
+export type AdminType = "all" | "grant" | "rfp" | "raise";
 export type AdminStatus = "all" | "pending" | "approved" | "rejected" | "archived";
 export type AdminFunding = "all" | "open" | "funded";
 /** `review`: a proposer's edit to the approved text is waiting. */
@@ -31,7 +31,7 @@ export interface AdminQuery {
 }
 
 export const ADMIN_STATUSES = ["pending", "approved", "rejected", "archived"] as const;
-const TYPES = ["grant", "rfp"] as const;
+const TYPES = ["grant", "rfp", "raise"] as const;
 const FUNDING = ["open", "funded"] as const;
 export const UNTAGGED = "untagged";
 

@@ -32,4 +32,6 @@ export default [
     route("vote", "routes/admin.vote.tsx"),
     route("vote-test", "routes/admin.vote.tsx", { id: "admin-test-vote" }),
   ]),
+  // Last: an initiative with an address of its own (shared/initiative-path.ts).
+  route(":slug", "routes/initiative.tsx", { id: "root-initiative" }),
 ] satisfies RouteConfig;

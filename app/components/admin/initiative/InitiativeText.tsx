@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, PencilLine } from "lucide-react";
 import { isStructured } from "@shared/draft/mod";
 import SectionHeading from "~/components/layout/SectionHeading";
 import Markdown from "~/components/Markdown";
+import { hasDraft } from "@shared/initiative-type";
 import Links from "~/components/initiative/Links";
 import Milestones from "~/components/initiative/Milestones";
 import Sections from "~/components/initiative/Sections";
@@ -21,8 +22,10 @@ const PEEK = 168;
 export default function InitiativeText({ r }: { r: AdminInitiative }) {
   // Open for the read that comes before a review, folded once that is done.
   const [open, setOpen] = useState(r.status === "pending");
-  // The edit page takes pending and approved initiatives, from anyone.
-  const editable = r.status === "pending" || r.status === "approved";
+  // The edit page takes pending and approved initiatives, from anyone; not a raise, whose
+  // text changes through its content file.
+  const closed = r.status !== "pending" && r.status !== "approved";
+  const editable = !closed && hasDraft(r);
   const box = useRef<HTMLDivElement>(null);
   const textId = useId();
   const instant = useInstant();
@@ -43,7 +46,9 @@ export default function InitiativeText({ r }: { r: AdminInitiative }) {
       </button>
       {!editable && (
         <span className="mt-2 block small dim">
-          Its text is closed for edits while it is {r.status}.
+          {closed
+            ? `Its text is closed for edits while it is ${r.status}.`
+            : "The text of a raise changes through its content file."}
         </span>
       )}
       {/* Folded, the start of the text still shows, and a click on it opens the box. */}
@@ -51,7 +56,7 @@ export default function InitiativeText({ r }: { r: AdminInitiative }) {
         <Reveal show={open} peek={PEEK} id={textId}>
           <SectionHeading className="mt-5">Summary</SectionHeading>
           <p className="md m-0 whitespace-pre-line">{r.summary}</p>
-          {isStructured(r)
+          {!hasDraft(r) ? null : isStructured(r)
             ? (
               <>
                 <Sections type={r.type} sections={r.sections ?? {}} />

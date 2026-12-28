@@ -62,7 +62,7 @@ describe("parseAdminQuery", () => {
     expect(r.problems).toEqual([
       "Unknown status: pendng. Try pending, approved, rejected or archived.",
       "Unknown category: nope.",
-      "Unknown type: loan. Try grant or rfp.",
+      "Unknown type: loan. Try grant, rfp or raise.",
     ]);
   });
 

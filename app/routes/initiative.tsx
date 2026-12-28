@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import Stamp from "~/components/ui/Stamp";
-import { Link, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
 import PageMain from "~/components/layout/PageMain";
@@ -40,6 +40,8 @@ import { dt, usd } from "~/lib/format";
 import { discussionKind } from "~/lib/discussion";
 import { generateMeta } from "~/utils/meta";
 import { isStructured } from "@shared/draft/mod";
+import { initiativePath } from "@shared/initiative-path";
+import { hasDraft } from "@shared/initiative-type";
 
 /** What the chip says when the version on screen is an edit that is not public. */
 const UNPUBLISHED: Partial<Record<RevisionState, string>> = {
@@ -52,10 +54,20 @@ export function meta() {
 }
 
 export default function Initiative() {
-  const { slug = "" } = useParams();
+  const slug = (useParams().slug ?? "").toLowerCase();
   const { data: page, isLoading, error, refetch, isPlaceholderData, isUpdatingLedger } =
     useInitiative(slug);
   const qc = useQueryClient();
+
+  // One address per initiative: an old slug, other capitals, or /initiative/ for one that
+  // has its own address at the root (and the other way round) give way to it.
+  const { pathname, search, hash } = useLocation();
+  const navigate = useNavigate();
+  const path = page && initiativePath(page.initiative);
+  useEffect(() => {
+    if (!path || pathname.replace(/\/+$/, "") === path) return;
+    void navigate({ pathname: path, search, hash }, { replace: true, preventScrollReset: true });
+  }, [path, pathname, search, hash, navigate]);
 
   // ?rev=N opens an older revision in place of the current text. The history
   // list comes with the page; the older text is fetched on demand.
@@ -83,10 +95,14 @@ export default function Initiative() {
   }, [page]);
 
   if (error instanceof ApiError && error.status === 404) {
+    // At the root any address may be meant, not only an initiative's.
+    const atRoot = !/^\/initiative\//i.test(pathname);
     return (
       <PageMain detail center className="min-h-[50vh]">
         <h1 className="font-inter-tight text-[40px] font-medium tracking-[-.02em]">404</h1>
-        <p className="text-muted">That initiative does not exist or is not published.</p>
+        <p className="text-muted">
+          {atRoot ? "Page not found." : "That initiative does not exist or is not published."}
+        </p>
         <Link className="btn mt-4" to="/">All initiatives</Link>
       </PageMain>
     );
@@ -228,7 +244,7 @@ export default function Initiative() {
       {r.pendingRevision && viewing !== r.pendingRevision && (
         <Status kind="wait" className="mt-4">
           An edit to this initiative is waiting for the team's review. This page shows the approved
-          version. <Link to={`/initiative/${r.slug}?rev=${r.pendingRevision}`}>See the edit</Link>
+          version. <Link to={`${initiativePath(r)}?rev=${r.pendingRevision}`}>See the edit</Link>
         </Status>
       )}
       {unpublished && older.data!.goalUsd !== null && older.data!.goalUsd !== r.goalUsd && (
@@ -272,6 +288,8 @@ export default function Initiative() {
                 <Skeleton className="h-40" />
               </>
             )
+            : !hasDraft(r)
+            ? null
             : structured
             ? (
               <>
@@ -317,7 +335,7 @@ export default function Initiative() {
                   )}
               </>
             )}
-          {!isPlaceholderData && <RulesPanel r={r} />}
+          {!isPlaceholderData && hasDraft(r) && <RulesPanel r={r} />}
           {r.status === "approved" || r.status === "archived"
             ? (
               <CommentsSection

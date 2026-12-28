@@ -765,6 +765,9 @@
   .t-grant {
     @apply text-dao-green border border-[rgba(0,255,136,.3)] bg-[rgba(0,255,136,.12)];
   }
+  .t-raise {
+    @apply text-[#e2d6ff] border border-[#a98bff] bg-[rgba(160,108,255,.24)];
+  }
   .chip {
     @apply inline-block rounded-full border border-edge2 text-soft px-2.5 py-0.5 font-inter-tight
       text-[11px] uppercase tracking-[0.08em];

@@ -8,6 +8,7 @@ import { api, errorMessage } from "~/lib/api";
 import type { InitiativeStatus, MineItem } from "~/lib/api-types";
 import { dt, usd } from "~/lib/format";
 import { generateMeta } from "~/utils/meta";
+import { initiativePath } from "@shared/initiative-path";
 
 export function meta() {
   return generateMeta({ title: "My initiatives", url: "/mine", noIndex: true });
@@ -58,7 +59,7 @@ export default function Mine() {
               className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-0 border-t border-solid border-white/10 py-3.5"
             >
               <Link
-                to={`/initiative/${r.slug}`}
+                to={initiativePath(r)}
                 className="font-inter-tight text-[16px] text-white"
               >
                 {r.title}

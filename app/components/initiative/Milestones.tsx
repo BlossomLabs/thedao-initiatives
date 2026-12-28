@@ -4,7 +4,7 @@ import SectionHeading from "~/components/layout/SectionHeading";
 import Markdown from "~/components/Markdown";
 import Letter from "~/components/ui/Letter";
 import { DiffBlock } from "~/components/initiative/RevisionBar";
-import type { InitiativeType } from "~/lib/api-types";
+import type { DraftType } from "@shared/draft/types";
 import { monthLabel, plural } from "~/lib/format";
 import type { TextDiff } from "~/lib/revision-diff";
 import { httpsHref } from "~/lib/utils";
@@ -16,7 +16,7 @@ import { httpsHref } from "~/lib/utils";
  */
 export default function Milestones(
   { type, topup, milestones, diff }: {
-    type: InitiativeType;
+    type: DraftType;
     topup: boolean;
     milestones: Milestone[];
     diff?: Pick<TextDiff, "milestones"> | null;

@@ -13,7 +13,7 @@ import {
   toCheckInput,
   toPayload,
 } from "./useDraft";
-import type { Initiative } from "~/lib/api-types";
+import type { DraftInitiative } from "~/lib/api-types";
 import { structuredRow } from "../../../test/fixtures";
 
 const state = (): DraftState => ({ draft: emptyDraft() });
@@ -146,7 +146,7 @@ describe("useDraft reducer", () => {
   });
 
   it("fromInitiative round-trips through toPayload", () => {
-    const r: Initiative = {
+    const r: DraftInitiative = {
       id: "1",
       slug: "x",
       title: "Title here",

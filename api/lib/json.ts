@@ -20,10 +20,14 @@ export function pfpUrl(config: Config, pfp: string): string {
   return pfp.startsWith("ipfs:") ? ipfsUrl(config, pfp.slice(5)) : "";
 }
 
+/** `rootPath`, only on a row that has its own address: what initiativePath() reads. */
+export const rootPathJson = (r: { rootPath?: boolean }) => r.rootPath ? { rootPath: true } : {};
+
 export function publicInitiative(r: Initiative) {
   return {
     id: r.id,
     slug: r.slug,
+    ...rootPathJson(r),
     title: r.title,
     summary: r.summary,
     details: r.details,
@@ -57,6 +61,7 @@ export function cardInitiative(r: CardRow) {
   return {
     id: r.id,
     slug: r.slug,
+    ...rootPathJson(r),
     title: r.title,
     summary: r.summary,
     goalUsd: r.goalUsd,

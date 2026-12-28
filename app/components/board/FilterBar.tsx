@@ -6,6 +6,7 @@ import {
   type BoardViewMode,
   CLEARED,
   isFiltered,
+  type TypeCounts,
 } from "~/lib/board-view";
 import { Suspense } from "react";
 import { lazyPart } from "~/lib/lazy-part";
@@ -38,7 +39,7 @@ import type { BoardStatus } from "~/lib/board-view";
 const SORT_PILL = "min-h-[32px] border-transparent bg-transparent px-1.5 hover:border-white/15";
 
 function TypeSelectStandIn(
-  { value, counts }: { value: BoardType; counts: Record<BoardType, number> },
+  { value, counts }: { value: BoardType; counts: TypeCounts },
 ) {
   return (
     <button
@@ -50,7 +51,7 @@ function TypeSelectStandIn(
       onFocusCapture={preloadSelects}
       onClick={preloadSelects}
     >
-      <TypeFace value={value} count={counts[value]} />
+      <TypeFace value={value} count={counts[value] ?? 0} />
     </button>
   );
 }
@@ -205,7 +206,7 @@ export default function FilterBar({
 }: {
   view: BoardView;
   onChange: (next: Partial<BoardView>) => void;
-  counts: { type: Record<BoardType, number>; cats: Record<string, number> };
+  counts: { type: TypeCounts; cats: Record<string, number> };
   shown: number;
   ai: boolean;
   /** Whether anything is featured (the Featured sort is offered only then). */

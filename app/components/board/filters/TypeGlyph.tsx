@@ -1,8 +1,14 @@
+import type { InitiativeType } from "@shared/initiative-type";
 import type { BoardType } from "~/lib/board-view";
 
-// The card badges' colours: RFP blue, grant green.
+// The card badges' colours: RFP blue, grant green, raise violet.
 const RFP = "#7eb3ff";
 const GRANT = "#00ff88";
+const ONE: Record<InitiativeType, { color: string; fillOpacity: string }> = {
+  rfp: { color: RFP, fillOpacity: ".3" },
+  grant: { color: GRANT, fillOpacity: ".22" },
+  raise: { color: "#a98bff", fillOpacity: ".3" },
+};
 
 /** A type as a small badge shape in its card badge's colour; all types overlaps the two. */
 export default function TypeGlyph({ type }: { type: BoardType }) {
@@ -48,9 +54,9 @@ export default function TypeGlyph({ type }: { type: BoardType }) {
             width="12"
             height="8"
             rx="2.2"
-            fill={type === "rfp" ? RFP : GRANT}
-            fillOpacity={type === "rfp" ? ".3" : ".22"}
-            stroke={type === "rfp" ? RFP : GRANT}
+            fill={ONE[type].color}
+            fillOpacity={ONE[type].fillOpacity}
+            stroke={ONE[type].color}
             strokeOpacity=".85"
             strokeWidth="1.2"
           />

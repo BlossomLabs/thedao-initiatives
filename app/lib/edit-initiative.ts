@@ -7,7 +7,7 @@
  */
 import { normaliseStructured, sameStructured } from "@shared/draft/mod";
 import type { SubmitPayload } from "~/components/initiative-form/types";
-import type { Initiative } from "~/lib/api-types";
+import type { DraftInitiative } from "~/lib/api-types";
 
 export const FACT_KEYS = [
   "type",
@@ -32,7 +32,7 @@ export type TextBody = Pick<
 >;
 
 /** The row's page facts in the payload's shape. */
-export function rowFacts(r: Initiative): PageFacts {
+export function rowFacts(r: DraftInitiative): PageFacts {
   const grant = r.type === "grant";
   const topup = grant && Boolean(r.topup);
   return {
@@ -50,7 +50,7 @@ export function rowFacts(r: Initiative): PageFacts {
 }
 
 /** The page facts that differ from the row, or null when none does. */
-export function pageFactsPatch(payload: PageFacts, r: Initiative): PageFactsPatch | null {
+export function pageFactsPatch(payload: PageFacts, r: DraftInitiative): PageFactsPatch | null {
   const was = rowFacts(r);
   const patch: PageFactsPatch = {};
   for (const k of FACT_KEYS) {
@@ -68,8 +68,8 @@ export function textBody(payload: TextBody): TextBody {
 /** Whether the text half differs from the row. A legacy row (single text
  * body) always counts as changed: posting sections migrates it. */
 export function textChanged(
-  payload: TextBody & { type: Initiative["type"] },
-  r: Initiative,
+  payload: TextBody & { type: DraftInitiative["type"] },
+  r: DraftInitiative,
 ): boolean {
   if (payload.title !== r.title || payload.summary !== r.summary) return true;
   if (!r.structured) return true;

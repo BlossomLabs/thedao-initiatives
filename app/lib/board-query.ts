@@ -16,6 +16,7 @@ export interface BoardQuery {
 
 type Name = "type" | "cat" | "funding";
 export const BOARD_QUALIFIERS: readonly Name[] = ["type", "cat", "funding"];
+/** What the hint suggests; `raise` is understood too, but most boards have none. */
 const TYPES = ["grant", "rfp"] as const;
 const FUNDING = ["open", "funded", "qualified", "ballot"] as const;
 
@@ -30,7 +31,7 @@ export function parseBoardQuery(q: string): { query: BoardQuery; problems: strin
       continue;
     }
     if (m.name === "type") {
-      if ((TYPES as readonly string[]).includes(m.value)) query.type = m.value as BoardType;
+      if ([...TYPES, "raise"].includes(m.value)) query.type = m.value as BoardType;
       else problems.push(`Unknown type: ${m.rawValue}. Try ${orList(TYPES)}.`);
     } else if (m.name === "funding") {
       if ((FUNDING as readonly string[]).includes(m.value)) query.status = m.value as BoardStatus;

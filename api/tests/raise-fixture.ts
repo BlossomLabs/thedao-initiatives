@@ -112,13 +112,13 @@ export const RAISE: Raise = {
   final: null,
 };
 
-/** The example raise as a stored row, pending unless `over` says otherwise. */
+/** The example raise as a stored row at /example-raise, pending unless `over` says otherwise. */
 export function insertRaise(
   h: Pick<Harness, "db">,
   over: Partial<InitiativeInput> = {},
 ): Promise<Initiative> {
   return h.db.initiatives.insert(
-    { ...parseInitiativeFile(EXAMPLE_FILE), ...over },
+    { ...parseInitiativeFile(EXAMPLE_FILE), rootPath: true, ...over },
     "example-raise",
     { author: "", source: "content" },
   );

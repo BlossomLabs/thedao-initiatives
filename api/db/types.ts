@@ -12,6 +12,9 @@ export type { InitiativeType };
 export interface Initiative {
   id: string;
   slug: string;
+  /** Its page is at the root of the site (/<slug>), an address of its own. Absent: under
+   * /initiative/. Such a slug is never given to another row. */
+  rootPath?: boolean;
   /** Internal: a displaced proposal's permanent, non-reclaimable URL. */
   archiveSlug?: string;
   /** Internal, immutable Safe salt input. Missing on legacy rows: use slug. */

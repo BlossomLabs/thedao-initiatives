@@ -1,18 +1,27 @@
 /** Hand-mirrored shapes of the API's JSON (api/lib/json.ts + routes). */
 import type { VoteManifest } from "../../shared/vote/manifest";
 import type { AddBlocker } from "../../shared/vote/add-plan";
-import type { Finding, Findings, Milestone, SectionKey, Sections } from "@shared/draft/types";
+import type {
+  DraftType,
+  Finding,
+  Findings,
+  Milestone,
+  SectionKey,
+  Sections,
+} from "@shared/draft/types";
 import type { Video } from "@shared/videos";
 import type { VoteSettings, VoteState } from "@shared/vote";
 import type { Tier } from "@shared/vote/ballot";
+import type { InitiativeType } from "@shared/initiative-type";
 
 export type { Finding, Findings, Milestone, SectionKey, Sections };
-export type InitiativeType = "rfp" | "grant";
+export type { InitiativeType };
 export type InitiativeStatus = "pending" | "approved" | "rejected" | "archived";
 
 /** One row of GET /api/initiatives/mine. */
 export interface MineItem {
   slug: string;
+  rootPath?: boolean;
   title: string;
   type: InitiativeType;
   status: InitiativeStatus;
@@ -27,6 +36,8 @@ export interface MineItem {
 export interface Initiative {
   id: string;
   slug: string;
+  /** Its page is at /<slug>, not under /initiative/ (initiativePath). */
+  rootPath?: boolean;
   title: string;
   summary: string;
   details: string;
@@ -71,6 +82,9 @@ export interface Initiative {
   /** The proposer's edit waiting for the team, if any: same answers only. */
   pendingRevision?: number | null;
 }
+
+/** An RFP or a grant: what has milestones, key facts, process rules and an edit form. */
+export type DraftInitiative = Initiative & { type: DraftType };
 
 export type RevisionSource = "submit" | "proposer" | "admin" | "content" | "import";
 /** Only `live` revisions are public; the rest are for the proposer and the admins. */
@@ -166,7 +180,7 @@ export type CardInitiative =
     | "createdAt"
     | "approvedAt"
   > /** Only when it has videos. */
-  & Partial<Pick<Initiative, "videos" | "videoThumbnail">>;
+  & Partial<Pick<Initiative, "videos" | "videoThumbnail" | "rootPath">>;
 
 export interface Card {
   initiative: CardInitiative;

@@ -1,4 +1,4 @@
-import type { Initiative, Summary } from "~/lib/api-types";
+import type { DraftInitiative, Summary } from "~/lib/api-types";
 import { plural, usd } from "~/lib/format";
 import { httpsHref } from "~/lib/utils";
 
@@ -18,7 +18,7 @@ export function linkDomain(href: string): string {
  * it is not the current one (an older revision).
  */
 export default function KeyFacts(
-  { r, summary, links = r.links ?? [] }: { r: Initiative; summary: Summary; links?: string[] },
+  { r, summary, links = r.links ?? [] }: { r: DraftInitiative; summary: Summary; links?: string[] },
 ) {
   const grant = r.type === "grant";
   const topup = grant && r.topup;

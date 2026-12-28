@@ -36,7 +36,7 @@ export const filterAdminRows = <T extends Row>(rows: T[], q: AdminQuery): T[] =>
 
 /** Live counts for the pills: each facet counted with the other filters applied. */
 export function adminFacetCounts(rows: Row[], q: AdminQuery) {
-  const type = { all: 0, grant: 0, rfp: 0 };
+  const type = { all: 0, grant: 0, rfp: 0, raise: 0 };
   const status: Record<string, number> = {
     all: 0,
     pending: 0,
@@ -60,13 +60,6 @@ export function adminFacetCounts(rows: Row[], q: AdminQuery) {
     }
   }
   return { type, status, cats };
-}
-
-/** Approved initiatives by type: the same rows the board shows, so the numbers match it. */
-export function approvedCounts(rows: Row[]) {
-  const approved = rows.filter((x) => x.initiative.status === "approved");
-  const grants = approved.filter((x) => x.initiative.type === "grant").length;
-  return { total: approved.length, grants, rfps: approved.length - grants };
 }
 
 /** The dashboard's to-do line for what waits for a round admin; null when nothing does. */

@@ -1,11 +1,19 @@
 import { collect, K, type ReadOptions } from "./keys.ts";
+import { slugError } from "../../shared/initiative-path.ts";
 import { TYPE_LABEL } from "../../shared/initiative-type.ts";
 import type { Initiative, InitiativeStatus, Revision, RevisionSource } from "./types.ts";
 import { newId } from "../lib/ids.ts";
+import { HttpError } from "../lib/errors.ts";
 import { slugify } from "../lib/slug.ts";
+import { ballotSlot, ON_BALLOT_ADDRESS } from "../services/ballot-lock.ts";
+import { roundOf, type VoteRoundSetting, voteSettingKey } from "../services/vote-active.ts";
 import { isStructured, sameStructured } from "../../shared/draft/mod.ts";
 import { sameRaiseBody } from "../../shared/raise-body.ts";
 import type { Raise } from "../../shared/raise.ts";
+
+/** Longer than any stored slug (a title's, a file name's, an archive's), and well inside
+ * what a KV key can hold: such a name is never looked up. */
+export const MAX_SLUG_CHARS = 500;
 
 /** Reviewed and public: listed or linked from the site, and open to search engines. */
 export const isPublished = (r: Pick<Initiative, "status">) =>
@@ -61,6 +69,7 @@ const sameList = (a: readonly string[], b: readonly string[]): boolean =>
 export const CARD_FIELDS = [
   "id",
   "slug",
+  "rootPath",
   "title",
   "summary",
   "goalUsd",
@@ -106,7 +115,9 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
     (await kv.get<Initiative>(K.initiative(id), read)).value;
 
   const idBySlug = async (slug: string): Promise<string | null> =>
-    (await kv.get<string>(K.initiativeBySlug(slug), read)).value;
+    slug.length > MAX_SLUG_CHARS
+      ? null
+      : (await kv.get<string>(K.initiativeBySlug(slug), read)).value;
 
   const bySlug = async (slug: string): Promise<Initiative | null> => {
     const id = await idBySlug(slug);
@@ -130,6 +141,8 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
       if (!index.value) return null;
       const row = await kv.get<Initiative>(K.initiative(index.value));
       if (!row.value) throw new Error(`missing proposal: ${slug}`);
+      // An address of its own is not a file's name: its file, if any, is bound already.
+      if (row.value.rootPath) return null;
       const res = await kv.atomic().check(source, index, row)
         .set(K.initiativeBySourceSlug(slug), row.value.id).commit();
       if (res.ok) return row.value;
@@ -179,7 +192,12 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
     fields: InitiativeInput,
     slug?: string,
     origin: RevisionOrigin = { author: fields.proposer ?? "", source: "submit" },
-    options: { reclaimArchivedSlug?: boolean; createdAt?: number } = {},
+    options: {
+      reclaimArchivedSlug?: boolean;
+      createdAt?: number;
+      /** Its content file's name, when the row's slug is another (an address of its own). */
+      sourceSlug?: string;
+    } = {},
   ): Promise<Initiative> {
     const base = slug ?? slugify(fields.title);
     const id = newId();
@@ -195,6 +213,7 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
       const initiative: Initiative = {
         id,
         slug: s,
+        ...(fields.rootPath ? { rootPath: true } : {}),
         safeDeploymentKey: origin.source === "import" ? s : `rfp:${id}`,
         ...pickText(fields),
         discourseUrl: fields.discourseUrl ?? "",
@@ -225,7 +244,8 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
         const owner = index.value ? await kv.get<Initiative>(K.initiative(index.value)) : null;
         if (index.value && !owner?.value) throw new Error(`missing proposal: ${s}`);
         const reclaim = slug === undefined && attempt === 0 && options.reclaimArchivedSlug &&
-          owner?.value?.status === "archived" && owner.value.archiveSlug !== s;
+          owner?.value?.status === "archived" && owner.value.archiveSlug !== s &&
+          !owner.value.rootPath;
         if (index.value && !reclaim) break;
 
         const op = kv.atomic().check(index)
@@ -267,9 +287,10 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
           if (!source.value) op.set(K.initiativeBySourceSlug(s), old.id);
         }
         if (origin.source === "content" || origin.source === "import") {
-          const source = await kv.get<string>(K.initiativeBySourceSlug(s));
-          if (source.value) throw new Error(`source already exists: ${s}`);
-          op.check(source).set(K.initiativeBySourceSlug(s), id);
+          const file = options.sourceSlug ?? s;
+          const source = await kv.get<string>(K.initiativeBySourceSlug(file));
+          if (source.value) throw new Error(`source already exists: ${file}`);
+          op.check(source).set(K.initiativeBySourceSlug(file), id);
         }
         if (initiative.safeAddress) {
           if ((await kv.get(K.initiativeBySafe(initiative.safeAddress))).value) {
@@ -339,7 +360,8 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
   }
 
   /** Restore with a freshly allocated title slug; archive URLs remain aliases.
-   * Unlike submission, restoring never displaces another archived proposal. */
+   * Unlike submission, restoring never displaces another archived proposal. A row with an
+   * address of its own keeps it. */
   async function unarchive(id: string): Promise<Initiative> {
     for (let retry = 0; retry < 8; retry++) {
       const cur = await kv.get<Initiative>(K.initiative(id));
@@ -347,7 +369,7 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
       const old = cur.value;
       // Approving a pending row or repeating the action keeps its URL. Read
       // status inside this transaction so a concurrent archive gets retried.
-      const base = old.status === "archived" ? slugify(old.title) : old.slug;
+      const base = old.status === "archived" && !old.rootPath ? slugify(old.title) : old.slug;
       let slug = base;
       let suffix = 2;
       let index = await kv.get<string>(K.initiativeBySlug(slug));
@@ -379,6 +401,69 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
       if ((await op.commit()).ok) return next;
     }
     throw new Error("unarchive conflict");
+  }
+
+  /** The production round's setting, as an entry a write can check. */
+  const roundSetting = () => kv.get<VoteRoundSetting>(K.meta(voteSettingKey("production")));
+
+  /** Whether another initiative than `row` has this slug, had it, has a content file of that
+   * name, or stands under it on the production ballot (whoever holds the address now). */
+  async function slugTaken(
+    slug: string,
+    setting: VoteRoundSetting | null,
+    row?: Initiative,
+  ): Promise<boolean> {
+    if (slug !== row?.slug && roundOf(setting)?.manifest.slugs.includes(slug)) return true;
+    const [index, source, reused] = await Promise.all([
+      kv.get<string>(K.initiativeBySlug(slug)),
+      kv.get<string>(K.initiativeBySourceSlug(slug)),
+      isReusedSlug(slug),
+    ]);
+    return reused || [index.value, source.value].some((x) => x !== null && x !== row?.id);
+  }
+
+  /**
+   * Give a row an address of its own: its page moves to /<slug>. The address it had stays
+   * an alias. Refused (409) when another initiative has or had the slug, and while the row is
+   * on the production ballot, whose slugs were fixed with the round.
+   */
+  async function setSlug(id: string, slug: string): Promise<Initiative> {
+    const invalid = slugError(slug);
+    if (invalid) throw new HttpError(400, `Address: ${invalid}.`);
+    for (let retry = 0; retry < 8; retry++) {
+      const [cur, index, setting] = await Promise.all([
+        kv.get<Initiative>(K.initiative(id)),
+        kv.get<string>(K.initiativeBySlug(slug)),
+        roundSetting(),
+      ]);
+      const old = cur.value;
+      if (!old) throw new Error("rfp not found");
+      if (old.rootPath && old.slug === slug) return old;
+      if (ballotSlot(roundOf(setting.value)?.manifest, old) >= 0) {
+        throw new HttpError(409, ON_BALLOT_ADDRESS);
+      }
+      if (await slugTaken(slug, setting.value, old)) {
+        throw new HttpError(409, "Another initiative has or had this address.");
+      }
+      const next: Initiative = {
+        ...old,
+        slug,
+        rootPath: true,
+        safeDeploymentKey: old.safeDeploymentKey ?? old.slug,
+      };
+      const op = kv.atomic().check(cur, index, setting)
+        .set(K.initiative(id), next)
+        .set(K.initiativeBySlug(slug), id);
+      indexRow(op, old, next);
+      if (!old.rootPath) {
+        // Pin a legacy file's name to the row, as when its URL is handed away.
+        const source = await kv.get<string>(K.initiativeBySourceSlug(old.slug));
+        op.check(source);
+        if (!source.value) op.set(K.initiativeBySourceSlug(old.slug), id);
+      }
+      if ((await op.commit()).ok) return next;
+    }
+    throw new Error("slug conflict");
   }
 
   /** Everything but the text fields and the categories, which only change
@@ -648,7 +733,8 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
    * the admin panel owns the lifecycle, so an update never touches status,
    * safeAddress, or money data. Changed words become a revision. A raise's
    * marks, closing time, goal and categories are read when its file creates
-   * the row; later only its words, draft banner and notes are.
+   * the row; later only its words, draft banner and notes are. An address of its
+   * own (`customSlug`) is also given only then.
    */
   async function upsertContent(
     slug: string,
@@ -663,6 +749,8 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
       raiseBody?: Initiative["raiseBody"];
       /** A raise's, for the new row. */
       categories?: string[];
+      /** The address of its own the new row gets. */
+      customSlug?: string;
       goalUsd: number;
       discourseUrl: string;
       status: InitiativeStatus;
@@ -732,7 +820,20 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
       return { action: "updated", id: existing.id };
     }
     if (f.raise && f.raise.closesAt <= now()) throw new Error("closes: that time has passed");
-    const row = await insert({ ...f }, slug, origin);
+    const own = f.customSlug;
+    if (own !== undefined) {
+      const invalid = slugError(own);
+      if (invalid) throw new Error(`slug: ${invalid}`);
+      if (await slugTaken(own, (await roundSetting()).value)) {
+        throw new Error(`slug: another initiative has or had "${own}"`);
+      }
+    }
+    const row = await insert(
+      { ...f, rootPath: own !== undefined },
+      own ?? slug,
+      origin,
+      { sourceSlug: slug },
+    );
     return { action: "created", id: row.id };
   }
 
@@ -748,6 +849,7 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
     cards,
     update,
     unarchive,
+    setSlug,
     revise,
     retag,
     review,

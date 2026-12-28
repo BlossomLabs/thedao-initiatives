@@ -66,9 +66,10 @@ export function diffRevisions(
   const bs = b.sections ?? {};
   const as = a.sections ?? {};
   const present = (k: SectionKey) => Boolean(bs[k]?.trim() || as[k]?.trim());
+  const own = type === "raise" ? [] : SECTIONS[type];
   const keys: SectionKey[] = [
-    ...SECTIONS[type],
-    ...SECTION_KEYS.filter((k) => !SECTIONS[type].includes(k)),
+    ...own,
+    ...SECTION_KEYS.filter((k) => !own.includes(k)),
   ].filter(present);
   return {
     title: diffText(b.title ?? "", a.title ?? ""),

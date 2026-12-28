@@ -274,7 +274,7 @@ function parseRaiseFields(fields: Record<string, string>, body: string) {
     raise,
     raiseBody: parseRaiseBody(body),
     categories: categories!,
-    ...(fields.slug ? { customSlug: fields.slug } : {}),
+    ...(fields.slug === undefined ? {} : { customSlug: fields.slug }),
   };
 }
 

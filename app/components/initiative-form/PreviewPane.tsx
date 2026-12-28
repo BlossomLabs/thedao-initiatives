@@ -20,7 +20,7 @@ import { Button } from "~/components/ui/Button";
 import { CategoryTag } from "~/components/ui/CategoryTag";
 import Status from "~/components/ui/Status";
 import Identity from "~/components/wallet/Identity";
-import type { Initiative, Pledge, Summary } from "~/lib/api-types";
+import type { DraftInitiative, Initiative, Pledge, Summary } from "~/lib/api-types";
 import { dt, pct as pctOf } from "~/lib/format";
 import { httpsHref } from "~/lib/utils";
 import type { Draft } from "./types";
@@ -33,7 +33,7 @@ export const PREVIEW_BANNER =
 export type PreviewAs = Partial<Pick<Initiative, "proposer" | "createdAt" | "status">>;
 
 /** The draft as the Initiative shape the page components read. */
-export function previewInitiative(d: Draft, as: PreviewAs = {}): Initiative {
+export function previewInitiative(d: Draft, as: PreviewAs = {}): DraftInitiative {
   const grant = d.type === "grant";
   return {
     id: "",

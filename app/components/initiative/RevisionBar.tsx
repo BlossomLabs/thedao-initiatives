@@ -36,14 +36,15 @@ export function RevisionAuthor({ rev, size = 18 }: { rev: RevisionMeta; size?: n
  * before. Rendered as one more side card so it never crowds the page header.
  */
 export default function RevisionPanel({
-  slug,
+  path,
   revisions,
   viewing,
   current,
   mode,
   onMode,
 }: {
-  slug: string;
+  /** The initiative's page. */
+  path: string;
   revisions: RevisionMeta[];
   viewing: number;
   current: number;
@@ -54,8 +55,7 @@ export default function RevisionPanel({
   const rev = idx >= 0 ? revisions[idx] : null;
   const prev = idx > 0 ? revisions[idx - 1] : null;
   const next = idx >= 0 && idx < revisions.length - 1 ? revisions[idx + 1] : null;
-  const href = (n: number) =>
-    n === current ? `/initiative/${slug}` : `/initiative/${slug}?rev=${n}`;
+  const href = (n: number) => n === current ? path : `${path}?rev=${n}`;
   const isCurrent = viewing === current;
   return (
     <div

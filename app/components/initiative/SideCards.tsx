@@ -13,6 +13,8 @@ import type { Initiative, InitiativePage, Summary } from "~/lib/api-types";
 import { openDiscussion } from "~/lib/discussion";
 import { WHAT_NEXT } from "~/data/what-next";
 import RatingCard from "~/components/ratings/RatingCard";
+import { initiativePath } from "@shared/initiative-path";
+import { hasDraft } from "@shared/initiative-type";
 
 /** What the donate card says while an initiative has no donation address yet. */
 export const DONATE_SETUP = "This initiative's donation address is being set up. Check back soon.";
@@ -73,7 +75,7 @@ export function PublicCards(
         ))}
       {placeholder
         ? <Skeleton className="h-28" />
-        : <KeyFacts r={r} summary={summary} links={links} />}
+        : hasDraft(r) && <KeyFacts r={r} summary={summary} links={links} />}
       {rating}
       {r.discourseUrl && (
         <div className="panel border-[rgba(90,200,250,.35)]">
@@ -92,7 +94,7 @@ export function PublicCards(
       )}
       {
         // An archived initiative has no next step (#87), nor one whose donations go back.
-        r.status !== "archived" && !withdrawal && (
+        r.status !== "archived" && !withdrawal && hasDraft(r) && (
           <>
             <div className="panel">
               <span className="k">What happens next</span>
@@ -124,7 +126,8 @@ export default function SideCards(
   const mine = Boolean(
     session && r.proposer && session.address.toLowerCase() === r.proposer.toLowerCase(),
   );
-  const editable = r.status === "pending" || r.status === "approved";
+  // A raise's text changes through its content file.
+  const editable = hasDraft(r) && (r.status === "pending" || r.status === "approved");
   // The donate panel carries the wallet stack: it comes in right after the page shows,
   // not with the page's own code.
   useEffect(() => {
@@ -160,7 +163,9 @@ export default function SideCards(
           ? noDonations(r)
           : "Donations are temporarily unavailable."}
       />
-      {revisions && <RevisionPanel slug={r.slug} revisions={page.revisions} {...revisions} />}
+      {revisions && (
+        <RevisionPanel path={initiativePath(r)} revisions={page.revisions} {...revisions} />
+      )}
       {mine && editable && (
         <div className="panel border-[rgba(90,200,250,.35)]">
           <span className="k">Your initiative</span>

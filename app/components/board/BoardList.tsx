@@ -30,6 +30,7 @@ import {
   voteStanding,
   VoteTick,
 } from "~/components/board/VoteMark";
+import { initiativePath } from "@shared/initiative-path";
 
 type Watch = { has: (id: string) => boolean; toggle: (id: string) => void };
 
@@ -268,7 +269,7 @@ function Row(
         {/* The same title as the cards: the primary category's icon names them all. */}
         <CardTitle
           title={r.title}
-          href={`/initiative/${r.slug}`}
+          href={initiativePath(r)}
           categories={r.categories}
           onPrefetch={prefetch}
           className="min-w-0 pr-0 text-[14px] leading-[1.3]"

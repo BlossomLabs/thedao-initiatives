@@ -11,7 +11,7 @@ import { hasRatingAverage, type RatingSummary } from "@shared/ratings";
 import { REVIEWER } from "~/lib/reviewer";
 import { type Tier, TIERS } from "@shared/vote/ballot";
 
-export const TYPES = ["all", "rfp", "grant"] as const;
+export const TYPES = ["all", "rfp", "grant", "raise"] as const;
 export const STATUSES = ["all", "open", "qualified", "ballot", "funded"] as const;
 export const SORTS = [
   ["recommended", "Featured"],
@@ -32,6 +32,8 @@ export const VIEWS = ["cards", "list"] as const;
 export const LAYOUT_KEY = "thedao:board-layout";
 
 export type BoardType = typeof TYPES[number];
+/** How many of each; `raise` only when the board has one, and only then is it offered. */
+export type TypeCounts = Record<Exclude<BoardType, "raise">, number> & { raise?: number };
 export type BoardStatus = typeof STATUSES[number];
 export type BoardSort = typeof SORTS[number][0];
 export type BoardViewMode = typeof VIEWS[number];
@@ -287,11 +289,12 @@ export const applyView = (
 
 /** Live counts for the controls: each facet counted with the other filters applied. */
 export function facetCounts(cards: Card[], v: BoardView, watched?: string[]) {
-  const type = { all: 0, rfp: 0, grant: 0 };
+  const type: TypeCounts = { all: 0, rfp: 0, grant: 0 };
+  if (cards.some((c) => c.initiative.type === "raise")) type.raise = 0;
   for (const c of cards) {
     if (!matches(c, v, "type", watched)) continue;
     type.all++;
-    type[c.initiative.type]++;
+    type[c.initiative.type] = (type[c.initiative.type] ?? 0) + 1;
   }
   const cats: Record<string, number> = Object.fromEntries(CATEGORIES.map((c) => [c.slug, 0]));
   for (const c of cards) {
@@ -300,6 +303,10 @@ export function facetCounts(cards: Card[], v: BoardView, watched?: string[]) {
   }
   return { type, cats };
 }
+
+/** The types the filter offers: a raise only when the board has one, or the view asks for it. */
+export const offeredTypes = (counts: TypeCounts, picked: BoardType): BoardType[] =>
+  TYPES.filter((t) => t !== "raise" || picked === t || counts.raise !== undefined);
 
 /** "By category": sections by primary category in categoryOrder, untagged last, the cards
  * of each in the order they came (sortCards: by how funded, fundedRank),
@@ -449,8 +456,6 @@ export const CLEARED: Pick<BoardView, "type" | "cats" | "status" | "q" | "watchl
   q: "",
   watchlist: false,
 };
-
-export const TYPE_LABELS = { rfp: "RFPs", grant: "Grants" } as const;
 
 /** The number the Filters (N) button shows: a type, the categories and a funding restriction. */
 export const activeFilterCount = (v: BoardView): number =>

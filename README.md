@@ -80,7 +80,10 @@ native watcher closes, which can otherwise crash the deployment build.
   pledge band)
 - `/initiative/:slug` (funding, summary, markdown details, comments, backers, donations,
   donate/discuss/back/next side cards); `?rev=N` shows an older revision of the text, rendered or as
-  word-level changes against the one before; `/rfp/:slug` redirects
+  word-level changes against the one before; `/rfp/:slug` redirects. An initiative with an address
+  of its own (`rootPath`, any type) lives at `/:slug`, and `/initiative/:slug` and its old slugs
+  redirect there; the names it can't take are in `shared/initiative-path.ts`, so a new page or public
+  file adds its name there (a test checks)
 - `/initiative/:slug/edit` (proposer or admin, SIWE): the submit form on the stored row. Sections,
   milestones, links, title, summary and categories are always editable and each save is a new
   revision. It goes live at once, except the proposer's edit to an approved initiative: that one is

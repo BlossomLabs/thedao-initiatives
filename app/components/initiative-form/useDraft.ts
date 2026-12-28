@@ -17,7 +17,7 @@ import {
   type Sections,
   type SplitResult,
 } from "@shared/draft/mod";
-import type { Initiative, Pledge } from "~/lib/api-types";
+import type { DraftInitiative, Pledge } from "~/lib/api-types";
 import { normaliseCategories } from "~/lib/categories";
 import { readCategoryText } from "@shared/categories";
 import type { Draft, DraftBacker, DraftCriterion, DraftMilestone, SubmitPayload } from "./types";
@@ -105,7 +105,7 @@ export function isEmptyDraft(d: Draft): boolean {
  * the checks and the preview see what other backers committed, and the edit
  * pages never post them. */
 export function fromInitiative(
-  r: Initiative & Partial<{ funders: string; contact: string }>,
+  r: DraftInitiative & Partial<{ funders: string; contact: string }>,
   pledges: Pick<Pledge, "company" | "amountUsd" | "url" | "status">[] = [],
 ): Draft {
   const d = emptyDraft();

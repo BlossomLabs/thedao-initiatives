@@ -96,6 +96,27 @@ it("with a remembered session, sends the cookie; an expired one counts as signed
   );
 });
 
+it("on an address at the root, starts that initiative, never one of the site's own names", () => {
+  const fetchMock = vi.fn(() => Promise.resolve(new Response("{}")));
+  vi.stubGlobal("fetch", fetchMock);
+  // Other capitals ask for the same path as the app, which lowercases the slug.
+  for (const path of ["/example-raise", "/Example-Raise/", "/initiative/Example-Raise"]) {
+    runScript(path);
+    expect((fetchMock.mock.calls.at(-1) as unknown as [string])[0])
+      .toBe("/api/initiatives/example-raise");
+    expect(takeEarly("/api/initiatives/example-raise", true)).toBeInstanceOf(Promise);
+  }
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  for (
+    const path of ["/submit", "/Submit", "/withdrawals/", "/initiative", "/a.html", "/a/b"]
+  ) runScript(path);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+});
+
+it("is plain ES5", () => {
+  expect(EARLY_FETCH_SCRIPT).not.toMatch(/=>|`|\b(let|const|class)\b|\?\.|\?\?/);
+});
+
 it("starts nothing on other pages, an initiative's editor included", () => {
   const fetchMock = vi.fn(() => Promise.resolve(new Response("{}")));
   vi.stubGlobal("fetch", fetchMock);

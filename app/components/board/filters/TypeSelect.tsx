@@ -2,33 +2,29 @@ import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { Check } from "lucide-react";
 import { useRef } from "react";
 import { Select, SelectContent } from "~/components/ui/Select";
-import type { BoardType } from "~/lib/board-view";
+import { type BoardType, offeredTypes, type TypeCounts } from "~/lib/board-view";
 import { useTakeFocus } from "~/lib/focus-handover";
 import { TYPE_FOCUS_KEY, TYPE_LABELS, TypeFace, typePill } from "./faces";
 import TypeGlyph from "./TypeGlyph";
 
-const ITEMS = (["all", "rfp", "grant"] as const).map((value) => ({
-  value,
-  label: TYPE_LABELS[value],
-}));
-
-/** The type pill: all initiatives, RFPs or grants, each with its live count. */
+/** The type pill: all initiatives, RFPs, grants or raises, each with its live count. */
 export default function TypeSelect(
   { value, counts, onChange }: {
     value: BoardType;
-    counts: Record<BoardType, number>;
+    counts: TypeCounts;
     onChange: (t: BoardType) => void;
   },
 ) {
   const trigger = useRef<HTMLButtonElement>(null);
   useTakeFocus(TYPE_FOCUS_KEY, trigger);
+  const items = offeredTypes(counts, value).map((t) => ({ value: t, label: TYPE_LABELS[t] }));
   return (
-    <Select value={value} items={ITEMS} onValueChange={(v) => v && onChange(v as BoardType)}>
+    <Select value={value} items={items} onValueChange={(v) => v && onChange(v as BoardType)}>
       <SelectPrimitive.Trigger ref={trigger} aria-label="Type" className={typePill(value)}>
-        <TypeFace value={value} count={counts[value]} />
+        <TypeFace value={value} count={counts[value] ?? 0} />
       </SelectPrimitive.Trigger>
       <SelectContent>
-        {ITEMS.map((t) => (
+        {items.map((t) => (
           // Like the Category menu: the check has its own slot, so the count never moves.
           <SelectPrimitive.Item
             key={t.value}
@@ -44,7 +40,7 @@ export default function TypeSelect(
                 <Check className="size-4" aria-hidden="true" />
               </SelectPrimitive.ItemIndicator>
             </span>
-            <span className="w-5 text-right tnum text-white/40">{counts[t.value]}</span>
+            <span className="w-5 text-right tnum text-white/40">{counts[t.value] ?? 0}</span>
           </SelectPrimitive.Item>
         ))}
       </SelectContent>

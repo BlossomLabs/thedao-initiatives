@@ -8,7 +8,7 @@
 import rfpRaw from "../../content/boilerplate/rfp.md?raw";
 import grantRaw from "../../content/boilerplate/grant.md?raw";
 import topupRaw from "../../content/boilerplate/topup.md?raw";
-import type { Initiative } from "~/lib/api-types";
+import type { DraftInitiative } from "~/lib/api-types";
 
 export type RulesKind = "rfp" | "grant" | "topup";
 
@@ -41,7 +41,7 @@ export const RULES: Record<RulesKind, RulesPanel> = {
 };
 
 /** Which panel an initiative gets: top-up / grant / rfp. */
-export function rulesKindFor(r: Pick<Initiative, "type" | "topup">): RulesKind {
+export function rulesKindFor(r: Pick<DraftInitiative, "type" | "topup">): RulesKind {
   if (r.type === "grant") return r.topup ? "topup" : "grant";
   return "rfp";
 }

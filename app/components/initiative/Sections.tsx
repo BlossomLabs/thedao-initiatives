@@ -2,7 +2,7 @@ import { FIELDS, type SectionKey, SECTIONS, type Sections as SectionsMap } from 
 import SectionHeading from "~/components/layout/SectionHeading";
 import Markdown from "~/components/Markdown";
 import { DiffBlock } from "~/components/initiative/RevisionBar";
-import type { InitiativeType } from "~/lib/api-types";
+import type { DraftType } from "@shared/draft/types";
 import type { TextDiff } from "~/lib/revision-diff";
 
 /**
@@ -12,7 +12,7 @@ import type { TextDiff } from "~/lib/revision-diff";
  */
 export default function Sections(
   { type, sections, diff }: {
-    type: InitiativeType;
+    type: DraftType;
     sections: SectionsMap;
     diff?: Pick<TextDiff, "sections"> | null;
   },

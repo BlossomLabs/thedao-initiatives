@@ -83,6 +83,27 @@ Deno.test("per request: an initiative page's search-engine header is read once a
   await close();
 });
 
+Deno.test("per request: an unknown root path is looked up once a minute, a site name never", async () => {
+  const { h, use, req, reset, close } = await setup();
+  const read = async (path: string) => {
+    reset();
+    h.script.calls.length = 0;
+    const res = await req(path);
+    await res.arrayBuffer();
+    assertEquals([res.status, h.script.calls.length], [200, 0], path);
+    return use.reads;
+  };
+  assertEquals(await read("/wp-admin") <= 2, true);
+  // Again, in other capitals and under /initiative/: the same answer, no read.
+  for (const path of ["/wp-admin", "/WP-Admin/", "/initiative/wp-admin"]) {
+    assertEquals(await read(path), 0, path);
+  }
+  for (const path of ["/Vote", "/submit", "/status", "/wp-login.php", "/.env"]) {
+    assertEquals(await read(path), 0, path);
+  }
+  await close();
+});
+
 Deno.test("per request: a refused write keeps the shared board and feed copies", async () => {
   const { use, req, reset, close } = await setup();
   reset();

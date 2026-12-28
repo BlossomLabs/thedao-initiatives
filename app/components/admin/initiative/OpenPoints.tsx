@@ -3,7 +3,7 @@ import { AlertTriangle, XCircle } from "lucide-react";
 import { checkRows } from "~/components/initiative-form/ChecksCard";
 import { runChecks } from "~/components/initiative-form/useChecks";
 import { fromInitiative } from "~/components/initiative-form/useDraft";
-import type { AdminInitiative, Pledge } from "~/lib/api-types";
+import type { DraftInitiative, Pledge } from "~/lib/api-types";
 import { cn } from "~/lib/utils";
 
 /**
@@ -11,7 +11,7 @@ import { cn } from "~/lib/utils";
  * reviewer reads them next to Approve. Errors block the next save of its
  * text, by the proposer or the team; warnings are for the reviewer to judge.
  */
-export default function OpenPoints({ r, pledges }: { r: AdminInitiative; pledges: Pledge[] }) {
+export default function OpenPoints({ r, pledges }: { r: DraftInitiative; pledges: Pledge[] }) {
   const { rows, more, globals } = useMemo(() => {
     const found = runChecks(fromInitiative(r, pledges), "edit");
     return {

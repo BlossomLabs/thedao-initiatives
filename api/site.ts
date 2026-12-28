@@ -68,7 +68,10 @@ export async function createStaticSite(
 
   async function serve(req: Request): Promise<Response> {
     const { origin, pathname } = new URL(req.url);
-    const res = await serveDir(req, { fsRoot: root, quiet: true });
+    // No file has a longer name; asking the disk for one fails instead of finding nothing.
+    const res = pathname.split("/").some((part) => part.length > 255)
+      ? new Response("Not Found", { status: 404 })
+      : await serveDir(req, { fsRoot: root, quiet: true });
     if (res.status !== 404) return withCaching(await rewriteOrigin(res, origin), pathname);
     // The app's shell for every URL without a file of its own; the board page
     // stands in only when the build has no shell. The request keeps its

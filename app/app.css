@@ -513,10 +513,10 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* section heading (Figma): Inter Tight 13px regular, tracking .2em, green, 46px above / 16px below */
+  /* section heading: Inter Tight 22px semibold, white, 46px above / 16px below */
   .h2 {
-    @apply font-inter-tight font-normal text-[13px] uppercase tracking-[0.2em] text-dao-green
-      mt-[46px] mb-4 max-[640px]:text-[11px] max-[640px]:tracking-[0.14em] max-[640px]:mt-8;
+    @apply font-inter-tight font-semibold text-[22px] leading-[1.25] tracking-[-0.01em] text-white
+      mt-[46px] mb-4 max-[640px]:text-[20px] max-[640px]:mt-8;
   }
   .h2 .n {
     @apply text-muted normal-case tracking-normal text-[12px] ml-2.5 font-normal;
@@ -528,8 +528,8 @@
     @apply font-inter-tight text-[11px] font-normal tracking-[0.2em] uppercase text-dao-green;
   }
   .k {
-    @apply block font-inter-tight text-[11px] font-normal tracking-[0.18em] uppercase text-dao-green
-      mb-3;
+    @apply block font-inter-tight text-[16px] font-semibold leading-[1.3] tracking-[-0.01em]
+      text-white mb-3;
   }
 
   /* thin green divider: 1052px on the board (Figma hero width), 672px on the form */
@@ -1053,8 +1053,8 @@
       mb-3.5;
   }
   .md h2 {
-    @apply font-inter-tight font-normal text-[13px] uppercase tracking-[0.2em] text-dao-green
-      mt-[46px] mb-4;
+    @apply font-inter-tight font-semibold text-[22px] leading-[1.25] tracking-[-0.01em] text-white
+      mt-[46px] mb-4 max-[640px]:text-[20px];
   }
   .md h3 {
     @apply font-inter-tight font-medium text-[14px] text-soft mt-5 mb-2.5;

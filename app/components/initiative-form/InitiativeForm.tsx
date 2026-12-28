@@ -360,7 +360,7 @@ export default function InitiativeForm({
               aria-controls={rulesOpen ? rulesId : undefined}
               onClick={() => setRulesOpen((o) => !o)}
             >
-              <span className="k mb-0 inline text-dao-green">The panel the site adds</span>
+              <span className="eyebrow inline">The panel the site adds</span>
               <span className="mt-1 block">
                 The site adds this panel under your text, it swaps with the type
               </span>

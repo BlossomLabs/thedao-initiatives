@@ -18,7 +18,7 @@ export default function TermsDocument({
   const previous = versions.filter((v) => v.effectiveDate < terms.effectiveDate);
   return (
     <>
-      <p className="k mb-1">
+      <p className="eyebrow m-0 mb-1">
         {current ? "Effective" : "Was effective"} {formatEffectiveDate(terms.effectiveDate)}
       </p>
       <p className="mb-4 small dim">

@@ -486,7 +486,7 @@ export default function DonateWidget({
               {statusBox}
             </div>
           </Reveal>
-          <span className="k">Ethereum Mainnet (ERC-20) address</span>
+          <span className="eyebrow mb-3">Ethereum Mainnet (ERC-20) address</span>
           <div className="flex items-center gap-2 rounded-[14px] border border-edge bg-black/15 px-3 py-2">
             <span
               className="mono min-w-0 flex-1 text-[11.5px] [overflow-wrap:anywhere]"

@@ -15,11 +15,11 @@ export default function PageSkeleton() {
       <div className="mt-4 grid grid-cols-[1fr_340px] items-start gap-9 max-[960px]:grid-cols-1">
         <div className="min-w-0">
           <Skeleton className="h-[122px] rounded-[18px]" />
-          <Skeleton className="mt-[46px] h-3.5 w-24" />
+          <Skeleton className="mt-[46px] h-7 w-28" />
           <Skeleton className="mt-4 h-4" />
           <Skeleton className="mt-2.5 h-4 w-11/12" />
           <Skeleton className="mt-2.5 h-4 w-4/5" />
-          <Skeleton className="mt-[46px] h-3.5 w-44" />
+          <Skeleton className="mt-[46px] h-7 w-48" />
           <Skeleton className="mt-4 h-4" />
           <Skeleton className="mt-2.5 h-4 w-10/12" />
           <Skeleton className="mt-2.5 h-4 w-11/12" />

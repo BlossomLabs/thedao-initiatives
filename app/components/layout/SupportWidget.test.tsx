@@ -216,7 +216,7 @@ describe("SupportPanel receipt requests", () => {
     expect(screen.getByRole("textbox", { name: "Address (optional)" })).not.toBeRequired();
     expect(
       screen.getByText(
-        "We'll email your receipt once the donation is confirmed and the initiative funding goal is reached.",
+        "We'll email your receipt once the donation is confirmed and the initiative funding goal is reached. For a raise, once the donation is confirmed.",
       ),
     ).toBeInTheDocument();
     expect(send).toBeDisabled();

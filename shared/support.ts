@@ -37,7 +37,7 @@ export const RECEIPT_ADDRESS_MAX = 300;
 
 /** The line under the receipt form's button. */
 export const RECEIPT_NOTE =
-  "We'll email your receipt once the donation is confirmed and the initiative funding goal is reached.";
+  "We'll email your receipt once the donation is confirmed and the initiative funding goal is reached. For a raise, once the donation is confirmed.";
 
 export const PLEDGE_ORG_MAX = 160;
 export const PLEDGE_CONTACT_MAX = 120;

@@ -389,8 +389,7 @@ export default function BoardPage(
           sub={(data ? fromVote > 0 : HERO_VOTE_OVER)
             ? (
               <>
-                raised by the <span className="text-dao-green">community</span> and allocated by
-                {" "}
+                raised by the <span className="text-dao-green">community</span> and TheDAO's{" "}
                 <span className="whitespace-nowrap text-vote">badge holders'</span> vote
               </>
             )

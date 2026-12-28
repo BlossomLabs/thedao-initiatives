@@ -27,7 +27,7 @@ export default function PledgeBand({ compact = false }: { compact?: boolean }) {
             compact ? "mt-0.5 text-[13.5px]" : "mt-2 text-[14px]",
           )}
         >
-          Backers pledge now and pay only when the work is fully funded.
+          Backers pledge now and pay only when an initiative reaches its goal.
         </p>
       </div>
       <Button

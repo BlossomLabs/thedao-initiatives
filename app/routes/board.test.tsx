@@ -455,7 +455,7 @@ it.each(["/", "/?view=cards"])(
     // category it went to says "funded"; the others still say "raised".
     const hero = document.querySelector("[data-hero]")!;
     expect(hero).toHaveAttribute("data-hero", "400");
-    expect(hero).toHaveTextContent("raised by the community and allocated by badge holders' vote");
+    expect(hero).toHaveTextContent("raised by the community and TheDAO's badge holders' vote");
     const headings = [...document.querySelectorAll("h2, h3")].map((h) => h.textContent ?? "");
     expect(headings.some((t) => t.includes("$400.00 funded · $400.00 from TheDAO")))
       .toBe(true);

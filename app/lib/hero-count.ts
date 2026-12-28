@@ -6,6 +6,6 @@
 export const HERO_COUNT_FROM = 1_000_000;
 
 /** A closed round's allocation is on the board (Dec 2026: Round Two's $630k): the
- * prerendered hero already says "raised by the community and allocated by badge holders'
+ * prerendered hero already says "raised by the community and TheDAO's badge holders'
  * vote", so its line doesn't change when the board lands. false when the next round opens. */
 export const HERO_VOTE_OVER = true;

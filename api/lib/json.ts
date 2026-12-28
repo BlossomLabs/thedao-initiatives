@@ -11,6 +11,8 @@ import { type CardRow, pickText } from "../db/initiatives.ts";
 import { categoriesOf } from "../../shared/categories.ts";
 import { donationDetail } from "./donation-detail.ts";
 import { shownLogoCid } from "../../shared/pledge-logo.ts";
+import { raiseState } from "../../shared/raise.ts";
+import { isPrivate } from "./preview-lock.ts";
 
 export function ipfsUrl(config: Config, cid: string): string {
   return cid ? `https://${config.pinataGateway}/ipfs/${cid}` : "";
@@ -22,6 +24,18 @@ export function pfpUrl(config: Config, pfp: string): string {
 
 /** `rootPath`, only on a row that has its own address: what initiativePath() reads. */
 export const rootPathJson = (r: { rootPath?: boolean }) => r.rootPath ? { rootPath: true } : {};
+
+/** A raise as its page shows it. The proposed Safe is never in it, and the draft's banner
+ * text only while the raise is private. */
+export function raiseJson(r: Initiative, totalUsd: number, now: number) {
+  if (!r.raise) return null;
+  const { proposedSafe: _, ...raise } = r.raise;
+  return {
+    ...raise,
+    draft: isPrivate(r) ? raise.draft : "",
+    state: raiseState(raise, totalUsd, now),
+  };
+}
 
 export function publicInitiative(r: Initiative) {
   return {
@@ -90,12 +104,15 @@ export function adminCardInitiative(r: Initiative, privateFields: boolean) {
 }
 
 /** The structured body with defaults for rows written before it existed. */
-function structuredJson(r: Pick<Initiative, "sections" | "milestones" | "links">) {
+function structuredJson(
+  r: Pick<Initiative, "sections" | "milestones" | "links" | "raiseBody">,
+) {
   const t = pickText({ ...r, title: "", summary: "", details: "" });
   return {
     sections: t.sections,
     milestones: t.milestones,
     links: t.links,
+    ...(t.raiseBody ? { raiseBody: t.raiseBody } : {}),
     structured: isStructured(t),
   };
 }

@@ -21,6 +21,7 @@ import {
   donationJson,
   pledgeJson,
   publicInitiative,
+  raiseJson,
   revisionJson,
   revisionMeta,
   rootPathJson,
@@ -52,6 +53,7 @@ import {
   TEXT_FIELDS,
 } from "../lib/structured.ts";
 import { PAGE_FACT_FIELDS, readPageFacts } from "../lib/page-facts.ts";
+import { takesMoney } from "../../shared/raise.ts";
 import { readCategories } from "../../shared/categories.ts";
 import { ownsUpload } from "./uploads.ts";
 import {
@@ -294,6 +296,7 @@ export function initiativeRoutes(deps: Deps) {
     const summary = funded?.summary ?? servedSummary(read);
     if (paused) summary.refreshDue = false;
     const privateFields = canReadPrivateFields(initiative, user, deps.now());
+    const raise = raiseJson(initiative, summary.total, deps.now());
     // Only approved pages are for search engines: pending and archived ones are not (#87).
     if (initiative.status !== "approved") c.header("X-Robots-Tag", "noindex");
     return c.json({
@@ -301,6 +304,7 @@ export function initiativeRoutes(deps: Deps) {
       initiative: user?.isAdmin || privateFields
         ? adminInitiative(initiative, privateFields)
         : publicInitiative(initiative),
+      raise,
       revisions: revisions.map(revisionMeta),
       summary,
       onBallot: ballot.slot >= 0,
@@ -316,10 +320,11 @@ export function initiativeRoutes(deps: Deps) {
       donations: donations.filter((d) => !funded || !isDaoPayment(d))
         .map((d) => donationJson(d, decimalsOf)),
       swaps: swapsJson(rows.filter((d) => d.status === "swap"), decimalsOf),
-      funded: Boolean(initiative.goalUsd && summary.total >= initiative.goalUsd),
+      // A raise has marks and a state, and is never "funded".
+      funded: !raise && Boolean(initiative.goalUsd && summary.total >= initiative.goalUsd),
       donationsEnabled: Boolean(
         tokensUsable(chainState) && initiative.safeAddress && initiative.status === "approved" &&
-          !initiative.withdrawalsOpen,
+          !initiative.withdrawalsOpen && (!raise || takesMoney(raise.state)),
       ),
       returning: Boolean(initiative.withdrawalsOpen),
       ledger: paused && ledger ? { ...ledger, refreshDue: false } : ledger,

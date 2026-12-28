@@ -7,6 +7,7 @@ const mock = vi.hoisted(() => ({
   recordAcceptance: vi.fn(),
   confirmTx: vi.fn(),
   setStatus: vi.fn(),
+  busy: null as string | null,
 }));
 vi.mock("~/context/wallet", () => ({
   useWallet: () => ({}),
@@ -24,7 +25,6 @@ vi.mock(
   () => ({
     useDonation: () => ({
       ...mock,
-      busy: null,
       status: null,
       donate: vi.fn(),
       loadBalances: () => Promise.resolve({}),
@@ -42,6 +42,7 @@ const renderWidget = () =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mock.busy = null;
   localStorage.clear();
 });
 
@@ -377,4 +378,50 @@ it("does not offer ETH, which is still counted when it arrives", () => {
   } finally {
     Object.assign(params, before);
   }
+});
+
+it("says when a donation is under way, and closed takes no new one", async () => {
+  mock.recordAcceptance.mockResolvedValue({ attemptId: "attempt" });
+  const onStarted = vi.fn();
+  const widget = (closed: boolean) => (
+    <MemoryRouter>
+      <DonateWidget
+        initiativeId="id"
+        slug="test"
+        safeAddress={SAFE}
+        onStarted={onStarted}
+        closed={closed}
+      />
+    </MemoryRouter>
+  );
+  const { rerender } = render(widget(false));
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(onStarted).not.toHaveBeenCalled();
+  await act(() =>
+    Promise.resolve(fireEvent.click(screen.getByRole("button", { name: "Show donation address" })))
+  );
+  expect(onStarted).toHaveBeenCalled();
+  expect(screen.getByText(SAFE)).toBeInTheDocument();
+  rerender(widget(true));
+  // Money already on its way can still be matched, but the address is gone.
+  expect(screen.queryByText(SAFE)).toBeNull();
+  expect(screen.getByRole("button", { name: "Copy" })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Transaction hash after withdrawal (optional)"), {
+    target: { value: "0x" + "aa".repeat(32) },
+  });
+  expect(screen.getByRole("button", { name: "Match my deposit" })).toBeEnabled();
+  fireEvent.click(screen.getByText("Wallet"));
+  expect(screen.getByRole("button", { name: "Donate" })).toBeDisabled();
+  expect(screen.getByRole("checkbox")).toBeDisabled();
+});
+
+it("a wallet donation is under way as soon as it is busy", () => {
+  mock.busy = "Confirm in wallet…";
+  const onStarted = vi.fn();
+  render(
+    <MemoryRouter>
+      <DonateWidget initiativeId="id" slug="test" safeAddress={SAFE} onStarted={onStarted} />
+    </MemoryRouter>,
+  );
+  expect(onStarted).toHaveBeenCalledTimes(1);
 });

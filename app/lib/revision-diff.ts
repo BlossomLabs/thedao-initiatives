@@ -8,6 +8,7 @@ import {
   type SectionKey,
   SECTIONS,
 } from "@shared/draft/mod";
+import { renderRaiseMd } from "@shared/raise-body";
 import type { InitiativeType, RevisionText } from "./api-types";
 
 export interface Chunk {
@@ -42,6 +43,8 @@ export interface TextDiff {
   milestones: Chunk[];
   /** One line per link. */
   links: Chunk[];
+  /** A raise's body as Markdown; empty for the other types. */
+  raise: Chunk[];
   /** Either side is a structured row. */
   structured: boolean;
 }
@@ -54,6 +57,8 @@ const EMPTY: RevisionText = {
   milestones: [],
   links: [],
 };
+
+const raiseMd = (t: RevisionText) => t.raiseBody ? renderRaiseMd(t.raiseBody) : "";
 
 /** Diff of the revisioned fields; `before` null means everything is new. */
 export function diffRevisions(
@@ -82,6 +87,7 @@ export function diffRevisions(
     })),
     milestones: diffText(milestonesToMd(b.milestones ?? []), milestonesToMd(a.milestones ?? [])),
     links: diffText((b.links ?? []).join("\n"), (a.links ?? []).join("\n")),
+    raise: diffText(raiseMd(b), raiseMd(a)),
     structured: isStructured(b) || isStructured(a),
   };
 }

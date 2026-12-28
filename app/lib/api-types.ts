@@ -13,6 +13,8 @@ import type { Video } from "@shared/videos";
 import type { VoteSettings, VoteState } from "@shared/vote";
 import type { Tier } from "@shared/vote/ballot";
 import type { InitiativeType } from "@shared/initiative-type";
+import type { RaiseFacts, RaiseState } from "@shared/raise";
+import type { RaiseBody } from "@shared/raise-body";
 
 export type { Finding, Findings, Milestone, SectionKey, Sections };
 export type { InitiativeType };
@@ -71,6 +73,8 @@ export interface Initiative {
   sections: Sections;
   milestones: Milestone[];
   links: string[];
+  /** A raise's text, in place of sections and milestones. */
+  raiseBody?: RaiseBody;
   structured: boolean;
   /** Current revision number; 0 for rows that predate revisions. */
   revision: number;
@@ -114,6 +118,7 @@ export interface Revision extends RevisionMeta {
   sections: Sections;
   milestones: Milestone[];
   links: string[];
+  raiseBody?: RaiseBody;
   structured: boolean;
   /** This version's categories; null on one written before they were recorded. */
   categories: string[] | null;
@@ -124,7 +129,7 @@ export interface Revision extends RevisionMeta {
 /** The text fields a revision may change. */
 export type RevisionText = Pick<
   Revision,
-  "title" | "summary" | "details" | "sections" | "milestones" | "links"
+  "title" | "summary" | "details" | "sections" | "milestones" | "links" | "raiseBody"
 >;
 
 export interface AdminInitiative extends Initiative {
@@ -314,10 +319,14 @@ export interface GoalRequestJson {
   at: number;
 }
 
+export type PageRaise = RaiseFacts & { state: RaiseState };
+
 export interface InitiativePage {
   /** The server's token verification needs a background refresh. */
   refreshDue?: boolean;
   initiative: Initiative;
+  /** A raise's marks, closing time and state; null for the other types. */
+  raise?: PageRaise | null;
   /** Public history, oldest first (archived entries only for admins). */
   revisions: RevisionMeta[];
   summary: Summary;

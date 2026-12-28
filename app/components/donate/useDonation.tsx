@@ -90,6 +90,8 @@ export function useDonation(
   );
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const left = useRef(false);
+
   const stopPolling = () => {
     if (pollTimer.current) clearTimeout(pollTimer.current);
     pollTimer.current = null;
@@ -152,6 +154,8 @@ export function useDonation(
       });
       return;
     }
+    // An answer that comes after the page is left starts no timer nobody would stop.
+    if (left.current) return;
     pollTimer.current = globalThis.setTimeout(() => {
       const confirmation = confirmations.current.get(txHash);
       const request = confirmation
@@ -251,7 +255,13 @@ export function useDonation(
       }
     } catch { /* unavailable or stale browser data */ }
   }, [initiativeId, slug, confirmTx]);
-  useEffect(() => () => stopPolling(), []);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      stopPolling();
+    };
+  }, []);
 
   const donate = useCallback(
     /** Resolves to whether the agreement was used up: a refusal before it is

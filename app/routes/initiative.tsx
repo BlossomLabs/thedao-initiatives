@@ -26,7 +26,10 @@ import Links from "~/components/initiative/Links";
 import { DiffBlock, type ViewMode } from "~/components/initiative/RevisionBar";
 import CommentsClosed from "~/components/comments/CommentsClosed";
 import CommentsSection from "~/components/comments/CommentsSection";
+import DraftBanner from "~/components/raise/DraftBanner";
 import PasswordGate from "~/components/raise/PasswordGate";
+import RaiseCards from "~/components/raise/RaiseCards";
+import RaiseMain, { RAISE_LAYOUT } from "~/components/raise/RaiseMain";
 import Identity from "~/components/wallet/Identity";
 import { initiativeKey, useInitiative } from "~/hooks/use-initiative";
 import { useRevision } from "~/hooks/use-revision";
@@ -76,7 +79,10 @@ export default function Initiative() {
   const current = page?.initiative.revision ?? 0;
   const asked = Number(params.get("rev"));
   const viewing = Number.isInteger(asked) && asked > 0 && asked !== current ? asked : current;
-  const older = useRevision(slug, viewing !== current ? viewing : null);
+  // Not before the page itself is in: it says which revision is current, and a private one
+  // would be refused until its password is given.
+  const loaded = Boolean(page) && !isPlaceholderData && !locked;
+  const older = useRevision(slug, loaded && viewing !== current ? viewing : null);
   const { data: site } = useSiteSettings();
   // The production round (the page is public); empty until TopBar has loaded it.
   const round = useRound();
@@ -162,12 +168,56 @@ export default function Initiative() {
     ? { ...page.voteAward, usd: dollars(page.voteAward.micro) }
     : undefined;
   const funded = !award?.missing && (page.funded || Boolean(award));
+  // The comments, the donations and who proposed it: the end of every type's page.
+  const thread = (
+    <>
+      {r.status === "approved" || r.status === "archived" || feedback
+        ? (
+          <CommentsSection
+            key={r.id}
+            initiativeId={r.id}
+            slug={r.slug}
+            open={r.status === "approved" || feedback}
+            feedback={feedback}
+          />
+        )
+        : <CommentsClosed status={r.status} />}
+      {isPlaceholderData
+        ? (
+          <>
+            <SectionHeading>On-chain donations</SectionHeading>
+            <Skeleton className="h-11" />
+          </>
+        )
+        : (
+          <DonationsTable
+            donations={page.donations}
+            swaps={page.swaps}
+            ledger={page.ledger}
+            updating={isUpdatingLedger}
+          />
+        )}
+      <p className="mt-7 flex flex-wrap items-center gap-2 border-t border-white/[.08] pt-4 text-[13.5px] text-muted">
+        {!isPlaceholderData && r.proposer && (
+          <>
+            Proposed by <Identity address={r.proposer} size={20} />
+            <span>on {dt(r.createdAt)}</span>
+          </>
+        )}
+        {(r.status === "approved" || (r.status === "archived" && !neverPublic)) && (
+          <MarkdownLink slug={r.slug} />
+        )}
+      </p>
+    </>
+  );
+  const history = showBar ? { viewing, current, mode, onMode: setMode } : undefined;
   return (
     <PageMain detail>
       {/* Only approved pages are for search engines: pending ones open by link (#73), archived ones stay as a record (#87). */}
       {r.status !== "approved" && <meta name="robots" content="noindex" />}
       <Crumbs items={[{ label: "Initiatives", to: "/" }]} />
-      {r.status === "pending" && (
+      {feedback && <DraftBanner text={page.raise?.draft ?? ""} />}
+      {r.status === "pending" && !feedback && (
         <div className="review-banner" role="note" aria-label="In review">
           <TriangleAlert aria-hidden="true" className="review-banner-icon" />
           <div>
@@ -271,130 +321,105 @@ export default function Initiative() {
         </p>
       )}
 
-      <div className="mt-4 grid grid-cols-[1fr_340px] items-start gap-9 max-[960px]:grid-cols-1">
-        <div className="min-w-0">
-          <FundingHead
-            summary={page.summary}
-            goal={r.goalUsd}
-            pct={page.pct}
-            funded={page.funded}
-            vote={r.status === "approved" && !voteOver ? site?.vote : undefined}
-            onBallot={onBallot}
-            returning={page.returning}
-            award={award}
-          />
-          {r.videos?.length > 0 && (
-            <div className="mt-6">
-              <InitiativeVideo r={r} />
-            </div>
-          )}
-          {!isPlaceholderData && <Backers pledges={page.pledges} />}
-          <SectionHeading>Summary</SectionHeading>
-          {diff
-            ? <DiffBlock chunks={diff.summary} className="diff-body" />
-            : <p className="md m-0 whitespace-pre-line">{text.summary}</p>}
-          {isPlaceholderData
-            ? (
-              <>
-                <SectionHeading>Full initiative details</SectionHeading>
-                <Skeleton className="h-40" />
-              </>
-            )
-            : !hasDraft(r)
-            ? null
-            : structured
-            ? (
-              <>
-                <Sections type={r.type} sections={text.sections ?? {}} diff={diff} />
-                <Milestones
-                  type={r.type}
-                  topup={r.type === "grant" && r.topup}
-                  milestones={text.milestones ?? []}
-                  diff={diff}
-                />
-                {diff && <Links diff={diff} />}
-                {diff && diff.details.length > 0 && (
+      {r.type === "raise"
+        ? (
+          <div className={RAISE_LAYOUT}>
+            <RaiseMain page={page} placeholder={isPlaceholderData} text={text} diff={diff}>
+              {thread}
+            </RaiseMain>
+            <RaiseCards page={page} onDonated={refresh} revisions={history} />
+          </div>
+        )
+        : (
+          <div className="mt-4 grid grid-cols-[1fr_340px] items-start gap-9 max-[960px]:grid-cols-1">
+            <div className="min-w-0">
+              <FundingHead
+                summary={page.summary}
+                goal={r.goalUsd}
+                pct={page.pct}
+                funded={page.funded}
+                vote={r.status === "approved" && !voteOver ? site?.vote : undefined}
+                onBallot={onBallot}
+                returning={page.returning}
+                award={award}
+              />
+              {r.videos?.length > 0 && (
+                <div className="mt-6">
+                  <InitiativeVideo r={r} />
+                </div>
+              )}
+              {!isPlaceholderData && <Backers pledges={page.pledges} />}
+              <SectionHeading>Summary</SectionHeading>
+              {diff
+                ? <DiffBlock chunks={diff.summary} className="diff-body" />
+                : <p className="md m-0 whitespace-pre-line">{text.summary}</p>}
+              {isPlaceholderData
+                ? (
                   <>
                     <SectionHeading>Full initiative details</SectionHeading>
-                    <DiffBlock chunks={diff.details} className="mono text-[13px]" />
+                    <Skeleton className="h-40" />
+                  </>
+                )
+                : !hasDraft(r)
+                ? null
+                : structured
+                ? (
+                  <>
+                    <Sections type={r.type} sections={text.sections ?? {}} diff={diff} />
+                    <Milestones
+                      type={r.type}
+                      topup={r.type === "grant" && r.topup}
+                      milestones={text.milestones ?? []}
+                      diff={diff}
+                    />
+                    {diff && <Links diff={diff} />}
+                    {diff && diff.details.length > 0 && (
+                      <>
+                        <SectionHeading>Full initiative details</SectionHeading>
+                        <DiffBlock chunks={diff.details} className="mono text-[13px]" />
+                      </>
+                    )}
+                  </>
+                )
+                : (
+                  <>
+                    <SectionHeading>Full initiative details</SectionHeading>
+                    {diff
+                      ? (diff.details.length
+                        ? <DiffBlock chunks={diff.details} className="mono text-[13px]" />
+                        : <p className="text-muted">No details in either revision.</p>)
+                      : text.details
+                      ? <Markdown text={text.details} />
+                      : (
+                        <p className="text-muted">
+                          The complete spec (scope, milestones, budget breakdown) is being written.
+                          {r.discourseUrl && (
+                            <>
+                              Follow and shape it{" "}
+                              <a href={r.discourseUrl} target="_blank" rel="noopener">
+                                {discussionKind(r.discourseUrl) === "telegram"
+                                  ? "in the group discussion"
+                                  : "on the forum thread"}
+                              </a>.
+                            </>
+                          )}
+                        </p>
+                      )}
                   </>
                 )}
-              </>
-            )
-            : (
-              <>
-                <SectionHeading>Full initiative details</SectionHeading>
-                {diff
-                  ? (diff.details.length
-                    ? <DiffBlock chunks={diff.details} className="mono text-[13px]" />
-                    : <p className="text-muted">No details in either revision.</p>)
-                  : text.details
-                  ? <Markdown text={text.details} />
-                  : (
-                    <p className="text-muted">
-                      The complete spec (scope, milestones, budget breakdown) is being written.
-                      {r.discourseUrl && (
-                        <>
-                          Follow and shape it{" "}
-                          <a href={r.discourseUrl} target="_blank" rel="noopener">
-                            {discussionKind(r.discourseUrl) === "telegram"
-                              ? "in the group discussion"
-                              : "on the forum thread"}
-                          </a>.
-                        </>
-                      )}
-                    </p>
-                  )}
-              </>
-            )}
-          {!isPlaceholderData && hasDraft(r) && <RulesPanel r={r} />}
-          {r.status === "approved" || r.status === "archived" || feedback
-            ? (
-              <CommentsSection
-                key={r.id}
-                initiativeId={r.id}
-                slug={r.slug}
-                open={r.status === "approved" || feedback}
-                feedback={feedback}
-              />
-            )
-            : <CommentsClosed status={r.status} />}
-          {isPlaceholderData
-            ? (
-              <>
-                <SectionHeading>On-chain donations</SectionHeading>
-                <Skeleton className="h-11" />
-              </>
-            )
-            : (
-              <DonationsTable
-                donations={page.donations}
-                swaps={page.swaps}
-                ledger={page.ledger}
-                updating={isUpdatingLedger}
-              />
-            )}
-          <p className="mt-7 flex flex-wrap items-center gap-2 border-t border-white/[.08] pt-4 text-[13.5px] text-muted">
-            {!isPlaceholderData && r.proposer && (
-              <>
-                Proposed by <Identity address={r.proposer} size={20} />
-                <span>on {dt(r.createdAt)}</span>
-              </>
-            )}
-            {(r.status === "approved" || (r.status === "archived" && !neverPublic)) && (
-              <MarkdownLink slug={r.slug} />
-            )}
-          </p>
-        </div>
-        <SideCards
-          page={page}
-          placeholder={isPlaceholderData}
-          onDonated={refresh}
-          funded={funded}
-          links={structured ? text.links ?? [] : []}
-          revisions={showBar ? { viewing, current, mode, onMode: setMode } : undefined}
-        />
-      </div>
+              {!isPlaceholderData && hasDraft(r) && <RulesPanel r={r} />}
+              {thread}
+            </div>
+            <SideCards
+              page={page}
+              placeholder={isPlaceholderData}
+              onDonated={refresh}
+              funded={funded}
+              links={structured ? text.links ?? [] : []}
+              revisions={history}
+            />
+          </div>
+        )}
     </PageMain>
   );
 }

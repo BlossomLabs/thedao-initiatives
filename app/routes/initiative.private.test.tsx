@@ -90,6 +90,10 @@ beforeEach(() => {
         return answer(200, { entries: [], viewerCanVote: false, viewerRoles: [] });
       }
       if (url.endsWith("/reviews")) return answer(200, { reviews: [] });
+      if (url.endsWith("/revisions/1")) {
+        const revision = { ...page().initiative, n: 1, state: "live", title: "Older title" };
+        return answer(200, { revision });
+      }
       const refreshDue = server.refreshDue && !url.includes("refresh=1");
       const p = page();
       return answer(200, { ...p, initiative: { ...p.initiative, ...server.row }, refreshDue });
@@ -99,11 +103,11 @@ beforeEach(() => {
 });
 
 let qc: QueryClient;
-function open() {
+function open(at = "/example-raise") {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={["/example-raise"]}>
+      <MemoryRouter initialEntries={[at]}>
         <Routes>
           <Route path="/:slug" element={<Initiative />} />
         </Routes>
@@ -152,6 +156,16 @@ it("signed out: the right password opens it, and so does a reload", async () => 
   expect(reads().map((c) => c.credentials)).toEqual(["omit", "include"]);
   // Nothing of it stays in the browser's storage.
   expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toMatch(/Example raise|lamp/);
+});
+
+it("a link to an older revision opens it once the password is given", async () => {
+  open("/example-raise?rev=1");
+  await screen.findByText(PRIVATE);
+  expect(calls.filter((c) => c.url.includes("/revisions/"))).toEqual([]);
+  await enter(PASSWORD);
+  expect(await screen.findByRole("heading", { level: 1, name: "Older title" }))
+    .toBeInTheDocument();
+  expect(document.body).not.toHaveTextContent("That revision is not available");
 });
 
 it("its refresh and its polls go with the cookie too", async () => {

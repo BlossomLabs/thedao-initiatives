@@ -3,14 +3,18 @@ import {
   capOf,
   currentStage,
   goalText,
+  markReachedText,
   marksError,
   minimumOf,
   needsConfirming,
   overCapBy,
   type Raise,
   type RaiseMark,
+  raiseSentence,
   raiseState,
   reachedMark,
+  shortMark,
+  shownUsd,
   takesMoney,
 } from "../../shared/raise.ts";
 
@@ -169,4 +173,43 @@ Deno.test("marks are 2 to 6, positive, ascending and labelled", () => {
   assertEquals(marksError(labelled("x".repeat(41))), label);
   assertEquals(marksError(labelled("")), label);
   assertEquals(marksError(labelled("  ")), label);
+});
+
+Deno.test("a mark in short is never rounded", () => {
+  assertEquals([1e6, 1.25e6, 1_234_000, 750_000, 1500, 1234.5].map(shortMark), [
+    "$1M",
+    "$1.25M",
+    "$1,234,000",
+    "$750k",
+    "$1,500",
+    "$1,234.50",
+  ]);
+});
+
+Deno.test("the goal reached, and the bar in one sentence", () => {
+  assertEquals([0, 1, 2, 3].map((i) => markReachedText(OK, i)), [
+    "$1M minimum goal reached.",
+    "$3M target goal reached.",
+    "$6M target goal reached.",
+    "This raise reached its maximum.",
+  ]);
+  const says = (r: Raise, total: number) => raiseSentence(r, total, raiseState(r, total, C - 1));
+  assertEquals(says(RAISE, 0), "$0 raised of $1,000,000.");
+  assertEquals(says(RAISE, 1.1e6), "$1,100,000 raised of $1,000,000.");
+  assertEquals(
+    says(OK, 1.1e6),
+    "$1,100,000 raised. $1,000,000 minimum goal reached. Next goal: $3,000,000.",
+  );
+  assertEquals(
+    says(OK, 6.1e6),
+    "$6,100,000 raised. $6,000,000 target goal reached. Maximum: $9,000,000.",
+  );
+  assertEquals(says(OK, 9e6), "$9,000,000 raised. This raise reached its maximum.");
+});
+
+Deno.test("a raise's total is rounded down: whole dollars, cents under $1,000", () => {
+  for (
+    const [n, shown] of [[999_999.6, 999_999], [1e6, 1e6], [999.999, 999.99], [0.29, 0.29], [0, 0]]
+  ) assertEquals(shownUsd(n), shown);
+  assertEquals(raiseSentence(RAISE, 999_999.6, "open"), "$999,999 raised of $1,000,000.");
 });

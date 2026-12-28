@@ -77,21 +77,7 @@ export function PublicCards(
         ? <Skeleton className="h-28" />
         : hasDraft(r) && <KeyFacts r={r} summary={summary} links={links} />}
       {rating}
-      {r.discourseUrl && (
-        <div className="panel border-[rgba(90,200,250,.35)]">
-          <span className="k">Join the discussion</span>
-          <p className="m-0 mb-2 small dim">This initiative is being shaped in public.</p>
-          <a
-            className="btn btn-discuss mt-1 w-full"
-            href={r.discourseUrl}
-            target="_blank"
-            rel="noopener"
-          >
-            <MessageSquare className="size-[15px]" />
-            {openDiscussion(r.discourseUrl)}
-          </a>
-        </div>
-      )}
+      <DiscussionCard url={r.discourseUrl} />
       {
         // An archived initiative has no next step (#87), nor one whose donations go back.
         r.status !== "archived" && !withdrawal && hasDraft(r) && (
@@ -107,20 +93,36 @@ export function PublicCards(
   );
 }
 
-export default function SideCards(
-  { page, placeholder = false, onDonated, revisions, links, funded = page.funded }: {
-    /** The page is still the board card's placeholder: the facts are unknown. */
-    placeholder?: boolean;
-    page: InitiativePage;
-    onDonated?: () => void;
-    /** History navigation state owned by the page; omitted when there is nothing to browse. */
-    revisions?: { viewing: number; current: number; mode: ViewMode; onMode: (m: ViewMode) => void };
-    /** The links of the text on screen, when it is not the current one. */
-    links?: string[];
-    /** Fully funded, raised or by TheDAO's vote: no pledge or donate card. */
-    funded?: boolean;
-  },
-) {
+export function DiscussionCard({ url }: { url: string }) {
+  if (!url) return null;
+  return (
+    <div className="panel border-[rgba(90,200,250,.35)]">
+      <span className="k">Join the discussion</span>
+      <p className="m-0 mb-2 small dim">This initiative is being shaped in public.</p>
+      <a
+        className="btn btn-discuss mt-1 w-full"
+        href={url}
+        target="_blank"
+        rel="noopener"
+      >
+        <MessageSquare className="size-[15px]" />
+        {openDiscussion(url)}
+      </a>
+    </div>
+  );
+}
+
+/** History navigation state owned by the page. */
+export type Revisions = {
+  viewing: number;
+  current: number;
+  mode: ViewMode;
+  onMode: (m: ViewMode) => void;
+};
+
+/** The cards after the public ones, on every type's page: its history, then what its
+ * proposer and the admins can do. */
+export function MoreCards({ page, revisions }: { page: InitiativePage; revisions?: Revisions }) {
   const r = page.initiative;
   const { session } = useSession();
   const mine = Boolean(
@@ -128,6 +130,54 @@ export default function SideCards(
   );
   // A raise's text changes through its content file.
   const editable = hasDraft(r) && (r.status === "pending" || r.status === "approved");
+  return (
+    <>
+      {revisions && (
+        <RevisionPanel path={initiativePath(r)} revisions={page.revisions} {...revisions} />
+      )}
+      {mine && editable && (
+        <div className="panel border-[rgba(90,200,250,.35)]">
+          <span className="k">Your initiative</span>
+          <p className="m-0 mb-2 small dim">
+            {r.status === "pending"
+              ? "You proposed this initiative. While it waits for review you can change everything here; every version stays in the history."
+              : session?.isAdmin
+              ? "You proposed this initiative. Edits to the text, milestones, links and goal go to another admin for review, and this page keeps the approved version until they accept; as an admin you can still change the other facts directly."
+              : "You proposed this initiative. Edits to the text, categories, milestones and links go to the team for review, and this page keeps the approved version until they accept; the money facts are locked."}
+          </p>
+          <LinkButton variant="ghost" className="mt-1 w-full" to={`/initiative/${r.slug}/edit`}>
+            <PencilLine className="size-[15px]" />Edit initiative
+          </LinkButton>
+        </div>
+      )}
+      {session?.isAdmin && (
+        <div className="panel border-[rgba(255,180,50,.32)]">
+          <span className="k">Only admins</span>
+          <p className="m-0 mb-2 small dim">Approve, fund, sync or edit this initiative.</p>
+          <LinkButton variant="ghost" className="mt-1 w-full" to={`/admin/initiatives/${r.slug}`}>
+            <Settings2 className="size-[15px]" />Manage initiative
+          </LinkButton>
+        </div>
+      )}
+    </>
+  );
+}
+
+export default function SideCards(
+  { page, placeholder = false, onDonated, revisions, links, funded = page.funded }: {
+    /** The page is still the board card's placeholder: the facts are unknown. */
+    placeholder?: boolean;
+    page: InitiativePage;
+    onDonated?: () => void;
+    /** History navigation state owned by the page; omitted when there is nothing to browse. */
+    revisions?: Revisions;
+    /** The links of the text on screen, when it is not the current one. */
+    links?: string[];
+    /** Fully funded, raised or by TheDAO's vote: no pledge or donate card. */
+    funded?: boolean;
+  },
+) {
+  const r = page.initiative;
   // The donate panel carries the wallet stack: it comes in right after the page shows,
   // not with the page's own code.
   useEffect(() => {
@@ -163,33 +213,7 @@ export default function SideCards(
           ? noDonations(r)
           : "Donations are temporarily unavailable."}
       />
-      {revisions && (
-        <RevisionPanel path={initiativePath(r)} revisions={page.revisions} {...revisions} />
-      )}
-      {mine && editable && (
-        <div className="panel border-[rgba(90,200,250,.35)]">
-          <span className="k">Your initiative</span>
-          <p className="m-0 mb-2 small dim">
-            {r.status === "pending"
-              ? "You proposed this initiative. While it waits for review you can change everything here; every version stays in the history."
-              : session?.isAdmin
-              ? "You proposed this initiative. Edits to the text, milestones, links and goal go to another admin for review, and this page keeps the approved version until they accept; as an admin you can still change the other facts directly."
-              : "You proposed this initiative. Edits to the text, categories, milestones and links go to the team for review, and this page keeps the approved version until they accept; the money facts are locked."}
-          </p>
-          <LinkButton variant="ghost" className="mt-1 w-full" to={`/initiative/${r.slug}/edit`}>
-            <PencilLine className="size-[15px]" />Edit initiative
-          </LinkButton>
-        </div>
-      )}
-      {session?.isAdmin && (
-        <div className="panel border-[rgba(255,180,50,.32)]">
-          <span className="k">Only admins</span>
-          <p className="m-0 mb-2 small dim">Approve, fund, sync or edit this initiative.</p>
-          <LinkButton variant="ghost" className="mt-1 w-full" to={`/admin/initiatives/${r.slug}`}>
-            <Settings2 className="size-[15px]" />Manage initiative
-          </LinkButton>
-        </div>
-      )}
+      <MoreCards page={page} revisions={revisions} />
     </StickyAside>
   );
 }

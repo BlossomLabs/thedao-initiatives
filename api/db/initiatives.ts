@@ -9,7 +9,7 @@ import { ballotSlot, ON_BALLOT_ADDRESS } from "../services/ballot-lock.ts";
 import { roundOf, type VoteRoundSetting, voteSettingKey } from "../services/vote-active.ts";
 import { isStructured, sameStructured } from "../../shared/draft/mod.ts";
 import { sameRaiseBody } from "../../shared/raise-body.ts";
-import type { Raise } from "../../shared/raise.ts";
+import { type Raise, reachedMark } from "../../shared/raise.ts";
 
 /** Longer than any stored slug (a title's, a file name's, an archive's), and well inside
  * what a KV key can hold: such a name is never looked up. */
@@ -532,6 +532,23 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
     throw new Error("update conflict");
   }
 
+  /** Keep the highest mark a raise's total has reached, so a lower ETH price takes no goal
+   * back: it only goes up, once the minimum is confirmed and until the raise is final.
+   * Nothing is written when it stays the same. */
+  async function raiseTopMark(id: string, totalUsd: number): Promise<boolean> {
+    for (let i = 0; i < 5; i++) {
+      const cur = await kv.get<Initiative>(K.initiative(id));
+      const raise = cur.value?.raise;
+      if (!raise || raise.final) return false;
+      const topMark = reachedMark(raise, totalUsd);
+      if (topMark <= raise.topMark) return false;
+      const next: Initiative = { ...cur.value!, raise: { ...raise, topMark } };
+      const op = kv.atomic().check(cur).set(K.initiative(id), next);
+      if ((await indexRow(op, cur.value, next).commit()).ok) return true;
+    }
+    throw new Error("update conflict");
+  }
+
   /** Whether an edit to this row waits for an admin; see writeRevision. */
   type HoldWhen = (current: Initiative) => boolean;
 
@@ -852,6 +869,7 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
     list,
     cards,
     update,
+    raiseTopMark,
     unarchive,
     setSlug,
     revise,

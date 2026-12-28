@@ -422,13 +422,21 @@ it("a raise shows its summary, and nothing that belongs to an RFP or a grant", (
         sections: {},
         milestones: [],
         links: [],
-        structured: false,
+        raiseBody: {
+          intro: "Every harbour needs a new lamp.",
+          budget: [],
+          budgetNote: "",
+          why: "Winter is close.",
+          how: "Crews order the lamps.",
+          questions: [],
+        },
+        structured: true,
       },
     },
   });
   render(tree(new QueryClient(), "/example-raise"));
   expect(screen.getByText("Raise")).toHaveClass("t-raise");
-  expect(screen.getByText(/A summary long enough/)).toBeInTheDocument();
+  expect(screen.getByText("Every harbour needs a new lamp.")).toBeInTheDocument();
   for (const text of ["Key facts", "What happens next", "Full initiative details"]) {
     expect(screen.queryByText(text)).toBeNull();
   }

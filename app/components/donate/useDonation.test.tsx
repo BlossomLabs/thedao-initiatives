@@ -506,3 +506,18 @@ it("keeps Donate busy and prevents duplicate sends while checking the balance", 
   });
   expect(sendTransaction).toHaveBeenCalledTimes(1);
 });
+
+it("a first answer that comes after the page is left starts no polling", async () => {
+  vi.useFakeTimers();
+  let answer!: (r: unknown) => void;
+  vi.mocked(api).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  const { result, unmount } = renderHook(() => useDonation(args));
+  act(() => void result.current.confirmTx(TX, ID));
+  unmount();
+  await act(async () => {
+    answer({ status: "pending", detail: "", amount: 0, token: "", amountUsd: 0 });
+    await vi.advanceTimersByTimeAsync(120_000);
+  });
+  expect(vi.getTimerCount()).toBe(0);
+  expect(api).toHaveBeenCalledTimes(1);
+});

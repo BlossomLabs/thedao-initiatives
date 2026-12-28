@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { clock, dayTime, nearTime, zoneName } from "~/lib/format";
+import { clock, dayTime, dt, nearTime, zoneName } from "~/lib/format";
 import { cn } from "~/lib/utils";
 
 /** The vote's dates: in the reader's own time zone, with UTC in the hover title, and a
@@ -55,13 +55,24 @@ export function timeLeft(secs: number): string | null {
   return `${m}m ${String(s).padStart(2, "0")}s`;
 }
 
-/** A date in local time, as a <time> with UTC in its title. */
+const otherYear = (secs: number) =>
+  new Date(secs * 1000).getFullYear() !== new Date(voteNow()).getFullYear();
+
+/** A date in local time, as a <time> with UTC in its title. With `year`, a date of another
+ * year says which: "Nov 16, 2027, 18:00 CET". */
 export function When(
-  { at, day = "date", zone = true }: { at: number; day?: DayMode; zone?: boolean },
+  { at, day = "date", zone = true, year = false }: {
+    at: number;
+    day?: DayMode;
+    zone?: boolean;
+    year?: boolean;
+  },
 ) {
   return (
     <time dateTime={new Date(at * 1000).toISOString()} title={utcTime(at)}>
-      {localTime(at, day, zone)}
+      {year && day === "date" && otherYear(at)
+        ? `${dt(at)}, ${localTime(at, "none", zone)}`
+        : localTime(at, day, zone)}
     </time>
   );
 }

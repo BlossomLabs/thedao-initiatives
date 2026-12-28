@@ -45,6 +45,8 @@ export default function DonateWidget({
   cap,
   lockIn,
   preselect = true,
+  onStarted,
+  closed = false,
 }: {
   initiativeId: string;
   slug: string;
@@ -71,6 +73,10 @@ export default function DonateWidget({
   /** Pick the first suggestion (true, as for a gap), or this amount (a lock-in). False:
    * the field starts empty and a suggestion never fills it. */
   preselect?: boolean | number;
+  /** A donation is under way: the wallet was asked, or the address shown. */
+  onStarted?: () => void;
+  /** Takes no new donation. One under way goes on, and a sent one can still be matched. */
+  closed?: boolean;
 }) {
   const tone = ACCENT[accent];
   const { data: params } = useDonateParams();
@@ -105,6 +111,12 @@ export default function DonateWidget({
     accepted,
     burstFrom: donateButton,
   });
+  const started = Boolean(d.busy) || recording || Boolean(exchangeAttempt);
+  const onStartedRef = useRef(onStarted);
+  onStartedRef.current = onStarted;
+  useEffect(() => {
+    if (started) onStartedRef.current?.();
+  }, [started]);
   const toggleTerms = (on: boolean) => {
     setAccepted(on);
     setExchangeAttempt(null);
@@ -262,6 +274,7 @@ export default function DonateWidget({
               <button
                 key={c}
                 type="button"
+                disabled={closed}
                 aria-label={chipAt(c)
                   ? `$${Number(c).toLocaleString("en-US")}, ${chipAt(c)!.note}`
                   : undefined}
@@ -297,6 +310,7 @@ export default function DonateWidget({
                 inputMode="decimal"
                 placeholder="Custom amount"
                 aria-label="Amount in US dollars"
+                disabled={closed}
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
               />
@@ -330,7 +344,7 @@ export default function DonateWidget({
           type="checkbox"
           className="size-4"
           checked={accepted}
-          disabled={recording || Boolean(d.busy)}
+          disabled={closed || recording || Boolean(d.busy)}
           onChange={(e) => toggleTerms(e.target.checked)}
         />
         <span>
@@ -380,7 +394,7 @@ export default function DonateWidget({
               if (example) return d.setStatus({ kind: "wait", text: EXAMPLE_NOTE });
               if (await d.donate(symbol, amount)) setAccepted(false);
             }}
-            disabled={Boolean(d.busy) || !accepted || over}
+            disabled={closed || Boolean(d.busy) || !accepted || over}
           >
             {d.busy ?? "Donate"}
           </Button>
@@ -462,7 +476,11 @@ export default function DonateWidget({
                   </Select>
                 </div>
               </div>
-              <Button variant="primary" onClick={revealAddress} disabled={!accepted || recording}>
+              <Button
+                variant="primary"
+                onClick={revealAddress}
+                disabled={closed || !accepted || recording}
+              >
                 {recording ? "Recording agreement…" : "Show donation address"}
               </Button>
               {statusBox}
@@ -472,16 +490,16 @@ export default function DonateWidget({
           <div className="flex items-center gap-2 rounded-[14px] border border-edge bg-black/15 px-3 py-2">
             <span
               className="mono min-w-0 flex-1 text-[11.5px] [overflow-wrap:anywhere]"
-              data-address={exchangeAttempt ? safeAddress : undefined}
+              data-address={exchangeAttempt && !closed ? safeAddress : undefined}
             >
-              {accepted && exchangeAttempt ? safeAddress : "0x····…····"}
+              {accepted && exchangeAttempt && !closed ? safeAddress : "0x····…····"}
             </span>
             <Button
               variant="ghost"
               sm
               className="m-0 flex-none"
               onClick={copy}
-              disabled={!accepted || !exchangeAttempt}
+              disabled={closed || !accepted || !exchangeAttempt}
             >
               {copied ? "Copied ✓" : "Copy"}
             </Button>

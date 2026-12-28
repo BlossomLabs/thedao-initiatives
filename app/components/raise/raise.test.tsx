@@ -588,13 +588,18 @@ it("full, the minimum not confirmed: nothing says a goal was reached", async () 
   expect(confetti).not.toHaveBeenCalled();
 });
 
-it("archived while open: no closing time, nothing celebrated", async () => {
-  await open(reachedRaise(), 1_100_000, { status: "archived" });
-  await settle();
-  expect(facts()).not.toContain("Closes");
-  expect(facts()).toContain("Pledged");
-  expect(screen.queryByRole("timer")).toBeNull();
-  expect(confetti).not.toHaveBeenCalled();
+it("archived without a result: its total, and nothing about goals or closing", async () => {
+  for (const state of ["open", "reached", "full", "closing"] as const) {
+    const raise = state === "open" ? RAISE : reachedRaise({ state });
+    await open(raise, 1_100_000, { status: "archived" });
+    await settle();
+    const region = screen.getByRole("region", { name: "Progress" });
+    expect(region.textContent, state).toBe("$1,100,000 raised");
+    expect(within(region).queryByRole("progressbar")).toBeNull();
+    expect(screen.queryByRole("timer")).toBeNull();
+    expect(confetti).not.toHaveBeenCalled();
+    cleanup();
+  }
 });
 
 it("a total just under a goal never reads as the goal", () => {

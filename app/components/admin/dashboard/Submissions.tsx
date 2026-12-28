@@ -28,7 +28,7 @@ function SubmissionRow({ row }: { row: AdminTodoRow }) {
   const safe = useSafeDeploy(row.id, refresh);
   const [busy, setBusy] = useState<"approve" | "reject" | null>(null);
   const tagged = row.categories.length > 0;
-  const canApprove = tagged && (Boolean(row.safeAddress) || isConnected);
+  const canApprove = tagged && !row.needsSafe && (Boolean(row.safeAddress) || isConnected);
   const base = `/api/admin/initiatives/${row.id}`;
   const status = (action: "approve" | "reject", ok: string) => {
     setBusy(action);
@@ -64,12 +64,18 @@ function SubmissionRow({ row }: { row: AdminTodoRow }) {
           loading={busy === "approve" || safe.busy}
           title={!tagged
             ? "Add at least one category to approve."
+            : row.needsSafe
+            ? "Confirm its Safe to approve."
             : canApprove
             ? undefined
             : "Connect a wallet: approving deploys the Safe"}
-          onClick={() => status("approve", "Safe deployed and initiative approved.")}
+          onClick={() =>
+            status(
+              "approve",
+              row.safeAddress ? "Initiative approved." : "Safe deployed and initiative approved.",
+            )}
         >
-          {row.safeAddress ? "Approve" : "Deploy Safe and approve"}
+          {row.safeAddress || row.needsSafe ? "Approve" : "Deploy Safe and approve"}
         </Button>
         <Button
           variant="danger"
@@ -84,6 +90,11 @@ function SubmissionRow({ row }: { row: AdminTodoRow }) {
       {!tagged && (
         <p className="m-0 basis-full small text-dao-amber">
           Add at least one category to approve. Open the row to tag it.
+        </p>
+      )}
+      {row.needsSafe && (
+        <p className="m-0 basis-full small text-dao-amber">
+          <Link to={`/admin/initiatives/${row.slug}`}>Confirm its Safe</Link> to approve.
         </p>
       )}
       {safe.status && (

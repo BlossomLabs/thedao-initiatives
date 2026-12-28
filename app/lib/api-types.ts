@@ -239,8 +239,6 @@ export interface BoardFlags {
   /** SUPPORT_URL is set: the floating Support button may show. */
   support: boolean;
   walletConnectProjectId: string;
-  safeThreshold: number;
-  safeOwnerCount: number;
   /** Vote eligibility: the floor tick and its line show only while `show` is on. */
   vote: VoteSettings;
   /** The real vote has closed: no initiative is on a ballot, and the cards carry
@@ -510,9 +508,42 @@ export interface HeldComment extends AdminComment {
 }
 
 /** A to-do row: the card plus the proposer's edit waiting for an admin, if any. */
-export type AdminTodoRow = CardInitiative & { pendingRevision: number | null };
+export type AdminTodoRow = CardInitiative & {
+  pendingRevision: number | null;
+  /** A raise that names a Safe nobody has confirmed yet: it can't be approved. */
+  needsSafe?: boolean;
+};
 
 /** GET /api/admin/todo: the dashboard's first paint, KV only. */
+/** Money that may be in a raise's total twice (api/services/raise-money.ts): a recorded donation
+ * about as large as an open pledge, one still being checked, or what the Safe has more than
+ * the recorded donations. `id` goes back with the decision, to say it was seen. */
+export interface PossibleDouble {
+  id: string;
+  kind: "donation" | "pending" | "unexplained";
+  txHash?: string;
+  symbol?: string;
+  amount?: number;
+  /** 0 while unknown. */
+  amountUsd: number;
+  companies: string[];
+}
+
+/** A raise that waits for an admin: its minimum to confirm, or to close. */
+export interface AdminTodoRaise {
+  id: string;
+  slug: string;
+  title: string;
+  kind: "confirm" | "close";
+  totalUsd: number;
+  pledgedUsd: number;
+  donatedUsd: number;
+  possibleDoubles: PossibleDouble[];
+  minimumUsd: number;
+  minimumConfirmed: boolean;
+  state: RaiseState;
+}
+
 export interface AdminTodo {
   /** Pending submissions, oldest first. */
   submissions: AdminTodoRow[];
@@ -521,6 +552,8 @@ export interface AdminTodo {
   held: AdminComment[];
   unanswered: AdminComment[];
   reported: AdminComment[];
+  /** Approved raises to confirm or to close, from the stored balances. */
+  raises: AdminTodoRaise[];
   weekAgo: number;
   /** Every initiative, for the "Open an initiative" search. */
   index: Pick<CardInitiative, "id" | "slug" | "title" | "status" | "type">[];
@@ -699,8 +732,29 @@ export interface AdminInitiativePage {
   goalRequest?: GoalRequestJson;
   donations: Donation[];
   safeSync: SafeSyncState | null;
+  /** Who owns the Safes the site deploys. */
   signers: { ok: boolean; detail: string; list: string[]; threshold: number };
+  /** The existing Safe an admin chose, as it was then; null for one the site deployed. */
+  safe?: { version: string; threshold: number; owners: string[] } | null;
+  /** The Safe a raise's file proposes: fills in the form, nothing more. */
+  proposedSafe?: string;
+  /** A raise's settings and state; null for the other types. */
+  raise?: PageRaise | null;
+  possibleDoubles?: PossibleDouble[];
+  /** While a raise is private: whether it has a password, never the password. */
+  previewPassword?: { set: boolean; setAt: number | null } | null;
 }
+
+/** GET /api/admin/initiatives/:id/safe-facts: a Safe as it is on-chain now. */
+export interface SafeCheck {
+  facts: { address: string; version: string | null; threshold: number; owners: string[] };
+  /** Why it is refused, as a sentence; null when it can be used. */
+  problem: string | null;
+}
+
+/** An existing Safe's signers now. A 409 on "unarchive" has them as `safe` when they are not
+ * the stored ones: sent back as `signers`, they are confirmed with the restore. */
+export type SafeSigners = Pick<SafeCheck["facts"], "version" | "threshold" | "owners">;
 
 export type SafeDeployParams =
   | {

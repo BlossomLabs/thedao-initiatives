@@ -31,6 +31,12 @@ const ACTIONS = {
   "donation.recheck": "administration",
   "donation.sync": "administration",
   "safe.confirm": "administration",
+  "safe.bind": "administration",
+  "initiative.address": "administration",
+  "raise.preview_password": "administration",
+  "raise.edit": "administration",
+  "raise.confirm_minimum": "administration",
+  "raise.close": "administration",
   "comment.moderate": "administration",
   "comment.bulk": "administration",
   "logo.upload": "administration",
@@ -96,6 +102,12 @@ export interface AuditInput {
   outcome: Outcome;
   status?: number;
   detail?: string;
+  /** The signers an admin confirmed for a Safe: public, they are on-chain. */
+  safe?: AuditSafe;
+}
+interface AuditSafe {
+  threshold: number;
+  owners: string[];
 }
 
 export interface AuditEvent {
@@ -110,6 +122,7 @@ export interface AuditEvent {
   target: { kind: TargetKind; id?: string };
   status?: number;
   detail?: Detail;
+  safe?: AuditSafe;
 }
 
 type Descriptor = Omit<AuditInput, "outcome">;
@@ -163,6 +176,24 @@ const ROUTES: [string, RegExp, AuditAction, TargetKind, number?][] = [
     1,
   ],
   ["POST", /^\/api\/admin\/initiatives\/([^/]+)\/safe-confirm$/, "safe.confirm", "initiative", 1],
+  ["POST", /^\/api\/admin\/initiatives\/([^/]+)\/safe$/, "safe.bind", "initiative", 1],
+  ["PUT", /^\/api\/admin\/initiatives\/([^/]+)\/slug$/, "initiative.address", "initiative", 1],
+  [
+    "PUT",
+    /^\/api\/admin\/initiatives\/([^/]+)\/preview-password$/,
+    "raise.preview_password",
+    "initiative",
+    1,
+  ],
+  ["PATCH", /^\/api\/admin\/initiatives\/([^/]+)\/raise$/, "raise.edit", "initiative", 1],
+  [
+    "POST",
+    /^\/api\/admin\/initiatives\/([^/]+)\/raise\/confirm-minimum$/,
+    "raise.confirm_minimum",
+    "initiative",
+    1,
+  ],
+  ["POST", /^\/api\/admin\/initiatives\/([^/]+)\/raise\/close$/, "raise.close", "initiative", 1],
   ["POST", /^\/api\/admin\/withdrawals\/([^/]+)$/, "initiative.withdrawals", "initiative", 1],
   ["POST", /^\/api\/admin\/comments\/bulk$/, "comment.bulk", "comment"],
   ["POST", /^\/api\/admin\/comments\/([^/]+)\/[^/]+$/, "comment.moderate", "comment", 1],
@@ -205,7 +236,7 @@ function classify(c: Context<Vars>): Descriptor | undefined {
 /** Set verified metadata; callers must not pass messages, signatures or tokens. */
 export function auditContext(
   c: Context<Vars>,
-  update: { actor?: string; target?: string; detail?: string; outcome?: Outcome },
+  update: { actor?: string; target?: string; detail?: string; outcome?: Outcome; safe?: AuditSafe },
 ): void {
   const state = states.get(c);
   if (!state) return;
@@ -213,6 +244,7 @@ export function auditContext(
   if (state.descriptor) {
     if (update.target !== undefined) state.descriptor.target = update.target;
     if (update.detail !== undefined) state.descriptor.detail = update.detail;
+    if (update.safe) state.descriptor.safe = update.safe;
   }
   if (update.outcome) state.outcome = update.outcome;
 }
@@ -246,6 +278,15 @@ export function recordAudit(deps: Deps, c: Context<Vars>, input: AuditInput): vo
     },
     ...(Number.isInteger(input.status) ? { status: input.status } : {}),
     ...(DETAILS.includes(input.detail as Detail) ? { detail: input.detail as Detail } : {}),
+    ...(input.safe && Number.isInteger(input.safe.threshold) &&
+        input.safe.owners.every((a) => WALLET.test(a))
+      ? {
+        safe: {
+          threshold: input.safe.threshold,
+          owners: input.safe.owners.map((a) => a.toLowerCase()),
+        },
+      }
+      : {}),
   };
   try {
     deps.log(JSON.stringify({ securityAudit: true, ...event }));

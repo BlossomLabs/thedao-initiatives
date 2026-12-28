@@ -36,7 +36,7 @@ Deno.test("initiativePath: at the root only with an address of its own", () => {
 
 Deno.test("slugError: small letters, digits, single hyphens, 3 to 40 characters, not reserved", () => {
   for (const slug of ["vote", "admin", "api", "login", "claim", "donate", "terms", "help"]) {
-    assertStringIncludes(slugError(slug)!, "reserved", slug);
+    assertStringIncludes(slugError(slug)!, "isn't available", slug);
   }
   for (
     const slug of ["", "ab", "Has-Caps", "a--b", "-abc", "abc-", "a b c", "abc\n", "a".repeat(41)]
@@ -209,7 +209,7 @@ Deno.test("sync: a reserved, bad or taken address is an error, and nothing is wr
     await insertRaise(h);
     for (
       const [slug, why] of [
-        ["vote", "reserved"],
+        ["vote", "isn't available"],
         ["Example", "small letters"],
         ["", "small letters"],
         ["example-raise", "has or had"],

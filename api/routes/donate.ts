@@ -243,7 +243,13 @@ export function donateRoutes(deps: Deps) {
       return c.json({ status: "error", detail: v.detail }, 400);
     }
     if (association) await matchDonation(db, association, v);
-    let [recorded, status] = await db.donations.record(initiative.id, txHash, v, "tx");
+    let [recorded, status] = await db.donations.record(
+      initiative.id,
+      txHash,
+      v,
+      "tx",
+      initiative.safeAddress,
+    );
     if (status === "confirmed") await donated(initiative.safeAddress);
     if (status === "already-confirmed") status = "confirmed";
     // To whoever sent the hash, a swap is simply not a donation (the detail says so).
@@ -270,7 +276,7 @@ export function donateRoutes(deps: Deps) {
       const initiative = await db.initiatives.get(row.rfpId);
       if (initiative?.safeAddress && Object.keys(await chain.activeTokens()).length) {
         const v = await chain.verifyDonation(txHash, initiative.safeAddress);
-        await db.donations.record(initiative.id, txHash, v, row.source);
+        await db.donations.record(initiative.id, txHash, v, row.source, initiative.safeAddress);
         if (v.ok) await donated(initiative.safeAddress);
         row = (await db.donations.get(initiative.id, txHash)) ?? row;
       }

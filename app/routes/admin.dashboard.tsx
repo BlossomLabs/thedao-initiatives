@@ -7,6 +7,7 @@ import Crumbs from "~/components/layout/Crumbs";
 import Pop from "~/components/ui/Pop";
 import { Button } from "~/components/ui/Button";
 import Admins from "~/components/admin/Admins";
+import Raises from "~/components/admin/dashboard/Raises";
 import Submissions from "~/components/admin/dashboard/Submissions";
 import Edits from "~/components/admin/dashboard/Edits";
 import Comments from "~/components/admin/dashboard/Comments";
@@ -216,6 +217,7 @@ export default function Dashboard() {
 
       <div className="mt-5 flex flex-wrap items-start gap-5">
         <div className="flex min-w-0 flex-[999_1_600px] flex-col gap-4">
+          <Raises rows={data.raises} />
           <Submissions rows={data.submissions} />
           <Edits rows={data.edits} />
           <Comments data={data} />

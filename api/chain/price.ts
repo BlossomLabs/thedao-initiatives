@@ -7,7 +7,8 @@ export const RATE_TTL = 600;
 export const RATE_MAX_STALENESS = 90_000; // 25h (slow FX feeds)
 export const RATE_STALENESS: Record<string, number> = { ETH: 2 * 3600, WETH: 2 * 3600 };
 
-export type UsdRate = (symbol: string) => Promise<number>;
+/** `fresh`: ask the feed now, whatever is cached. */
+export type UsdRate = (symbol: string, fresh?: boolean) => Promise<number>;
 
 export function createPricer(
   rpc: Rpc,
@@ -15,11 +16,11 @@ export function createPricer(
   feeds: Record<string, string> = CHAINLINK_FEEDS,
 ): UsdRate {
   const cache = new Map<string, [number, number]>();
-  return async (symbol) => {
+  return async (symbol, fresh = false) => {
     const feed = feeds[symbol];
     if (!feed) return 1.0; // USD stables
     const hit = cache.get(symbol);
-    if (hit && now() - hit[1] < RATE_TTL) return hit[0];
+    if (!fresh && hit && now() - hit[1] < RATE_TTL) return hit[0];
     // latestRoundData() -> (roundId, answer, startedAt, updatedAt, answeredInRound)
     const words = decodeWords(await ethCall(rpc, feed, SEL_LATEST_ROUND_DATA));
     if (words.length < 5) {

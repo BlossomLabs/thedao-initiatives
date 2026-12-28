@@ -7,7 +7,6 @@ import { cardInitiative, ipfsUrl } from "../lib/json.ts";
 import type { Donation, Pledge, SafeSyncState } from "../db/types.ts";
 import type { CardRow } from "../db/initiatives.ts";
 import type { CardSummary } from "../db/cards.ts";
-import { SAFE_OWNER_COUNT, SAFE_THRESHOLD } from "../config.ts";
 import type { CachedBalances, FundingSummary } from "../services/funding.ts";
 import { chainStateFresh, tokensUsable } from "../chain/mod.ts";
 import {
@@ -468,8 +467,6 @@ async function buildBoard(deps: Deps, refresh: boolean) {
       uploads: deps.pinata.enabled,
       support: Boolean(config.supportUrl),
       walletConnectProjectId: config.walletConnectProjectId,
-      safeThreshold: SAFE_THRESHOLD,
-      safeOwnerCount: SAFE_OWNER_COUNT,
       vote,
       // The real vote has closed: the board shows what it gave, and no ballot.
       ...(over ? { voteClosed: true } : {}),

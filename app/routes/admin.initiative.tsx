@@ -11,7 +11,7 @@ import PageMain from "~/components/layout/PageMain";
 import Crumbs from "~/components/layout/Crumbs";
 import SectionHeading from "~/components/layout/SectionHeading";
 import { StatusChip, TypeBadge } from "~/components/ui/Badge";
-import { Button } from "~/components/ui/Button";
+import { Button, LinkButton } from "~/components/ui/Button";
 import Status from "~/components/ui/Status";
 import FundingHead from "~/components/initiative/FundingHead";
 import { dollars } from "~/lib/vote-results";
@@ -22,14 +22,18 @@ import PendingEdit from "~/components/admin/initiative/PendingEdit";
 import Pledges from "~/components/admin/initiative/Pledges";
 import Revisions from "~/components/admin/initiative/Revisions";
 import type { Msg, Run } from "~/components/admin/initiative/run";
-import SafeCard, { useSafeDeploy } from "~/components/admin/initiative/SafeCard";
+import SafeCard, {
+  changedSigners,
+  ConfirmSigners,
+  useSafeDeploy,
+} from "~/components/admin/initiative/SafeCard";
 import SettingsForm from "~/components/admin/initiative/SettingsForm";
 import VoteSummary from "~/components/admin/initiative/VoteSummary";
 import ConfirmPrivateFields from "~/components/admin/ConfirmPrivateFields";
 import CategoriesPanel from "~/components/admin/initiative/CategoriesPanel";
 import { CategoryTag } from "~/components/ui/CategoryTag";
 import { api, ApiError, apiText, errorMessage } from "~/lib/api";
-import type { AdminInitiativePage } from "~/lib/api-types";
+import type { AdminInitiativePage, SafeSigners } from "~/lib/api-types";
 import { walletErrorMessage } from "~/lib/donate";
 import { dt } from "~/lib/format";
 import GoalAwaiting from "~/components/admin/initiative/GoalAwaiting";
@@ -44,6 +48,10 @@ import { onBallotSlugs, roundDeployed } from "../../shared/vote/manifest";
 import { ballotClosed, voteState } from "../../shared/vote";
 import { useSiteSettings } from "~/hooks/use-site-settings";
 import { initiativePath } from "@shared/initiative-path";
+import { approvalError } from "@shared/raise";
+import AddressCard from "~/components/admin/raise/AddressCard";
+import PreviewCard from "~/components/admin/raise/PreviewCard";
+import RaiseCard from "~/components/admin/raise/RaiseCard";
 import { hasDraft } from "@shared/initiative-type";
 
 /** The round the site runs now, before the page shows it. */
@@ -85,6 +93,8 @@ export default function ManageInitiative() {
   // (`said`): the page is long, and a box under the title is off screen for
   // someone pressing "Add pledge" or "Recheck" far below it.
   const [msg, setMsg] = useState<(NonNullable<Msg> & { at: string }) | null>(null);
+  // What its existing Safe's signers are now, when that stopped a restore.
+  const [signersNow, setSignersNow] = useState<SafeSigners | null>(null);
   const { isConnected } = useWallet();
   const safe = useSafeDeploy(data?.initiative.id ?? "", refresh);
   // Waiting for a round admin, this initiative's part: only while the real round is open.
@@ -138,8 +148,13 @@ export default function ManageInitiative() {
   const base = `/api/admin/initiatives/${r.id}`;
   const pct = r.goalUsd > 0 ? (data.summary.total / r.goalUsd) * 100 : 0;
   // Deploy first, approve second: the wallet prompt is the admin's sign-off on the Safe.
-  const canApprove = Boolean(r.safeAddress) || isConnected;
+  // A raise that names a Safe waits for an admin to confirm it: none is deployed for it.
+  const needsSafe = !r.safeAddress && Boolean(data.proposedSafe);
+  const canApprove = !needsSafe && (Boolean(r.safeAddress) || isConnected);
   const tagged = r.categories.length > 0;
+  const raiseProblem = r.type === "raise"
+    ? approvalError(data.raise, r.goalUsd, Date.now() / 1000)
+    : null;
   // The real vote is over: the server says so, or the latest it could end has passed.
   const voteOver = Boolean(data.voteClosed) ||
     (ROUND.kind === "real" && ROUND.closesAt > 0 && Date.now() / 1000 >= ROUND.closesAt);
@@ -162,7 +177,7 @@ export default function ManageInitiative() {
     Boolean(vote) && ballotClosed(vote!, Date.now() / 1000) &&
     voteState(data.summary.total, r.goalUsd, vote!).kind === "eligible";
   const run = runAt("status");
-  const approve = (action: "approve" | "unarchive", ok: string) =>
+  const approve = (action: "approve" | "unarchive", ok: string, confirmed?: SafeSigners) =>
     run(async () => {
       // The Safe card reports the deploy itself; here it is why nothing was approved.
       if (!r.safeAddress) {
@@ -170,7 +185,15 @@ export default function ManageInitiative() {
           throw new Error("Not approved: " + walletErrorMessage(e));
         });
       }
-      await adminApi(`${base}/status`, { json: { action } });
+      const signers = confirmed &&
+        { threshold: confirmed.threshold, owners: confirmed.owners };
+      try {
+        await adminApi(`${base}/status`, { json: { action, signers } });
+        setSignersNow(null);
+      } catch (e) {
+        setSignersNow(changedSigners(e));
+        throw e;
+      }
     }, ok);
 
   return (
@@ -199,7 +222,7 @@ export default function ManageInitiative() {
             summary={data.summary}
             goal={r.goalUsd}
             pct={pct}
-            funded={r.goalUsd > 0 && data.summary.total >= r.goalUsd}
+            funded={r.type !== "raise" && r.goalUsd > 0 && data.summary.total >= r.goalUsd}
             award={award}
           />
           {data.goalRequest && (
@@ -271,14 +294,24 @@ export default function ManageInitiative() {
                 <Button
                   variant="primary"
                   sm
-                  disabled={!canApprove || !tagged}
+                  disabled={!canApprove || !tagged || raiseProblem !== null}
                   loading={safe.busy}
                   title={!tagged
                     ? "Add at least one category to approve."
+                    : needsSafe
+                    ? "Confirm its Safe to approve."
+                    : raiseProblem
+                    ? raiseProblem
                     : canApprove
                     ? undefined
                     : "Connect a wallet: approving deploys the Safe"}
-                  onClick={() => approve("approve", "Safe deployed and initiative approved.")}
+                  onClick={() =>
+                    approve(
+                      "approve",
+                      r.safeAddress
+                        ? "Initiative approved."
+                        : "Safe deployed and initiative approved.",
+                    )}
                 >
                   Approve
                 </Button>
@@ -312,10 +345,14 @@ export default function ManageInitiative() {
               {r.status === "archived" && (
                 <Button
                   sm
-                  disabled={!canApprove || !tagged}
+                  disabled={!canApprove || !tagged || raiseProblem !== null}
                   loading={safe.busy}
                   title={!tagged
                     ? "Add at least one category to approve."
+                    : needsSafe
+                    ? "Confirm its Safe to approve."
+                    : raiseProblem
+                    ? raiseProblem
                     : canApprove
                     ? undefined
                     : "Connect a wallet: approving deploys the Safe"}
@@ -324,14 +361,32 @@ export default function ManageInitiative() {
                   Re-approve
                 </Button>
               )}
+              {r.status !== "approved" && (
+                <LinkButton variant="ghost" sm to={initiativePath(r)}>Public page</LinkButton>
+              )}
             </div>
             {!tagged && r.status !== "approved" && (
               <p className="m-0 mt-2.5 small text-dao-amber">
                 Add at least one category to approve.
               </p>
             )}
+            {needsSafe && r.status !== "approved" && (
+              <p className="m-0 mt-2.5 small text-dao-amber">Confirm its Safe to approve.</p>
+            )}
+            {raiseProblem && r.status !== "approved" && (
+              <p className="m-0 mt-2.5 small text-dao-amber">{raiseProblem}</p>
+            )}
             {said("status")}
+            {signersNow && r.status === "archived" && (
+              <ConfirmSigners
+                safe={signersNow}
+                onConfirm={() => void approve("unarchive", "Re-approved.", signersNow)}
+              />
+            )}
           </div>
+
+          <RaiseCard page={data} />
+          {data.previewPassword && <PreviewCard page={data} />}
 
           {ballotCard && <PutOnBallotCard ready={ballotCard} />}
           {ballotShut && (
@@ -344,6 +399,7 @@ export default function ManageInitiative() {
           {said("categories")}
 
           <SafeCard page={data} safe={safe} onChange={refresh} />
+          <AddressCard page={data} />
 
           {hasDraft(r) && <OpenPoints r={r} pledges={data.pledges} />}
 

@@ -6,6 +6,7 @@ import { createPricer, type UsdRate } from "./price.ts";
 import { type Verification, verifyDonationTx, type VerifyOptions } from "./verify.ts";
 import { createBadgeChecker, type HasBadge } from "./badge.ts";
 import { hasCode, verifySafe } from "./safe.ts";
+import { readSafeFacts, type SafeFacts } from "./safe-facts.ts";
 
 export const CHAIN_REFRESH_SECS = 6 * 3600;
 
@@ -42,12 +43,17 @@ export interface Chain {
   donorTokens(): Promise<Record<string, [string, number]>>;
   /** What a Safe's balance counts: every verified token, plus ETH. */
   countedTokens(): Promise<Record<string, [string, number]>>;
+  /** Whether every configured token is verified, and so counted. One that isn't is checked
+   * again first: a saved failure can be hours old. */
+  allTokensCounted(): Promise<boolean>;
   verifyDonation(
     txHash: string,
     recipient: string,
     opts?: Pick<VerifyOptions, "getBlockNumber">,
   ): Promise<Verification>;
   verifySafe(address: string, signers: string[]): Promise<[boolean, string]>;
+  /** A Safe the site did not deploy; throws SafeCheckError when it can't be read. */
+  safeFacts(address: string, opts?: { creation?: boolean }): Promise<SafeFacts>;
   hasCode(address: string): Promise<boolean>;
   blockNumber(): Promise<number>;
 }
@@ -85,11 +91,12 @@ export function createChain(opts: ChainOptions = {}): Chain {
     return { ...st };
   }
 
-  const state = async (revalidate = true) => {
-    if (!revalidate || chainStateFresh(st, now())) return { ...st };
+  const recheck = async () => {
     if (!inflight) inflight = refresh().finally(() => (inflight = null));
     return await inflight;
   };
+  const state = async (revalidate = true) =>
+    !revalidate || chainStateFresh(st, now()) ? { ...st } : await recheck();
   const active = async () => activeTokens((await state()).tokens);
   // A saved check describes the token config of the deploy that ran it. After a
   // deploy that adds, drops or corrects a token it no longer applies, so it is
@@ -130,9 +137,14 @@ export function createChain(opts: ChainOptions = {}): Chain {
       if (NATIVE_ETH) out.ETH = ["native", 18];
       return out;
     },
+    allTokensCounted: async () => {
+      const all = (s: ChainState) => Object.keys(tokens).every((sym) => s.tokens[sym]?.ok);
+      return all(await state()) || all(await recheck());
+    },
     verifyDonation: async (txHash, recipient, opts) =>
       verifyDonationTx(rpc, usdRate, txHash, recipient, await active(), opts),
     verifySafe: (address, signers) => verifySafe(rpc, address, signers),
+    safeFacts: (address, opts) => readSafeFacts(rpc, address, opts),
     hasCode: (address) => hasCode(rpc, address),
     blockNumber: () => getBlockNumber(rpc),
   };

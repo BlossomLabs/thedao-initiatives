@@ -120,11 +120,13 @@ async function creditTx(
     getBlockNumber,
   });
   if (v.ok || (v.found && v.pending)) {
-    await deps.db.donations.record(initiative.id, txHash, v, "tx");
+    await deps.db.donations.record(initiative.id, txHash, v, "tx", initiative.safeAddress);
     return;
   }
   if (!v.allowIndexerEth) {
-    if (v.found) await deps.db.donations.record(initiative.id, txHash, v, "tx");
+    if (v.found) {
+      await deps.db.donations.record(initiative.id, txHash, v, "tx", initiative.safeAddress);
+    }
     return;
   }
   // Only an explicitly eligible confirmed transaction may use internal ETH
@@ -136,10 +138,16 @@ async function creditTx(
     const wei = eth.reduce((s, r) => s + BigInt(r.value ?? "0"), 0n);
     const amount = Number(wei) / 1e18;
     if (amount > 0 && amount < MIN_ETH_DONATION) {
-      await deps.db.donations.record(initiative.id, txHash, {
-        ...v,
-        detail: `ETH amount below the minimum donation of ${MIN_ETH_DONATION} ETH`,
-      }, "safe-api");
+      await deps.db.donations.record(
+        initiative.id,
+        txHash,
+        {
+          ...v,
+          detail: `ETH amount below the minimum donation of ${MIN_ETH_DONATION} ETH`,
+        },
+        "safe-api",
+        initiative.safeAddress,
+      );
       return;
     }
     if (amount > 0) {
@@ -159,7 +167,13 @@ async function creditTx(
           detail: `credited from Safe indexer: ${amount} ETH received (internal transfer)` +
             (senders.length > 1 ? " (multiple senders; donor credit is unattributed)" : ""),
         };
-        await deps.db.donations.record(initiative.id, txHash, v, "safe-api");
+        await deps.db.donations.record(
+          initiative.id,
+          txHash,
+          v,
+          "safe-api",
+          initiative.safeAddress,
+        );
         return;
       } catch {
         v = {
@@ -168,12 +182,20 @@ async function creditTx(
           pending: true,
           detail: PRICE_UNAVAILABLE_DETAIL,
         };
-        await deps.db.donations.record(initiative.id, txHash, v, "safe-api");
+        await deps.db.donations.record(
+          initiative.id,
+          txHash,
+          v,
+          "safe-api",
+          initiative.safeAddress,
+        );
         return;
       }
     }
   }
-  if (v.found) await deps.db.donations.record(initiative.id, txHash, v, "tx");
+  if (v.found) {
+    await deps.db.donations.record(initiative.id, txHash, v, "tx", initiative.safeAddress);
+  }
 }
 
 function safeChecksum(a: string): string {
@@ -330,7 +352,7 @@ export async function reverifyPending(
       const v = await deps.chain.verifyDonation(d.txHash, initiative.safeAddress, {
         getBlockNumber,
       });
-      await deps.db.donations.record(initiative.id, d.txHash, v, d.source);
+      await deps.db.donations.record(initiative.id, d.txHash, v, d.source, initiative.safeAddress);
     } catch {
       await deps.db.donations.defer(initiative.id, d.txHash);
     }

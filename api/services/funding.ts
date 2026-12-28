@@ -124,8 +124,9 @@ export function createFunding(deps: FundingDeps) {
 
   /** Every Safe's balance of every counted token in one Multicall3 batch (chunked),
    * then one price per symbol held. A Safe with any failed read is an Error, so
-   * its last good snapshot stays rather than dropping to a partial total. */
-  async function readMany(safes: string[]): Promise<(SafeBalances | Error)[]> {
+   * its last good snapshot stays rather than dropping to a partial total. `fresh`: prices
+   * read now too, not the cached ones. */
+  async function readMany(safes: string[], fresh = false): Promise<(SafeBalances | Error)[]> {
     const tokens = Object.entries(await deps.chain.countedTokens());
     const calls = safes.flatMap((safe) =>
       tokens.map(([symbol, [address]]) =>
@@ -146,7 +147,7 @@ export function createFunding(deps: FundingDeps) {
       await Promise.all(
         [...held].map(async (symbol): Promise<[string, number | Error]> => {
           try {
-            return [symbol, await deps.chain.usdRate(symbol)];
+            return [symbol, await deps.chain.usdRate(symbol, fresh)];
           } catch (e) {
             return [symbol, e instanceof Error ? e : new Error(String(e))];
           }
@@ -353,17 +354,24 @@ export function createFunding(deps: FundingDeps) {
     pledges: Pledge[],
     donations: Donation[],
     revalidate = false,
+    /** As in `summaryOf`. */
+    known?: CachedBalances | null,
   ): Promise<FundingSummary> {
     const sumOf = (status: Pledge["status"]) =>
       pledges.filter((p) => p.status === status).reduce((s, p) => s + p.amountUsd, 0);
     const ledger = donations.filter((d) => d.status === "confirmed")
       .reduce((s, d) => s + d.amountUsd, 0);
-    return summaryOf(initiative, {
-      pledged: sumOf("pledged"),
-      received: sumOf("received"),
-      ledger,
-      dao: daoPayments(donations),
-    }, revalidate);
+    return summaryOf(
+      initiative,
+      {
+        pledged: sumOf("pledged"),
+        received: sumOf("received"),
+        ledger,
+        dao: daoPayments(donations),
+      },
+      revalidate,
+      known,
+    );
   }
 
   /** The summary from totals already summed (the board's card summary, db/cards.ts):
@@ -415,7 +423,49 @@ export function createFunding(deps: FundingDeps) {
     return summaryFrom(initiative, pledges, donations, revalidate);
   }
 
-  return { balances, refreshMany, snapshots, summary, summaryFrom, summaryOf, invalidate };
+  /** The summary as of this moment, for a decision that can't be undone: the Safe and
+   * the prices read from the chain now, however fresh its snapshot, and kept as the new one.
+   * With what the Safe has in it, by token. Null when that read
+   * fails: an older balance is never used in its place. */
+  async function summaryNow(
+    initiative: Initiative,
+  ): Promise<(FundingSummary & { holdings: Holding[] }) | null> {
+    let known: CachedBalances | null = null;
+    if (initiative.safeAddress) {
+      let read: SafeBalances | Error;
+      try {
+        // A token that failed its check is left out of a balance: too little, then.
+        [read] = await deps.chain.allTokensCounted()
+          ? await readMany([initiative.safeAddress], true)
+          : [new Error("not every token could be checked")];
+      } catch (e) {
+        read = e instanceof Error ? e : new Error(String(e));
+      }
+      if (read instanceof Error) {
+        deps.log?.(`balances ${initiative.safeAddress}: ${read.message}`);
+        return null;
+      }
+      known = { value: read, refreshAfter: deps.now() + BALANCE_TTL_SECS };
+      await kv.set(K.safeBalances(initiative.safeAddress), known);
+    }
+    const [pledges, donations] = await Promise.all([
+      deps.db.pledges.list(initiative.id, false, true),
+      deps.db.donations.list(initiative.id, true, true),
+    ]);
+    const summary = await summaryFrom(initiative, pledges, donations, false, known);
+    return { ...summary, holdings: known?.value?.holdings ?? [] };
+  }
+
+  return {
+    balances,
+    refreshMany,
+    snapshots,
+    summary,
+    summaryNow,
+    summaryFrom,
+    summaryOf,
+    invalidate,
+  };
 }
 
 export type Funding = ReturnType<typeof createFunding>;

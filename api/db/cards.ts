@@ -177,5 +177,9 @@ export function cardsRepo(
     return keep(rfpId, rows);
   }
 
-  return { summary, summaries, pageRows };
+  /** The version every pledge and donation write changes; null before the first. */
+  const version = async (rfpId: string): Promise<string | null> =>
+    (await kv.get<string>(K.cardVersion(rfpId))).value;
+
+  return { version, summary, summaries, pageRows };
 }

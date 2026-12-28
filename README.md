@@ -28,11 +28,17 @@ minutes, keyed by the query, model, and scored proposal text.
 
 ## How money flows
 
-- Every approved initiative has its **own 3-of-5 Gnosis Safe**, deployed before approval: the
+- Every approved initiative has its **own Safe**, by default a 3-of-5 deployed before approval: the
   Approve button first asks the admin's wallet for the deploy transaction (canonical Safe v1.4.1
   factory; the server holds no keys and no funds), the server verifies owners, threshold, singleton
   and fallback handler at the Safe's CREATE2 address, and only then does the initiative go live. The
   server never approves an initiative without a verified Safe.
+- An admin can instead choose a Safe that already exists while the initiative is pending. The server
+  reads it from the chain and refuses it unless it is a standard Safe v1.4.1 or v1.5.0 without
+  modules or guards, whose threshold is at least 2 and more than half of its owners. It must be
+  unused, and its creation is checked too, because its getters can hide an owner; that needs an
+  archive RPC. Approval reads everything but the creation again.
+  A Safe belongs to one initiative only.
 - Donations are ERC-20 transfers (or plain ETH sends) straight from the donor's wallet to the
   initiative's Safe. Accepted tokens: USDC, USDT, DAI, USDS, crvUSD, BOLD, fxUSD, EURC, ZCHF; the
   non-USD ones are priced by Chainlink feeds with staleness checks.

@@ -2,8 +2,9 @@
  * requests claim a shared lease and await persisted results before responding. */
 import { retryDonationMatches } from "./donation-matching.ts";
 import { type DonationScanState, SCAN_STATE_KEY, scanDonations } from "./donation-scan.ts";
+import { addrEq } from "../chain/address.ts";
 import { K } from "../db/keys.ts";
-import type { SafeSyncState } from "../db/types.ts";
+import type { Initiative, SafeSyncState } from "../db/types.ts";
 import {
   DEFAULT_BUDGET_MS,
   lazyBlockNumber,
@@ -120,7 +121,12 @@ export async function refreshLedger(
 ): Promise<SafeSyncState | null> {
   if (!initiative.safeAddress) return null;
   const key = K.safeSync(initiative.id);
-  const previous = await deps.db.kv.get<SafeSyncState>(key);
+  const [previous, row] = await deps.db.kv.getMany<[SafeSyncState, Initiative]>([
+    key,
+    K.initiative(initiative.id),
+  ]);
+  // Another Safe since: this one's cursor says nothing about it.
+  if (!addrEq(row.value?.safeAddress ?? "", initiative.safeAddress)) return previous.value;
   // A failure's wait and another worker's lease are kept to the second.
   const soon = previous.value?.ok && !previous.value.updating ? soonSecs : 0;
   if (
@@ -138,7 +144,7 @@ export async function refreshLedger(
     backfilled: false,
     resumeUrl: "",
   };
-  const lease = await deps.db.kv.atomic().check(previous).set(key, {
+  const lease = await deps.db.kv.atomic().check(previous, row).set(key, {
     ...saved,
     updating: true,
     refreshAfter: deps.now() + LEDGER_LEASE_SECS,

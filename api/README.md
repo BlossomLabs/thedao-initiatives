@@ -253,7 +253,13 @@ settings only: `sortRank`, `paidOutUsd`, `proposer`; the last two need recent au
 `POST initiatives/:id/status`, `POST initiatives/:id/revisions/:n` (archive / unarchive),
 `POST|PATCH|DELETE initiatives/:id/pledges[/:pid]`, `POST initiatives/:id/donations/recheck`,
 `POST initiatives/:id/sync-donations`, `GET initiatives/:id/safe-deploy-params`,
-`POST initiatives/:id/safe-confirm`, `POST comments/:id/:action`, `POST sync-content`,
+`POST initiatives/:id/safe-confirm`, `GET initiatives/:id/safe-facts?address=`,
+`POST initiatives/:id/safe` (use an existing Safe; recent authentication),
+`PUT initiatives/:id/slug` (an address at the root of the site), and for a raise
+`PUT initiatives/:id/preview-password`, `PATCH initiatives/:id/raise` (`closesAt`, and `marks` while
+pending), `POST initiatives/:id/raise/confirm-minimum` and `POST initiatives/:id/raise/close` (all
+with recent authentication),
+`POST comments/:id/:action`, `POST sync-content`,
 `GET|POST maintenance[/enter|/exit]`, `GET backup`, `POST restore` (see below).
 
 All bodies and responses are JSON (`{error}` on failure). Private fields (`contact`, `funders`,
@@ -269,8 +275,20 @@ historical comment `email`) only appear in admin responses.
 - Initiative submission and page-fact edits use `goal` and `durationMonths`. The request aliases
   `goalUsd` and `duration` are rejected; response objects still expose `goalUsd`. Text edits reject
   `details` and use sections, milestones and links.
-- Safe binding goes through on-chain verification at `safe-confirm`. Neither the edit routes nor the
+- Safe binding goes through on-chain verification: at `safe-confirm` for one the site deployed, at
+  `POST safe` for one that exists already (`chain/safe-facts.ts`), which every approval reads again
+  (409 when it changed, 503 when it can't be read). An initiative approved before comes back from
+  the archive with other signers once an admin confirms them: the 409 on `unarchive` has the current
+  ones as `safe`, and `signers` (threshold and owners) sends them back. Neither the edit routes nor the
   admin settings can set or clear `safeAddress`.
+- Confirming a raise's minimum and closing it can't be undone. Both take the `totalUsd` the admin
+  saw and count it again, with the Safe read from the chain at that moment (`services/raise-money.ts`):
+  409 with the current `totalUsd` when it no longer holds, 503 when the balance can't be read.
+  Closing needs the same whole dollars and the same result (`reached`). Under the minimum it
+  withdraws every open pledge in the same write, however many there are. When part of the total may
+  be counted twice (`possibleDoubles`: a donation about as large as an open pledge, one still being
+  checked, or more in the Safe than the recorded donations), both answer 409 with the list until
+  `seen` has exactly its ids. A raise closed for good takes no new pledge and reopens none.
 - Admin pledge writes use `amount` (responses still expose `amountUsd`) and accept a multipart
   `logo` image for a logo change. Direct `logoCid` and `amountUsd` request fields are rejected. This
   does not change submission `backers[].amountUsd` or `backers[].logoCid`, whose uploaded CIDs

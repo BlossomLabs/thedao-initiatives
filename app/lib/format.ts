@@ -66,13 +66,14 @@ export function shortAddr(a: string | null | undefined): string {
   return a && a.length > 12 ? a.slice(0, 6) + "…" + a.slice(-4) : a ?? "";
 }
 
-/** "Nov 1, 2026". */
-export function dt(ts: number | null | undefined): string {
+/** "Nov 1, 2026"; `utc: true` reads it in UTC. */
+export function dt(ts: number | null | undefined, utc = false): string {
   if (!ts) return "";
   return new Date(ts * 1000).toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
+    ...(utc ? { timeZone: "UTC" } : {}),
   });
 }
 

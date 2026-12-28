@@ -56,8 +56,12 @@ export function createRpc(opts: RpcOptions): Rpc {
   };
 }
 
-export const ethCall = (rpc: Rpc, to: string, data: string): Promise<unknown> =>
-  rpc("eth_call", [{ to, data }, "latest"]);
+export const ethCall = (
+  rpc: Rpc,
+  to: string,
+  data: string,
+  block = "latest",
+): Promise<unknown> => rpc("eth_call", [{ to, data }, block]);
 
 export async function getBlockNumber(rpc: Rpc): Promise<number> {
   const h = await rpc("eth_blockNumber", []);

@@ -4,6 +4,9 @@ import { type Tier, tierName } from "./ballot.ts";
 
 export const ON_BALLOT = "On the ballot: a round admin changes this on the round.";
 
+/** Why an initiative on the ballot can't get another address. */
+export const ON_BALLOT_ADDRESS = "On the ballot, an initiative's address can't change.";
+
 /** Why a ballot initiative's goal can't change any more (#149), or null: it settled (its
  * award is final) or was withdrawn. `standing` is the round's, in slot order; unknown
  * (null) stops nothing here (signing still waits for it). */

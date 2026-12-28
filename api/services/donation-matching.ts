@@ -51,7 +51,7 @@ export async function retryDonationMatches(db: Db, chain: Chain, initiativeId: s
         continue;
       }
       const v = await chain.verifyDonation(link.txHash, link.recipient);
-      await db.donations.record(initiativeId, link.txHash, v, "tx");
+      await db.donations.record(initiativeId, link.txHash, v, "tx", link.recipient);
       await matchDonation(db, link, v);
     } catch { /* Leave queued for a later ledger refresh. */ }
   }

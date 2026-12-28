@@ -115,6 +115,22 @@ export function overCapBy(r: RaiseFacts, totalUsd: number, addUsd: number): numb
   return Math.max(0, cents(totalUsd) + cents(addUsd) - cents(capOf(r))) / 100;
 }
 
+/** Why a raise can't go on the site as it is, or null when it can. One that closed for good
+ * can go back on it. */
+export function approvalError(
+  raise: RaiseFacts | null | undefined,
+  goalUsd: number,
+  now: number,
+): string | null {
+  if (!raise) return "This raise has no goals or closing time.";
+  if (raise.final) return null;
+  const bad = marksError(raise.marks);
+  if (bad) return bad;
+  if (goalUsd !== capOf(raise)) return "The goal must be the highest mark.";
+  if (raise.closesAt <= now) return "Its closing time has passed. Set a later one first.";
+  return null;
+}
+
 /** Why these marks can't be a raise's, or null when they can. */
 export function marksError(marks: RaiseMark[]): string | null {
   if (marks.length < 2 || marks.length > 6) return "A raise has 2 to 6 marks.";

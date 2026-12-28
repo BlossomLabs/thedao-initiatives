@@ -87,6 +87,7 @@ const todo: AdminTodo = {
   held: [],
   unanswered: [],
   reported: [],
+  raises: [],
   weekAgo: 0,
   index: rows.map(({ initiative: r }) => ({
     id: r.id,
@@ -163,6 +164,21 @@ it("submissions come first, oldest first, approved from the row; untagged ones s
   expect(approve[0]).toBeDisabled();
   expect(screen.getByText(/Add at least one category to approve\. Open the row/))
     .toBeInTheDocument();
+});
+
+it("a raise that waits for its Safe can't be approved from the row, which says why", async () => {
+  const raise = row("6", { title: "Named Safe", status: "pending", categories: ["tooling"] });
+  vi.mocked(api).mockImplementation(
+    answer(rows, { ...todo, submissions: [{ ...todoRow(raise), needsSafe: true }] }),
+  );
+  mount();
+  const section = await screen.findByRole("region", { name: "Submissions to approve" });
+  expect(within(section).getByRole("button", { name: "Approve" })).toBeDisabled();
+  expect(within(section).queryByRole("button", { name: /Deploy/ })).toBeNull();
+  expect(within(section).getByRole("link", { name: "Confirm its Safe" })).toHaveAttribute(
+    "href",
+    `/admin/initiatives/${raise.initiative.slug}`,
+  );
 });
 
 it("empty queues say so", async () => {
@@ -459,4 +475,37 @@ it("with no round deployed: neither the card nor the line", async () => {
   await screen.findByText("4 initiatives");
   expect(screen.queryByText(/Waiting for a round admin/)).toBeNull();
   expect(screen.queryByText(/ready for the ballot/)).toBeNull();
+});
+
+it("a raise to confirm or to close comes first, and goes with the last one", async () => {
+  const raise = {
+    id: "9",
+    slug: "example-raise",
+    title: "Example raise",
+    kind: "confirm" as const,
+    totalUsd: 1_100_000,
+    pledgedUsd: 900_000,
+    donatedUsd: 200_000,
+    possibleDoubles: [],
+    minimumUsd: 1_000_000,
+    minimumConfirmed: false,
+    state: "open" as const,
+  };
+  const late = { ...raise, id: "8", title: "Late raise", kind: "close" as const };
+  vi.mocked(api).mockImplementation(
+    answer(rows, { ...todo, raises: [raise, { ...late, state: "closing" }] }) as never,
+  );
+  const { unmount } = mount();
+  const card = within(await screen.findByRole("region", { name: "Raises" }));
+  expect(card.getByText("Example raise passed $1,000,000")).toBeInTheDocument();
+  expect(card.getByText("Late raise has closed")).toBeInTheDocument();
+  expect(card.getAllByText("$1,100,000")).toHaveLength(2);
+  expect(card.getByRole("button", { name: "Confirm $1M was reached" })).toBeEnabled();
+  expect(card.getByRole("button", { name: "Close the raise" })).toBeEnabled();
+  expect(screen.getAllByRole("region")[0]).toHaveAccessibleName("Raises");
+  unmount();
+  vi.mocked(api).mockImplementation(answer() as never);
+  mount();
+  await screen.findByText("Older submission");
+  expect(screen.queryByRole("region", { name: "Raises" })).toBeNull();
 });

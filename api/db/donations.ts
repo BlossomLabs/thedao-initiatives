@@ -1,5 +1,6 @@
 import { collect, K, type ReadOptions } from "./keys.ts";
-import type { Donation, DonationStatus } from "./types.ts";
+import type { Donation, DonationStatus, Initiative } from "./types.ts";
+import { HttpError } from "../lib/errors.ts";
 import type { Credit, Verification } from "../chain/verify.ts";
 import { donationDetail } from "../lib/donation-detail.ts";
 import { donationRetryDelay, UNKNOWN_DONATION_MAX_AGE_SECS } from "../lib/donation-retry.ts";
@@ -13,12 +14,15 @@ export function donationsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions 
    * confirmed = verified transfer to the RFP's Safe; failed = rejected or an expired unknown hash;
    * pending = in the mempool, too shallow, or unpriceable right now.
    * Idempotent: an already-confirmed row is never touched.
+   * `safe`: the one `v` was checked against. 409, with nothing written, once the initiative
+   * has another.
    */
   async function record(
     rfpId: string,
     txHash: string,
     v: Verification,
     source: Donation["source"] = "tx",
+    safe?: string,
   ): Promise<[Donation, DonationStatus | "already-confirmed"]> {
     const tx = txHash.toLowerCase();
     /** Each other token this transaction donated, as a confirmed row of its own. */
@@ -47,7 +51,13 @@ export function donationsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions 
       ? "failed"
       : "pending";
     for (let i = 0; i < 5; i++) {
-      const cur = await kv.get<Donation>(K.donation(rfpId, tx));
+      const [cur, initiative] = await kv.getMany<[Donation, Initiative]>([
+        K.donation(rfpId, tx),
+        K.initiative(rfpId),
+      ]);
+      if (
+        safe !== undefined && initiative.value?.safeAddress.toLowerCase() !== safe.toLowerCase()
+      ) throw new HttpError(409, "This initiative's Safe changed. Try again.");
       // A swap credited as a donation before swaps were told apart: the one way out.
       if (cur.value?.status === "confirmed" && !v.swap) {
         if (v.ok) await addParts(cur.value, [v, ...parts]);
@@ -93,6 +103,7 @@ export function donationsRepo(kv: Deno.Kv, now: () => number, read: ReadOptions 
         retryAfter: status === "pending" ? t + donationRetryDelay(retryAttempts) : undefined,
       };
       const op = kv.atomic().check(cur);
+      if (safe !== undefined) op.check(initiative);
       if (status === "swap" && cur.value?.status === "confirmed") {
         // A swap credits nothing: its other tokens' rows go with it.
         for await (const e of kv.list({ prefix: K.donation(rfpId, tx) })) {

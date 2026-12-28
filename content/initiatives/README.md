@@ -146,7 +146,8 @@ Its answer.
 - `marks` are 2 to 6 amounts, lowest first: the first is the minimum, the last is
   the maximum and the goal. There is no `goal` key.
 - `marks`, `closes`, `safe`, `slug` and `categories` are read only when the file
-  creates the raise. `safe` only fills in the admin form. Later syncs change the
+  creates the raise. `safe` only fills in the admin form, and a later sync corrects it
+  until the raise has a Safe or is no longer pending. Later syncs change the
   title, `summary`, the text, `draft`, the notes, `forum`, `pin`, `videos` and
   `video_thumbnail`. Leaving out `pin`, `videos` or `video_thumbnail` keeps what is
   set on the site; leaving out `forum` clears it.

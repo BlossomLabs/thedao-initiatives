@@ -22,8 +22,16 @@ import {
 } from "../services/goal-requests.ts";
 import { auditContext, auditedItem, recordAudit } from "../services/audit.ts";
 import { briefFor, rewriteBriefSoon, writeBrief } from "../services/vote-briefs.ts";
+import {
+  assertSafeStands,
+  CONFIRM_FIRST,
+  confirmedSafe,
+  needsSafe,
+  readSigners,
+  sameSafe,
+} from "../services/existing-safe.ts";
 import { AiError } from "../services/ai.ts";
-import { INITIATIVE_CHANGED } from "../lib/initiative-identity.ts";
+import { initiativeOr404 as findInitiative } from "../lib/initiative-identity.ts";
 import { assertFields, formBody, jsonBody, s } from "../lib/body.ts";
 import { assertRecentAuth, requireAdmin, requireRecentAuth } from "../middleware/auth.ts";
 import { clearSessionCookie } from "../lib/session-cookie.ts";
@@ -36,6 +44,7 @@ import {
   cardInitiative,
   donationJson,
   ipfsUrl,
+  raiseJson,
   revisionMeta,
 } from "../lib/json.ts";
 import { capped, DOMAIN_RE, parseGoal, TX_HASH_RE, validateHttpsLink } from "../lib/validate.ts";
@@ -64,6 +73,15 @@ import {
   voteSettingKey,
 } from "../services/vote-active.ts";
 import { adminBatch } from "../../shared/vote/admin-batch.ts";
+import {
+  approvalError,
+  minimumOf,
+  needsConfirming,
+  raiseState,
+  takesMoney,
+} from "../../shared/raise.ts";
+import { possibleDoubles } from "../services/raise-money.ts";
+import { isPrivate, previewLock } from "../lib/preview-lock.ts";
 import { tierName } from "../../shared/vote/ballot.ts";
 import type { VoteRound } from "../services/vote-chain.ts";
 import type { VoteReplay } from "./vote.ts";
@@ -121,6 +139,7 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
   const pledges = adminPledges(deps);
   const requests = pledgeRequests(deps);
   const queue = roundAdminQueue(deps);
+  const lock = previewLock(deps);
   r.use("*", requireAdmin);
   r.route("/vote-round/corrections", voteCorrectionRoutes(deps, voteReplay));
 
@@ -146,17 +165,8 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
     return c.json({ ok: true });
   });
 
-  /** Admin routes address an initiative by slug (the URL) or by id (older links). */
-  const initiativeOr404 = async (idOrSlug: string, mutation = false): Promise<Initiative> => {
-    const byId = await db.initiatives.get(idOrSlug);
-    if (byId) return byId;
-    const initiative = await db.initiatives.bySlug(idOrSlug);
-    if (mutation && await db.initiatives.isReusedSlug(idOrSlug)) {
-      throw new HttpError(409, INITIATIVE_CHANGED);
-    }
-    if (!initiative) throw new HttpError(404, "not found");
-    return initiative;
-  };
+  const initiativeOr404 = (idOrSlug: string, mutation = false) =>
+    findInitiative(db, idOrSlug, mutation);
   /** Vote-eligibility settings (flag, floor, cap, deadline to qualify): no deploy needed to
    * change them. */
   r.get("/vote-settings", async (c) => c.json(await voteSettings(deps)));
@@ -757,6 +767,7 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
     const todoRow = (x: CardRow) => ({
       ...cardInitiative(x),
       pendingRevision: x.pendingRevision ?? null,
+      ...(needsSafe(x) ? { needsSafe: true } : {}),
     });
     const weekAgo = deps.now() - 7 * 86400;
     return c.json({
@@ -766,6 +777,7 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
       held: queues.held.map(comment),
       unanswered: queues.unanswered.map(comment),
       reported: queues.reported.map(comment),
+      raises: await raisesTodo(approved),
       weekAgo,
       // For the "Open an initiative" search: every row, newest first within each status.
       index: all.map((x) => ({
@@ -782,6 +794,46 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
       },
     });
   });
+
+  /** Raises waiting for an admin to confirm their minimum or to close them, from the stored
+   * balances: the total is counted again before either is done. */
+  async function raisesTodo(approved: CardRow[]) {
+    const open = approved.filter((x) => x.raise && !x.raise.final);
+    if (!open.length) return [];
+    const summaries = await db.cards.summaries(open.map((x) => x.id));
+    const rows = await Promise.all(open.map(async (x, i) => {
+      const { pledges: rows, donatedUsd } = summaries[i];
+      const sumOf = (status: PledgeStatus) =>
+        rows.filter((p) => p.status === status).reduce((n, p) => n + p.amountUsd, 0);
+      const { total, pledged, donated } = await deps.funding.summaryOf(x, {
+        pledged: sumOf("pledged"),
+        received: sumOf("received"),
+        ledger: donatedUsd,
+      });
+      const raise = x.raise!;
+      const state = raiseState(raise, total, deps.now());
+      const confirm = state !== "closing" && needsConfirming(raise, total);
+      if (!confirm && takesMoney(state)) return null;
+      return {
+        id: x.id,
+        slug: x.slug,
+        title: x.title,
+        kind: confirm ? "confirm" as const : "close" as const,
+        totalUsd: total,
+        pledgedUsd: pledged,
+        donatedUsd: donated,
+        possibleDoubles: possibleDoubles(
+          rows,
+          await db.donations.list(x.id, false),
+          (await deps.funding.balances(x.safeAddress))?.holdings,
+        ),
+        minimumUsd: minimumOf(raise),
+        minimumConfirmed: raise.minimumReachedAt !== null,
+        state,
+      };
+    }));
+    return rows.filter((x) => x !== null);
+  }
 
   /** The services an admin checks now and then: snapshots only, never a chain call. */
   r.get("/status", async (c) => {
@@ -999,6 +1051,7 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
     const funded = voteAward
       ? applyAward(await awardContext(deps, round.manifest), initiative, read)
       : null;
+    const donations = await db.donations.list(initiative.id, false);
     return c.json({
       initiative: adminInitiative(
         initiative,
@@ -1014,9 +1067,7 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
       ...(voteClosed ? { voteClosed: true } : {}),
       ...(funded ? { voteAward: funded.voteAward, extraUsd: funded.extra } : {}),
       goalRequest: goalRequestJson(settled.request),
-      donations: (await db.donations.list(initiative.id, false)).map((d) =>
-        donationJson(d, decimalsOf)
-      ),
+      donations: donations.map((d) => donationJson(d, decimalsOf)),
       safeSync: initiative.safeAddress ? await db.meta.safeSync(initiative.id) : null,
       signers: {
         ok: signersOk,
@@ -1024,6 +1075,19 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
         list: config.operationalSigners,
         threshold: SAFE_THRESHOLD,
       },
+      // The existing Safe an admin chose, and the one a raise's file proposes (it only fills
+      // in the form): in no other answer.
+      safe: initiative.safe ?? null,
+      proposedSafe: initiative.raise?.proposedSafe ?? "",
+      raise: raiseJson(initiative, read.total, deps.now()),
+      possibleDoubles: initiative.raise
+        ? possibleDoubles(
+          pledgeRows,
+          donations,
+          (await deps.funding.balances(initiative.safeAddress))?.holdings,
+        )
+        : [],
+      previewPassword: isPrivate(initiative) ? await lock.status(initiative.id) : null,
     });
   });
 
@@ -1236,25 +1300,62 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
     archive: "archived",
     unarchive: "approved",
   };
-  async function applyStatus(initiative: Initiative, action: string): Promise<Initiative> {
+  /** `signers`: the ones an admin saw its existing Safe has now, for a restore. */
+  async function applyStatus(
+    initiative: Initiative,
+    action: string,
+    signers?: ReturnType<typeof readSigners>,
+  ): Promise<Initiative> {
     if (!Object.hasOwn(STATUS_ACTIONS, action)) throw new HttpError(400, "bad action");
     const status = STATUS_ACTIONS[action];
     if (status !== "approved") return await db.initiatives.update(initiative.id, { status });
-    // Deploy first, approve second: a live initiative always has its Safe.
+    // The Safe first, approval second: a live initiative always has its Safe.
+    if (needsSafe(initiative)) throw new HttpError(409, CONFIRM_FIRST);
     if (!initiative.safeAddress) {
-      throw new HttpError(400, "Deploy the Safe first; approval needs a deployed, verified Safe.");
+      throw new HttpError(400, "Deploy or choose the Safe first; approval needs a verified Safe.");
     }
     if (!categoriesOf(initiative).length) {
       throw new HttpError(400, "Add at least one category to approve.");
     }
-    return await db.initiatives.unarchive(initiative.id);
+    // A raise goes up with goals and a closing time that can still be kept.
+    const assertRaise = (x: Initiative) => {
+      const problem = x.type === "raise" ? approvalError(x.raise, x.goalUsd, deps.now()) : null;
+      if (problem) throw new HttpError(409, problem);
+    };
+    assertRaise(initiative);
+    // Approved before: its Safe was already good, and its signers may have changed since.
+    const back = (x: Initiative) => x.status === "archived" && Boolean(x.approvedAt);
+    let safe: Initiative["safe"] | null = null;
+    if (action === "unarchive" && back(initiative)) {
+      safe = await confirmedSafe(chain, initiative, signers);
+    } else await assertSafeStands(chain, initiative);
+    return await db.initiatives.unarchive(initiative.id, (current) => {
+      assertRaise(current);
+      if (!sameSafe(current, initiative)) {
+        throw new HttpError(409, "The Safe was changed meanwhile. Look at it, then approve again.");
+      }
+      if (safe && !back(current)) {
+        throw new HttpError(409, "Its status was changed meanwhile. Reload the page.");
+      }
+    }, safe ?? undefined);
   }
 
   r.post("/initiatives/:id/status", requireRecentAuth(deps.now), async (c) => {
     const initiative = await initiativeOr404(c.req.param("id"), true);
-    const action = s((await jsonBody(c, ["action"])).action, 20);
+    const body = await jsonBody(c, ["action", "signers"]);
+    const action = s(body.action, 20);
     auditContext(c, { target: initiative.id, detail: action });
-    const next = await applyStatus(initiative, action);
+    let signers;
+    if (body.signers !== undefined) {
+      if (action !== "unarchive") {
+        throw new HttpError(400, "Signers are only confirmed for an archived initiative.");
+      }
+      assertFields((body.signers ?? {}) as object, ["threshold", "owners"], "signers.");
+      signers = readSigners(body.signers);
+    }
+    const next = await applyStatus(initiative, action, signers);
+    // Restored with other signers than it had: the log says which ones were confirmed.
+    if (signers && next.safe && !sameSafe(initiative, next)) auditContext(c, { safe: next.safe });
     // Approved: the model writes its vote card's bullets. (A bulk approve leaves that to
     // the page, one request per initiative.)
     if (action === "approve") rewriteBriefSoon(deps, next);
@@ -1594,11 +1695,8 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
       amountUsd: patch.amountUsd,
       status: status as PledgeStatus | undefined,
     });
-    if (Object.keys(patch).length) next = await db.pledges.update(initiative.id, pid, patch);
-    if (status !== undefined) {
-      await db.pledges.setStatus(initiative.id, pid, status as PledgeStatus);
-      next = await db.pledges.get(initiative.id, pid);
-    }
+    const change = { ...patch, ...(status ? { status: status as PledgeStatus } : {}) };
+    if (Object.keys(change).length) next = await db.pledges.update(initiative.id, pid, change);
     return c.json({ ok: true, pledge: adminPledgeJson(config, next!) });
   });
 
@@ -1720,23 +1818,29 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
       throw new HttpError(503, "chain unavailable or no Safe");
     }
     const v = await chain.verifyDonation(tx, initiative.safeAddress);
-    if (v.found && !v.pending) await db.donations.record(initiative.id, tx, v, "tx");
+    if (v.found && !v.pending) {
+      await db.donations.record(initiative.id, tx, v, "tx", initiative.safeAddress);
+    }
     return c.json({ verification: v });
   });
 
   r.post("/initiatives/:id/sync-donations", async (c) => {
     await jsonBody(c, []);
     const initiative = await initiativeOr404(c.req.param("id"), true);
-    if (!initiative.safeAddress) throw new HttpError(400, "no Safe deployed");
+    if (!initiative.safeAddress) throw new HttpError(400, "no Safe yet");
     if (!(await db.rateLimit("safesync:" + initiative.id, 1, 60))) {
       throw new HttpError(429, "synced less than a minute ago");
     }
     return c.json({ safeSync: await refreshLedger(deps, initiative, true) });
   });
 
+  const USES_EXISTING = "This initiative uses an existing Safe: there is none to deploy.";
+
   /** What the admin's wallet sends to deploy this initiative's Safe, and where it lands. */
   r.get("/initiatives/:id/safe-deploy-params", async (c) => {
     const initiative = await initiativeOr404(c.req.param("id"), true);
+    if (initiative.safe) return c.json({ enabled: false, reason: USES_EXISTING });
+    if (needsSafe(initiative)) return c.json({ enabled: false, reason: CONFIRM_FIRST });
     const [ok, why] = signersConfigured(config.operationalSigners);
     if (!ok) return c.json({ enabled: false, reason: why }, 503);
     const key = initiative.safeDeploymentKey ?? initiative.slug;
@@ -1767,6 +1871,8 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
   r.post("/initiatives/:id/safe-confirm", requireRecentAuth(deps.now), async (c) => {
     await jsonBody(c, []);
     const initiative = await initiativeOr404(c.req.param("id"), true);
+    if (initiative.safe) return c.json({ status: "error", detail: USES_EXISTING }, 409);
+    if (needsSafe(initiative)) return c.json({ status: "error", detail: CONFIRM_FIRST }, 409);
     if (initiative.safeAddress) {
       return c.json({ status: "ok", address: initiative.safeAddress, detail: "verified earlier" });
     }
@@ -1791,7 +1897,10 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
         detail: `that Safe is already assigned to another initiative (${other.slug})`,
       }, 409);
     }
-    await db.initiatives.update(initiative.id, { safeAddress: address });
+    await db.initiatives.update(initiative.id, { safeAddress: address }, (current) => {
+      // Another admin chose an existing Safe meanwhile.
+      if (current.safe) throw new HttpError(409, USES_EXISTING);
+    });
     return c.json({ status: "ok", address, detail });
   });
 

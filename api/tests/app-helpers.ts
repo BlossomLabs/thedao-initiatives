@@ -29,6 +29,7 @@ import {
 } from "viem";
 import { predictSafeAddress } from "../chain/safe.ts";
 import { chainlinkRound, SIGNERS, word } from "./helpers.ts";
+import { answerSafe, creationLogs, type FakeSafe } from "./safe-chain.ts";
 import { createMaintenance } from "../services/maintenance.ts";
 import { createAdmins } from "../services/admins.ts";
 
@@ -68,6 +69,8 @@ export interface ChainScript {
   code: Record<string, string>;
   /** Every Safe answers getThreshold() with the wrong number. */
   brokenSafe: boolean;
+  /** lowercase address -> an existing Safe there, not one the site deployed. */
+  safes: Record<string, FakeSafe>;
   /** Event logs eth_getLogs filters (blockNumber and transactionHash as hex). */
   logs: {
     address: string;
@@ -128,6 +131,9 @@ export function scriptedRpc(script: ChainScript, now: () => number) {
   const handle = (method: string, params: unknown[]): Promise<unknown> => {
     script.calls.push(method);
     const p0 = params[0] as { to?: string; data?: string } | string;
+    const safe = script.safes[String(typeof p0 === "string" ? p0 : p0?.to).toLowerCase()];
+    const answer = safe && answerSafe(safe, method, params);
+    if (answer !== undefined) return Promise.resolve(answer);
     switch (method) {
       case "eth_getBalance":
         return Promise.resolve(
@@ -160,7 +166,8 @@ export function scriptedRpc(script: ChainScript, now: () => number) {
         if (to - from + 1 > script.maxLogSpan) throw new Error("range too large");
         const lower = (v: string | string[]) => [v].flat().map((x) => x.toLowerCase());
         const addrs = lower(f.address);
-        return Promise.resolve(script.logs.filter((log) => {
+        const created = Object.entries(script.safes).flatMap(([a, x]) => creationLogs(x, a));
+        return Promise.resolve([...script.logs, ...created].filter((log) => {
           const b = Number(log.blockNumber);
           return b >= from && b <= to && addrs.includes(log.address.toLowerCase()) &&
             f.topics.every((t, i) => t === null || lower(t).includes(log.topics[i]?.toLowerCase()));
@@ -303,6 +310,7 @@ export async function harness(opts: HarnessOptions = {}): Promise<Harness> {
     calls: [],
     code: {},
     brokenSafe: false,
+    safes: {},
     logs: [],
     maxLogSpan: Infinity,
     deployedAt: {},

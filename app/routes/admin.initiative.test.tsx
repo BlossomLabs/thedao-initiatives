@@ -16,8 +16,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendTransaction, waitForTransactionReceipt } from "wagmi/actions";
 import { structuredRow } from "../../test/fixtures";
 import type { AdminInitiativePage } from "~/lib/api-types";
-import { api } from "~/lib/api";
+import { api, ApiError } from "~/lib/api";
 import ManageInitiative from "./admin.initiative";
+import { raisePage } from "~/components/admin/raise/fixtures";
 import { primeRound } from "~/lib/vote-round";
 import { NO_ROUND } from "../../shared/vote/manifest";
 
@@ -190,6 +191,21 @@ it("without a wallet, an initiative with no Safe cannot be approved from here", 
   expect(indexOf("/status")).toBe(-1);
 });
 
+it("a raise that names a Safe can't be approved until one is confirmed", async () => {
+  current = { ...page({}), proposedSafe: SAFE };
+  renderPage();
+  expect(await screen.findByRole("button", { name: "Approve" })).toBeDisabled();
+  expect(screen.getByText("Confirm its Safe to approve.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Deploy/ })).toBeNull();
+});
+
+it("once its Safe is confirmed, the same raise can be approved", async () => {
+  current = { ...page({ safeAddress: SAFE }), proposedSafe: SAFE };
+  renderPage();
+  expect(await screen.findByRole("button", { name: "Approve" })).toBeEnabled();
+  expect(screen.queryByText("Confirm its Safe to approve.")).toBeNull();
+});
+
 it("has no editor: the text is edited on the edit page, while it is open for edits", async () => {
   renderPage();
   const edit = await screen.findByRole("link", { name: "Edit initiative" });
@@ -225,6 +241,52 @@ it("an archived initiative offers no edit link", async () => {
   await screen.findByRole("button", { name: "Re-approve" });
   expect(screen.queryByRole("link", { name: "Edit initiative" })).toBeNull();
   expect(screen.getByText(/closed for edits while it is archived/)).toBeInTheDocument();
+});
+
+it("an archived initiative whose Safe changed its signers comes back once they are confirmed", async () => {
+  current = page({ status: "archived", approvedAt: 1, safeAddress: SAFE });
+  const now = (threshold: number) => ({ version: "1.5.0", threshold, owners: SIGNERS });
+  const sent: unknown[] = [];
+  let onChain = now(4);
+  const answers = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation((path, opts) => {
+    if (!String(path).endsWith("/status")) return answers(path, opts);
+    const { signers } = opts!.json as { signers?: { threshold: number } };
+    sent.push(opts!.json);
+    return signers?.threshold === onChain.threshold
+      ? answers(path, opts)
+      : Promise.reject(new ApiError(409, "Other signers now.", { safe: onChain }));
+  });
+  renderPage();
+  const confirm = "Confirm these signers and re-approve";
+  const again = await screen.findByRole("button", { name: "Re-approve" });
+  expect(screen.queryByRole("button", { name: confirm })).toBeNull();
+  fireEvent.click(again);
+  expect(await screen.findByText("Other signers now.")).toBeInTheDocument();
+  expect(screen.getByText("4 of 5")).toBeInTheDocument();
+  const list = screen.getByRole("list", { name: "Signers now" });
+  for (const s of SIGNERS) expect(within(list).getByText(s)).toBeInTheDocument();
+
+  // Changed again meanwhile: the new ones are shown, to be confirmed in turn.
+  onChain = now(5);
+  fireEvent.click(screen.getByRole("button", { name: confirm }));
+  expect(await screen.findByText("5 of 5")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: confirm }));
+  await screen.findByRole("button", { name: "Archive" });
+  expect(screen.queryByRole("button", { name: confirm })).toBeNull();
+  expect(sent).toEqual([
+    { action: "unarchive", signers: undefined },
+    { action: "unarchive", signers: { threshold: 4, owners: SIGNERS } },
+    { action: "unarchive", signers: { threshold: 5, owners: SIGNERS } },
+  ]);
+});
+
+it("the public page is a click away from Approve, at its own address", async () => {
+  current = raisePage({}, { status: "pending", safeAddress: SAFE });
+  renderPage();
+  const approve = await screen.findByRole("button", { name: "Approve" });
+  expect(within(approve.parentElement!).getByRole("link", { name: "Public page" }))
+    .toHaveAttribute("href", "/example-raise");
 });
 
 it("settings: only the changed field is sent", async () => {
@@ -631,4 +693,35 @@ it("a failed goal-change Discard says why (#149)", async () => {
   renderPage();
   fireEvent.click(await screen.findByRole("button", { name: "Discard the goal change" }));
   expect(await screen.findByText(/Couldn't reach the server\./)).toBeInTheDocument();
+});
+
+describe("a raise", () => {
+  it("can't be approved with a past closing time, and says so; its cards are there", async () => {
+    current = raisePage({ closesAt: 5 }, { status: "pending", safeAddress: SAFE }, {
+      previewPassword: { set: false, setAt: null },
+    });
+    renderPage();
+    const approve = await screen.findByRole("button", { name: "Approve" });
+    expect(approve).toBeDisabled();
+    expect(screen.getByText("Its closing time has passed. Set a later one first."))
+      .toBeInTheDocument();
+    for (const name of ["Raise", "Preview password", "Address"]) {
+      expect(screen.getByText(name, { selector: ".k" })).toBeInTheDocument();
+    }
+  });
+
+  it("approved: no preview password, and never called funded", async () => {
+    current = raisePage({ minimumReachedAt: 5, topMark: 2, state: "full" });
+    current.summary.total = 9_000_000;
+    renderPage();
+    await screen.findByText("Raise", { selector: ".k" });
+    expect(screen.queryByText("Preview password")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/funded/i);
+  });
+
+  it("other types get the address card only", async () => {
+    renderPage();
+    await screen.findByText("Address", { selector: ".k" });
+    expect(screen.queryByText("Raise", { selector: ".k" })).toBeNull();
+  });
 });

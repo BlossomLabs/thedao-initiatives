@@ -168,7 +168,7 @@ export async function scanDonations(
             getBlockNumber,
           });
           if (v.found) {
-            await deps.db.donations.record(initiative.id, txHash, v, "tx");
+            await deps.db.donations.record(initiative.id, txHash, v, "tx", initiative.safeAddress);
             touched.add(initiative.id);
             state.credited++;
           }

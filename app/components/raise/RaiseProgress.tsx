@@ -22,6 +22,10 @@ import { useGoalCelebration } from "./useGoalCelebration";
 
 const DAY_SECS = 86_400;
 
+const TOTAL_LINE = "m-0 mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 font-inter-tight";
+const TOTAL =
+  "text-[54px] font-bold leading-[1.05] tracking-[-.02em] max-[600px]:text-[42px] max-[360px]:text-[36px]";
+
 /** Whole days in words while a day or more is left, then "5h 12m", "12m 05s". */
 function TimeLeft({ to }: { to: number }) {
   const secs = to - Math.floor(useNow() / 1000);
@@ -58,7 +62,7 @@ export default function RaiseProgress(
     id: string;
     raise: PageRaise;
     summary: Summary;
-    /** Only an approved raise celebrates; an archived one has no closing time ahead. */
+    /** Only an approved raise celebrates; an archived one without a result shows its total. */
     status: Initiative["status"];
   },
 ) {
@@ -85,13 +89,28 @@ export default function RaiseProgress(
     : state === "missed"
     ? `This raise closed under ${shortMark(minimumOf(raise))}. No pledge comes due.`
     : null;
+  if (status === "archived" && !final) {
+    return (
+      <section
+        aria-label="Progress"
+        className="panel px-7 py-[26px] max-[600px]:px-[22px] max-[600px]:py-5"
+      >
+        <p className={cn(TOTAL_LINE, "mb-0")}>
+          <strong className={TOTAL}>
+            <Money value={shownUsd(total)} />
+          </strong>{" "}
+          <span className="text-[17px] text-white/88">raised</span>
+        </p>
+      </section>
+    );
+  }
   return (
     <section
       aria-label="Progress"
       className="panel px-7 py-[26px] max-[600px]:px-[22px] max-[600px]:py-5"
     >
-      <p className="m-0 mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 font-inter-tight">
-        <strong className="text-[54px] font-bold leading-[1.05] tracking-[-.02em] max-[600px]:text-[42px] max-[360px]:text-[36px]">
+      <p className={TOTAL_LINE}>
+        <strong className={TOTAL}>
           <Money value={shownUsd(total)} />
         </strong>{" "}
         <span className="text-[17px] text-white/88">
@@ -129,7 +148,7 @@ export default function RaiseProgress(
             <Fact label="Donated" value={<Money value={shownUsd(summary.donated)} />} />
           </>
         )}
-        {running && status === "archived" ? null : takesMoney(state)
+        {takesMoney(state)
           ? (
             <Fact
               label="Closes in"

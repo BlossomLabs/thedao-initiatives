@@ -65,7 +65,7 @@ const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export function slugError(slug: string): string | null {
   if (!SLUG.test(slug)) return "use small letters, digits and single hyphens";
   if (slug.length < 3 || slug.length > 40) return "use 3 to 40 characters";
-  if (RESERVED_SLUGS.has(slug)) return `"${slug}" is reserved by the site`;
+  if (RESERVED_SLUGS.has(slug)) return `"${slug}" isn't available`;
   return null;
 }
 

@@ -1,7 +1,7 @@
 import { collect, K, type ReadOptions } from "./keys.ts";
 import { slugError } from "../../shared/initiative-path.ts";
 import { TYPE_LABEL } from "../../shared/initiative-type.ts";
-import type { Initiative, InitiativeStatus, Revision, RevisionSource } from "./types.ts";
+import type { Initiative, InitiativeStatus, Pledge, Revision, RevisionSource } from "./types.ts";
 import { newId } from "../lib/ids.ts";
 import { HttpError } from "../lib/errors.ts";
 import { slugify } from "../lib/slug.ts";
@@ -10,6 +10,7 @@ import { roundOf, type VoteRoundSetting, voteSettingKey } from "../services/vote
 import { isStructured, sameStructured } from "../../shared/draft/mod.ts";
 import { sameRaiseBody } from "../../shared/raise-body.ts";
 import { type Raise, reachedMark } from "../../shared/raise.ts";
+import { DatasetAbort, stageDataset } from "./dataset.ts";
 
 /** Longer than any stored slug (a title's, a file name's, an archive's), and well inside
  * what a KV key can hold: such a name is never looked up. */
@@ -101,6 +102,37 @@ export function cardRow(r: Initiative): CardRow {
 export const STATUS_INDEX_MARK = "rfp_by_status";
 // 2: cards carry recipientTeam; 3: and vote affiliations; 4: and pendingRevision; 5: and raise
 const STATUS_INDEX_VERSION = 5;
+
+export type RaiseRow = Initiative & { raise: Raise };
+export interface RaiseChange {
+  raise: Raise;
+  goalUsd?: number;
+  /** Every pledge still open becomes withdrawn, in the same write. */
+  withdrawPledges?: boolean;
+}
+/** What a raise's total was counted from: read before it. */
+export interface RaiseCount {
+  version: string | null;
+  row: Initiative;
+}
+
+/** Pledges per commit, under Deno KV's limits on one (800 KB, and 80 KB of keys). */
+function pledgeBatches(pledges: Pledge[]): Pledge[][] {
+  const batches: Pledge[][] = [];
+  let bytes = 0;
+  for (const p of pledges) {
+    const size = new TextEncoder().encode(JSON.stringify(p)).length + 1024;
+    const batch = batches.at(-1);
+    if (batch && batch.length < 500 && bytes + size <= 700_000) {
+      batch.push(p);
+      bytes += size;
+    } else {
+      batches.push([p]);
+      bytes = size;
+    }
+  }
+  return batches;
+}
 
 export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOptions = undefined) {
   /** Every row write also writes its card under its status, off the old status when it moved. */
@@ -362,12 +394,18 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
 
   /** Restore with a freshly allocated title slug; archive URLs remain aliases.
    * Unlike submission, restoring never displaces another archived proposal. A row with an
-   * address of its own keeps it. */
-  async function unarchive(id: string): Promise<Initiative> {
+   * address of its own keeps it. `allow` as in update(). `safe`: the signers its Safe has now,
+   * confirmed by an admin; the Safe itself stays. */
+  async function unarchive(
+    id: string,
+    allow?: (current: Initiative) => void,
+    safe?: Initiative["safe"],
+  ): Promise<Initiative> {
     for (let retry = 0; retry < 8; retry++) {
       const cur = await kv.get<Initiative>(K.initiative(id));
       if (!cur.value) throw new Error("rfp not found");
       const old = cur.value;
+      allow?.(old);
       // Approving a pending row or repeating the action keeps its URL. Read
       // status inside this transaction so a concurrent archive gets retried.
       const base = old.status === "archived" && !old.rootPath ? slugify(old.title) : old.slug;
@@ -383,6 +421,7 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
         slug,
         status: "approved",
         approvedAt: old.approvedAt ?? now(),
+        ...(safe ? { safe } : {}),
         ...(old.type === "raise" && !old.approvedAt
           ? { approvedRevision: Math.max(1, old.revision ?? 0) }
           : {}),
@@ -532,6 +571,49 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
     throw new Error("update conflict");
   }
 
+  /**
+   * Give a pending initiative an existing Safe, checked by the caller, in place of the one it
+   * has, if any. In the same write (409 otherwise): it is still pending, no donation to it is
+   * recorded, and no other initiative has the address.
+   */
+  async function bindSafe(
+    id: string,
+    address: string,
+    safe: NonNullable<Initiative["safe"]>,
+  ): Promise<Initiative> {
+    const taken = (slug: string) =>
+      new HttpError(409, `Another initiative (${slug}) already uses this Safe.`);
+    for (let i = 0; i < 5; i++) {
+      // Every donation write changes the card version, so none lands unseen.
+      const [cur, index, version] = await Promise.all([
+        kv.get<Initiative>(K.initiative(id)),
+        kv.get<string>(K.initiativeBySafe(address)),
+        kv.get(K.cardVersion(id)),
+      ]);
+      const old = cur.value;
+      if (!old) throw new HttpError(404, "not found");
+      if (old.status !== "pending") {
+        throw new HttpError(409, "Only a pending initiative's Safe can be chosen.");
+      }
+      if ((await collect(kv.list({ prefix: K.donations(id) }, { limit: 1 }))).length) {
+        throw new HttpError(409, "This initiative has a recorded donation: its Safe stays.");
+      }
+      // bySafe also finds a row from before the index, and adds it there.
+      const holder = await bySafe(address);
+      if (holder && holder.id !== id) throw taken(holder.slug);
+      if (index.value && index.value !== id) throw taken(index.value);
+      const next: Initiative = { ...old, safeAddress: address, safe };
+      const op = kv.atomic().check(cur, index, version).set(K.initiative(id), next);
+      if (old.safeAddress && old.safeAddress.toLowerCase() !== address.toLowerCase()) {
+        op.delete(K.initiativeBySafe(old.safeAddress));
+      }
+      // How far the old Safe's transfers were read says nothing about this one's.
+      op.set(K.initiativeBySafe(address), id).delete(K.safeSync(id));
+      if ((await indexRow(op, old, next).commit()).ok) return next;
+    }
+    throw new HttpError(409, "This initiative is being changed. Try again.");
+  }
+
   /** Keep the highest mark a raise's total has reached, so a lower ETH price takes no goal
    * back: it only goes up, once the minimum is confirmed and until the raise is final.
    * Nothing is written when it stays the same. */
@@ -547,6 +629,96 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
       if ((await indexRow(op, cur.value, next).commit()).ok) return true;
     }
     throw new Error("update conflict");
+  }
+
+  /**
+   * Change a raise's settings or state. `change` sees the row the commit is checked against:
+   * it throws to refuse the write, and returns null when there is nothing to change. The same
+   * write can withdraw every open pledge.
+   *
+   * With `counted` (the row and the card version its total was worked out from) the write is
+   * refused, as null, when a pledge, a donation, the Safe or what was paid out changed since:
+   * count again.
+   */
+  async function changeRaise(
+    id: string,
+    change: (row: RaiseRow) => RaiseChange | null,
+    counted?: RaiseCount,
+  ): Promise<Initiative | null> {
+    const attempt = async (staged = false): Promise<Initiative | "stale" | "conflict"> => {
+      const [cur, version] = await Promise.all([
+        kv.get<Initiative>(K.initiative(id)),
+        kv.get<string>(K.cardVersion(id)),
+      ]);
+      const old = cur.value;
+      if (!old) throw new HttpError(404, "not found");
+      if (old.type !== "raise" || !old.raise) throw new HttpError(400, "Not a raise.");
+      if (
+        counted && (counted.version !== version.value ||
+          counted.row.safeAddress !== old.safeAddress ||
+          (counted.row.paidOutUsd ?? 0) !== (old.paidOutUsd ?? 0))
+      ) return "stale";
+      const done = change(old as RaiseRow);
+      if (!done) return old;
+      const { withdrawPledges, ...patch } = done;
+      const next: Initiative = { ...old, ...patch };
+      const op = kv.atomic().check(cur).set(K.initiative(id), next);
+      indexRow(op, old, next);
+      if (counted) op.check(version);
+      if (withdrawPledges) {
+        const open = (await collect(kv.list<Pledge>({ prefix: K.pledges(id) })))
+          .filter((p) => p.status === "pledged");
+        const batches = pledgeBatches(open);
+        // Too many for one commit: written to a copy of the data that is published at once.
+        if (batches.length > 1 && !staged) {
+          return await copied();
+        }
+        const withdraw = (to: Deno.AtomicOperation, batch: Pledge[]) => {
+          for (const p of batch) to.set(K.pledge(id, p.id), { ...p, status: "withdrawn" });
+        };
+        const last = batches.pop() ?? [];
+        for (const batch of batches) {
+          const part = kv.atomic();
+          withdraw(part, batch);
+          if (!(await part.commit()).ok) throw new Error("pledge write conflict");
+        }
+        withdraw(op, last);
+        op.set(K.cardVersion(id), crypto.randomUUID());
+      }
+      return (await op.commit()).ok ? next : "conflict";
+    };
+    /** The attempt on a copy, published only when it went through. */
+    const copied = async () => {
+      let refusal: unknown;
+      try {
+        return await stageDataset(
+          kv,
+          async () => {
+            const result = await attempt(true).catch((e) => {
+              refusal = e;
+              throw e;
+            });
+            if (typeof result === "string") throw new DatasetAbort(result);
+            return result;
+          },
+          [],
+          now,
+        );
+      } catch (e) {
+        if (e instanceof DatasetAbort) return e.result as "stale" | "conflict";
+        if (e === refusal || !(e instanceof HttpError)) throw e;
+        throw new HttpError(
+          409,
+          "Something else was saved while the raise was closing, so nothing changed. Try again.",
+        );
+      }
+    };
+    for (let i = 0; i < 5; i++) {
+      const result = await attempt();
+      if (result === "stale") return null;
+      if (result !== "conflict") return result;
+    }
+    throw new HttpError(409, "This raise is being changed. Try again.");
   }
 
   /** Whether an edit to this row waits for an admin; see writeRevision. */
@@ -812,11 +984,7 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
         );
       }
       const patch: Partial<Initiative> = {
-        ...(f.raise && existing.raise
-          ? { raise: { ...existing.raise, draft: f.raise.draft, notes: f.raise.notes } }
-          : keep
-          ? {}
-          : { goalUsd: f.goalUsd, type: f.type }),
+        ...(f.raise || keep ? {} : { goalUsd: f.goalUsd, type: f.type }),
         discourseUrl: f.discourseUrl,
         durationMonths: f.durationMonths,
         recipientTeam: f.recipientTeam,
@@ -829,6 +997,18 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
       if (f.videoThumbnail !== undefined) patch.videoThumbnail = f.videoThumbnail;
       if (f.affiliations !== undefined && !keep) patch.affiliations = f.affiliations;
       await update(existing.id, patch);
+      const file = f.raise;
+      if (file) {
+        await changeRaise(existing.id, ({ raise, status, safeAddress }) => ({
+          raise: {
+            ...raise,
+            draft: file.draft,
+            notes: file.notes,
+            // It fills in the admin form, until a Safe is chosen.
+            ...(status === "pending" && !safeAddress ? { proposedSafe: file.proposedSafe } : {}),
+          },
+        }));
+      }
       await revise(
         existing.id,
         f.raise
@@ -869,7 +1049,9 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
     list,
     cards,
     update,
+    bindSafe,
     raiseTopMark,
+    changeRaise,
     unarchive,
     setSlug,
     revise,

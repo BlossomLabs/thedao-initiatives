@@ -33,9 +33,15 @@ export interface Initiative {
   status: InitiativeStatus;
   type: InitiativeType;
   sortRank: number | null;
-  /** The donation Safe, set only once it is deployed and verified on-chain;
-   * approval requires it. "" until then. */
+  /** The donation Safe, set only once it is verified on-chain; approval requires it. ""
+   * until then. */
   safeAddress: string;
+  /** An existing Safe an admin chose, as it was on-chain then: owners checksummed, in the
+   * chain's order. `creationVerified`: the official factory created it and set it up
+   * with these signers, so its address commits to them, and its nonce was 0. What its signers
+   * did in it is theirs to answer for (chain/safe-facts.ts). Absent for a Safe the site
+   * deployed. Admin JSON only. */
+  safe?: { version: string; threshold: number; owners: string[]; creationVerified: boolean };
   /** USD already paid out of the Safe to the team (admin-entered), so
    * "raised" = balance + paid out does not drop after a milestone payment.
    * Rows written before it lack the key; readers treat it as 0. */

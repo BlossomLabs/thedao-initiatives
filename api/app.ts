@@ -21,6 +21,7 @@ import { commentRoutes } from "./routes/comments.ts";
 import { aiRoutes } from "./routes/ai.ts";
 import { supportRoutes } from "./routes/support.ts";
 import { adminRoutes } from "./routes/admin.ts";
+import { raiseAdminRoutes } from "./routes/raise-admin.ts";
 import { cspRoutes } from "./routes/csp.ts";
 import { reviewRoutes } from "./routes/reviews.ts";
 import { withdrawalAdminRoutes, withdrawalRoutes } from "./routes/withdrawals.ts";
@@ -268,6 +269,7 @@ export function createApp(
   app.route("/api/admin/withdrawals", withdrawalAdminRoutes(deps));
   app.route("/api/reviews", reviewRoutes(deps));
   app.route("/api/admin", adminRoutes(deps, votes.replay));
+  app.route("/api/admin", raiseAdminRoutes(deps));
   // Reuse only vote administration and its auth middleware, never unrelated admin actions.
   const testAdmin = adminRoutes(testDeps, testVotes.replay);
   for (const route of testAdmin.routes) {

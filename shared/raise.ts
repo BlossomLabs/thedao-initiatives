@@ -49,6 +49,10 @@ export function reachedMark(r: RaiseFacts, totalUsd: number): number {
   return Math.max(r.topMark, passed, 0);
 }
 
+/** The goal a raise is at: the first one not reached yet, or the last once all are. */
+export const nextMark = (r: RaiseFacts, totalUsd: number): RaiseMark =>
+  r.marks[Math.min(reachedMark(r, totalUsd) + 1, r.marks.length - 1)];
+
 /**
  * The stage being raised now; its bar runs from 0 to `endUsd`, and `startUsd` is
  * where the stage before it ended. Marks in a row with one label make one stage.
@@ -71,11 +75,10 @@ export function currentStage(
 /** What follows the total: "raised of $1,000", "raised. Next goal: $3,000". */
 export function goalText(r: RaiseFacts, totalUsd: number, state: RaiseState): string {
   if (!takesMoney(state)) return "raised";
-  const last = r.marks.length - 1;
-  const next = Math.min(reachedMark(r, totalUsd) + 1, last);
-  const goal = usd(r.marks[next].usd);
-  if (next === 0) return `raised of ${goal}`;
-  return `raised. ${next === last ? "Maximum" : "Next goal"}: ${goal}`;
+  const next = nextMark(r, totalUsd);
+  const goal = usd(next.usd);
+  if (next === r.marks[0]) return `raised of ${goal}`;
+  return `raised. ${next === r.marks.at(-1) ? "Maximum" : "Next goal"}: ${goal}`;
 }
 
 /** A raise's money as shown: rounded down, so it never reads as a goal it has not met.
@@ -96,6 +99,34 @@ export function markReachedText(r: RaiseFacts, i: number, short = true): string 
   const { usd: amount, label } = r.marks[i];
   const kind = label.toLowerCase().replace(/^our /, "");
   return `${short ? shortMark(amount) : usd(amount)} ${kind} goal reached.`;
+}
+
+/** The total a raise shows. Once it closed as reached, the one that was confirmed, whatever
+ * the ETH price does later. */
+export const shownTotal = (r: RaiseFacts, totalUsd: number, state: RaiseState): number =>
+  state === "closed" && r.final ? r.final.totalUsd : totalUsd;
+
+/** What a board card adds to a sum of money raised. A raise closed as reached adds its
+ * confirmed total: its pledges are in the Safe too while they are being paid. */
+export const countedTotal = (
+  c: { summary: { total: number }; raise?: RaiseFacts & { state: RaiseState } },
+): number => c.raise ? shownTotal(c.raise, c.summary.total, c.raise.state) : c.summary.total;
+
+/** What is said once a raise takes no more money; null while it does, and at a maximum whose
+ * minimum nobody confirmed yet. */
+export function endedText(r: RaiseFacts, totalUsd: number, state: RaiseState): string | null {
+  switch (state) {
+    case "full":
+      return reachedMark(r, totalUsd) < 0 ? null : markReachedText(r, r.marks.length - 1);
+    case "closing":
+      return "Closed. We're confirming the final total.";
+    case "closed":
+      return `This raise closed with ${usd(shownUsd(shownTotal(r, totalUsd, state)))}.`;
+    case "missed":
+      return `This raise closed under ${shortMark(minimumOf(r))}. No pledge comes due.`;
+    default:
+      return null;
+  }
 }
 
 /** The bar in one sentence, for screen readers. */
@@ -148,6 +179,10 @@ export function marksError(marks: RaiseMark[]): string | null {
   }
   if (marks.some((m) => !m.label.trim() || m.label.length > 40)) {
     return "Every mark needs a label of 1 to 40 characters.";
+  }
+  // A raise's file has one mark per line, "amount | label".
+  if (marks.some((m) => /[|\r\n]/.test(m.label))) {
+    return "A label can't have a | or a line break.";
   }
   return null;
 }

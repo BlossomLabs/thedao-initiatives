@@ -213,7 +213,7 @@ The transaction link is included in the forwarded message, so the support relay'
 unchanged. Other categories require a message and do not accept `transactionUrl`. The `pledge`
 category also requires `initiativeId`, `pledgeAmount` (USD, positive and at most $100,000,000, to
 the cent), `pledgeOrg`, `pledgeContact` and `email`. The API resolves an approved initiative and
-includes its title, canonical link, Grant/RFP type, funding goal and Safe address alongside the
+includes its title, canonical link, type (RFP, grant or raise), funding goal and Safe address alongside the
 pledge details in the forwarded message. It sends an enquiry; it does not create a public pledge
 record. Other categories reject pledge fields.
 
@@ -294,7 +294,7 @@ historical comment `email`) only appear in admin responses.
   donation (`services/raise-open.ts`: 409); one that falls back under its maximum does again.
   `donate/confirm` and the ledger's scan record money that arrives later all the same. A pledge
   request that would go past the maximum is sent, and says so on the line after its tag, which the
-  support relay reads. A raise is never rated and never in a vote.
+  support relay reads. A raise is never rated, never in a vote and never `funded`.
 - The token check (`chain/mod.ts`) tells a wrong token, or a contract that reverts, from an RPC that
   gave no answer. After no answer the last real result is kept, for at most 24 hours, and the check
   runs again after five minutes instead of six hours. Confirming and closing a raise read
@@ -475,11 +475,14 @@ that many seconds behind.
 A board build reads two derived copies instead of the rows themselves (#46, #47), both kept in KV
 and left out of backups:
 
-- `["rfp_by_status", status, id]` holds the card fields of every initiative under its status
+- `["rfp_by_status_v5", status, id]` holds the card fields of every initiative under its status
   (`cards()` in `api/db/initiatives.ts`), written in the same atomic operation as the row and moved
   when the status changes. The board, the daily refresh and the AI search list one status from it
   instead of scanning every full row. A mark under `meta` says it is complete; a database from
   before the index, or one just restored, has no mark, and the next read rebuilds it from a scan.
+  The name changes with the cards' shape, so during a deploy the version before keeps to its own.
+  What that version writes meanwhile isn't in the new index: it is built once more an hour later,
+  and the old one is deleted then.
 - `["card_summary", id]` holds what a card needs from an initiative's pledge and donation rows
   (`api/db/cards.ts`): the active pledges, and the confirmed donations' count, total and distinct
   donors. It is a rebuildable copy, never the truth: every pledge or donation write bumps
@@ -499,6 +502,16 @@ also their `max-age`) from the isolate's memory, else from a gzipped copy in KV 
 under the 64 KiB value cap, not in backups), and built only when neither exists. Any write request
 drops the memory in its isolate and the KV copy for everyone; another isolate's memory can be up to
 5 minutes behind.
+
+`initiatives.json` is at schema version 4 (`api/services/feed-schema.ts`). A raise has its own fields
+there: `marks`, `closesAt`, `state`, `pledgeNote`, `donateNote`, `budget`, `budgetNote` and
+`questions`. Its `goalUsd` is its
+maximum, its `status` is `open`, or `closed` once it takes no more money, and its amounts are rounded
+down. No other type has these fields. `totals.raises` counts them; `totals.goalUsd` leaves their
+maximums out, and `totals.raisedUsd` has their money.
+
+A raise's `.md` holds what its content file has (`api/services/markdown.ts`), so the sync reads it
+again once it has a `status: pending` line. The draft's banner is only in the admins' export.
 
 ## Scripts
 

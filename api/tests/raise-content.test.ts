@@ -6,7 +6,7 @@ import { minimalSubmission, revisionBody, syntheticContentFiles } from "./fixtur
 import { parseInitiativeFile, syncContent, tagLogoName } from "../services/content.ts";
 import { parseRaiseBody, renderRaiseMd } from "../../shared/raise-body.ts";
 import { isStructured, LIMITS } from "../../shared/draft/mod.ts";
-import { K } from "../db/keys.ts";
+import { K, STATUS_INDEX } from "../db/keys.ts";
 
 const NAME = "example-raise.md";
 const BODY = EXAMPLE_FILE.slice(EXAMPLE_FILE.indexOf("## Summary"));
@@ -315,8 +315,7 @@ Deno.test("raise: cards carry its settings; an index from before them is rebuilt
   assert(!("raiseBody" in card));
   const { raise: _, ...old } = card;
   await h.kv.set(K.initiativeByStatus("approved", row.id), old);
-  await h.kv.set(K.meta("rfp_by_status"), 4);
+  await h.kv.set(K.meta(STATUS_INDEX), 4);
   assertEquals((await h.db.initiatives.cards("approved"))[0].raise, RAISE);
-  assertEquals((await h.kv.get(K.meta("rfp_by_status"))).value, 5);
   h.close();
 });

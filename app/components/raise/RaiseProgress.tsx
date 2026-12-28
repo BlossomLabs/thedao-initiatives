@@ -1,12 +1,12 @@
 import { useRef } from "react";
 import { Check } from "lucide-react";
 import {
+  endedText,
   goalText,
   markReachedText,
-  minimumOf,
   raiseSentence,
   reachedMark,
-  shortMark,
+  shownTotal,
   shownUsd,
   takesMoney,
 } from "@shared/raise";
@@ -15,7 +15,7 @@ import { timeLeft, useNow, When } from "~/components/vote/When";
 import { useLiveRaise } from "~/hooks/use-live-raise";
 import { useMedia } from "~/hooks/use-media";
 import type { Initiative, PageRaise, Summary } from "~/lib/api-types";
-import { plural, usd } from "~/lib/format";
+import { plural } from "~/lib/format";
 import { cn } from "~/lib/utils";
 import StageBar, { endsStage } from "./StageBar";
 import { useGoalCelebration } from "./useGoalCelebration";
@@ -68,8 +68,7 @@ export default function RaiseProgress(
 ) {
   const raise = useLiveRaise(served, summary.total);
   const { state, final } = raise;
-  // Closed: the total that was confirmed, whatever the ETH price does later.
-  const total = state === "closed" && final ? final.totalUsd : summary.total;
+  const total = shownTotal(raise, summary.total, state);
   const reached = reachedMark(raise, total);
   const running = takesMoney(state) || state === "full";
   const line = useRef<HTMLDivElement>(null);
@@ -77,18 +76,11 @@ export default function RaiseProgress(
   const still = useMedia("(prefers-reduced-motion: reduce)");
   // A stage just finished: its full bar first, then the next one from zero.
   const finished = goal !== null && !still && endsStage(raise, goal) ? goal : null;
+  const ended = endedText(raise, total, state);
   const reachedLine = !running || reached < 0
     ? null
-    : state === "full"
-    ? "This raise reached its maximum."
-    : markReachedText(raise, goal ?? reached);
-  const closedLine = state === "closing"
-    ? "Closed. We're confirming the final total."
-    : state === "closed"
-    ? `This raise closed with ${usd(shownUsd(total))}.`
-    : state === "missed"
-    ? `This raise closed under ${shortMark(minimumOf(raise))}. No pledge comes due.`
-    : null;
+    : ended ?? markReachedText(raise, goal ?? reached);
+  const closedLine = running ? null : ended;
   if (status === "archived" && !final) {
     return (
       <section

@@ -467,7 +467,7 @@ export interface AdminComment extends CommentEntry {
   aiSummary: string;
   /** What the AI screen said; null on rows from before it and fast-lane posts. */
   aiScreen: AiScreen | null;
-  initiative: { slug: string; title: string } | null;
+  initiative: { slug: string; rootPath?: boolean; title: string } | null;
 }
 
 export interface AiScreen {

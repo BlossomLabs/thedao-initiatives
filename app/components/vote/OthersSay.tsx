@@ -17,6 +17,7 @@ import RatingHistogram from "~/components/ratings/RatingHistogram";
 import { ago } from "~/lib/format";
 import { REVIEWER } from "~/lib/reviewer";
 import type { BallotItem } from "./TierBallot";
+import { initiativePath } from "@shared/initiative-path";
 
 /** What others say about a ballot initiative, in its Details card: the voting badge
  * holders' reviews and the page's comments, read only. Rating and commenting stay on the
@@ -123,7 +124,7 @@ export function OthersList(
   },
 ) {
   const list = tab === "reviews" ? data.reviews : data.comments;
-  const page = `/initiative/${item.slug}`;
+  const page = initiativePath(item.card?.initiative ?? item);
   if (data.failed && !list) {
     return <p className="m-0 py-4 text-center text-[13px] text-white/55">Couldn't load them.</p>;
   }

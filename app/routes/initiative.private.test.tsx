@@ -7,7 +7,8 @@ import type { Initiative as Row, InitiativePage } from "~/lib/api-types";
 import { clearPrivateQueries } from "~/lib/browser-privacy";
 import { PAGE_POLL_MS } from "~/hooks/use-initiative";
 import { watchActivity } from "~/lib/activity";
-import Initiative from "./initiative";
+import { SITE_URL } from "~/data/site";
+import Initiative, { meta } from "./initiative";
 
 const who = vi.hoisted(() => ({ session: null as null | { address: string; isAdmin: boolean } }));
 vi.mock("~/context/session", () => ({
@@ -110,6 +111,7 @@ function open(at = "/example-raise") {
       <MemoryRouter initialEntries={[at]}>
         <Routes>
           <Route path="/:slug" element={<Initiative />} />
+          <Route path="/initiative/:slug" element={<Initiative />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -330,4 +332,29 @@ it("signing in or out drops the private page this tab read", async () => {
   cleanup();
   clearPrivateQueries(qc);
   expect(qc.getQueryData(key)).toBeUndefined();
+});
+
+it("names its canonical address once it is open, and never while it is locked", async () => {
+  const canonical = () =>
+    [...document.querySelectorAll('link[rel="canonical"]')].map((l) => l.getAttribute("href"));
+  // The shell every page without a file of its own starts from has this route's meta at most.
+  expect(JSON.stringify(meta())).not.toContain("canonical");
+  open();
+  await screen.findByText(PRIVATE);
+  expect(canonical()).toEqual([]);
+  await enter(PASSWORD);
+  await screen.findByRole("heading", { level: 1, name: TITLE });
+  expect(canonical()).toEqual([`${SITE_URL}/example-raise`]);
+
+  // Its password changed since: the gate is back over it.
+  server.cookie = false;
+  await act(() => qc.invalidateQueries());
+  await screen.findByText(PRIVATE);
+  expect(canonical()).toEqual([]);
+
+  cleanup();
+  Object.assign(server, { cookie: true, row: { rootPath: undefined, slug: "example-raise" } });
+  open();
+  await screen.findByRole("heading", { level: 1, name: TITLE });
+  expect(canonical()).toEqual([`${SITE_URL}/initiative/example-raise`]);
 });

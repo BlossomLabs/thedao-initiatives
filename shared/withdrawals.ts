@@ -29,6 +29,8 @@ export interface WithdrawalToken {
 
 export interface Withdrawal {
   slug: string;
+  /** Its page has an address of its own (initiativePath). */
+  rootPath?: boolean;
   title: string;
   /** The team it can be given to; "" when there is none (an RFP): then it is TheDAO
    * (giftTo). */
@@ -57,6 +59,7 @@ export interface WithdrawalsOverview {
   initiatives: {
     id: string;
     slug: string;
+    rootPath?: boolean;
     title: string;
     /** Donors see the withdrawal box, and it takes no more donations or pledges. */
     open: boolean;

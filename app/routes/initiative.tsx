@@ -39,7 +39,7 @@ import { diffCategories, diffRevisions } from "~/lib/revision-diff";
 import type { RevisionState, RevisionText } from "~/lib/api-types";
 import Status from "~/components/ui/Status";
 import InitiativeVideo from "~/components/ui/InitiativeVideo";
-import { SITE_NAME } from "~/data/site";
+import { SITE_NAME, SITE_URL } from "~/data/site";
 import { dt, usd } from "~/lib/format";
 import { discussionKind } from "~/lib/discussion";
 import { generateMeta } from "~/utils/meta";
@@ -54,7 +54,7 @@ const UNPUBLISHED: Partial<Record<RevisionState, string>> = {
 };
 
 export function meta() {
-  return generateMeta({ title: "Initiative" });
+  return generateMeta({ title: "Initiative", url: null });
 }
 
 export default function Initiative() {
@@ -213,6 +213,7 @@ export default function Initiative() {
   const history = showBar ? { viewing, current, mode, onMode: setMode } : undefined;
   return (
     <PageMain detail>
+      <link rel="canonical" href={SITE_URL + initiativePath(r)} />
       {/* Only approved pages are for search engines: pending ones open by link (#73), archived ones stay as a record (#87). */}
       {r.status !== "approved" && <meta name="robots" content="noindex" />}
       <Crumbs items={[{ label: "Initiatives", to: "/" }]} />

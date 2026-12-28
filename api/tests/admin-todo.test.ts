@@ -7,7 +7,10 @@ type Row = { id: string; slug: string; title: string; pendingRevision: number | 
 type Todo = {
   submissions: Row[];
   edits: Row[];
-  held: { id: string; initiative: { slug: string } | null }[];
+  held: {
+    id: string;
+    initiative: { slug: string; title: string; rootPath?: boolean } | null;
+  }[];
   unanswered: unknown[];
   reported: unknown[];
   index: { id: string; status: string }[];
@@ -68,12 +71,23 @@ Deno.test("todo: submissions oldest first, waiting edits, held comments; no chai
     const todo = await j(res) as unknown as Todo;
     assertEquals(todo.submissions.map((x) => x.id), [first.id, second.id]);
     assertEquals(todo.edits.map((x) => [x.id, x.pendingRevision]), [[live.id, 2]]);
-    assertEquals(todo.held.map((x) => x.initiative?.slug), [live.slug]);
+    assertEquals(todo.held.map((x) => x.initiative), [{
+      slug: live.slug,
+      title: "Approved with an edit",
+    }]);
     assertEquals(todo.counts, { total: 3, approved: 1, approvedThisWeek: 1 });
     assertEquals(todo.index.length, 3);
     // The first paint is KV only: nothing on the chain, nothing from the Safe API.
     assertEquals(h.script.calls.length, calls);
     assertEquals(h.fetchLog.length, fetches);
+
+    // With an address of its own, the links to it lead there at once.
+    await h.db.initiatives.setSlug(live.id, "lamp-watch");
+    const moved = await j(await h.req("/api/admin/todo", { token: admin })) as unknown as Todo;
+    assertEquals([moved.held[0].initiative?.slug, moved.held[0].initiative?.rootPath], [
+      "lamp-watch",
+      true,
+    ]);
 
     const list = await j(await h.req("/api/admin/initiatives", { token: admin })) as {
       rows: { initiative: { id: string; status: string }; summary: { total: number } }[];

@@ -139,18 +139,20 @@ Deno.test("initiatives.json: shape, totals, filters by type, category and status
     type J = {
       schemaVersion: number;
       count: number;
-      totals: { goalUsd: number; rfps: number; grants: number };
+      totals: { goalUsd: number; rfps: number; grants: number; raises: number };
       initiatives: Record<string, unknown>[];
     };
     const all = await (await t.req("/api/initiatives.json")).json() as J;
-    assertEquals(all.schemaVersion, 3);
+    assertEquals(all.schemaVersion, 4);
     assertEquals(all.count, 2);
-    assertEquals(all.totals, { ...all.totals, goalUsd: 150_000, rfps: 1, grants: 1 });
+    assertEquals(all.totals, { ...all.totals, goalUsd: 150_000, rfps: 1, grants: 1, raises: 0 });
     const one = all.initiatives.find((x) => x.slug === t.live.slug)!;
-    // exactly the schema's properties: nothing private rides along
+    // exactly the schema's properties, a raise's own aside: nothing private rides along
+    const schema = FEED_JSON_SCHEMA.$defs.initiative;
+    const raiseOnly: readonly string[] = schema.allOf[0].then.required;
     assertEquals(
       Object.keys(one).sort(),
-      Object.keys(FEED_JSON_SCHEMA.$defs.initiative.properties).sort(),
+      Object.keys(schema.properties).filter((k) => !raiseOnly.includes(k)).sort(),
     );
     assertEquals(one.categories, [
       { slug: "formal-verification", label: "Formal Verification" },

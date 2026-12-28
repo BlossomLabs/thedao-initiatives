@@ -2,11 +2,13 @@ import { assertEquals } from "@std/assert";
 import {
   capOf,
   currentStage,
+  endedText,
   goalText,
   markReachedText,
   marksError,
   minimumOf,
   needsConfirming,
+  nextMark,
   overCapBy,
   type Raise,
   type RaiseMark,
@@ -14,6 +16,7 @@ import {
   raiseState,
   reachedMark,
   shortMark,
+  shownTotal,
   shownUsd,
   takesMoney,
 } from "../../shared/raise.ts";
@@ -173,6 +176,10 @@ Deno.test("marks are 2 to 6, positive, ascending and labelled", () => {
   assertEquals(marksError(labelled("x".repeat(41))), label);
   assertEquals(marksError(labelled("")), label);
   assertEquals(marksError(labelled("  ")), label);
+  // Its file has one mark per line, "amount | label".
+  const plain = "A label can't have a | or a line break.";
+  assertEquals(marksError(labelled("Low | high")), plain);
+  assertEquals(marksError(labelled("Low\nhigh")), plain);
 });
 
 Deno.test("a mark in short is never rounded", () => {
@@ -212,4 +219,34 @@ Deno.test("a raise's total is rounded down: whole dollars, cents under $1,000", 
     const [n, shown] of [[999_999.6, 999_999], [1e6, 1e6], [999.999, 999.99], [0.29, 0.29], [0, 0]]
   ) assertEquals(shownUsd(n), shown);
   assertEquals(raiseSentence(RAISE, 999_999.6, "open"), "$999,999 raised of $1,000,000.");
+});
+
+Deno.test("the goal a raise is at: the next one, and the last once all are reached", () => {
+  assertEquals(nextMark(RAISE, 1_100_000).usd, 1e6);
+  assertEquals(nextMark(OK, 1_100_000).usd, 3e6);
+  assertEquals(nextMark(OK, 9_500_000).usd, 9e6);
+});
+
+Deno.test("what is said once a raise takes no more money", () => {
+  const final = (reached: boolean) => ({ at: C, totalUsd: 3_100_000.9, reached });
+  const said = (r: Raise, total: number, s: Parameters<typeof endedText>[2]) =>
+    endedText(r, total, s);
+  assertEquals(said(RAISE, 1, "open"), null);
+  assertEquals(said(OK, 1_100_000, "reached"), null);
+  assertEquals(said(OK, 9_000_000, "full"), "This raise reached its maximum.");
+  // No goal counts before the minimum is confirmed.
+  assertEquals(said(RAISE, 9_000_000, "full"), null);
+  assertEquals(said(OK, 5, "closing"), "Closed. We're confirming the final total.");
+  assertEquals(
+    said({ ...OK, final: final(true) }, 2_000_000, "closed"),
+    "This raise closed with $3,100,000.",
+  );
+  assertEquals(
+    said({ ...RAISE, final: final(false) }, 400_000, "missed"),
+    "This raise closed under $1M. No pledge comes due.",
+  );
+  // Closed: the confirmed total stands, whatever the balance does later.
+  assertEquals(shownTotal({ ...OK, final: final(true) }, 2_000_000, "closed"), 3_100_000.9);
+  assertEquals(shownTotal({ ...RAISE, final: final(false) }, 400_000, "missed"), 400_000);
+  assertEquals(shownTotal(OK, 2_000_000, "reached"), 2_000_000);
 });

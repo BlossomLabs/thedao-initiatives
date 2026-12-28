@@ -6,6 +6,7 @@ import { Link } from "react-router";
 import { Check, Copy, ExternalLink, TriangleAlert } from "lucide-react";
 import { Button } from "~/components/ui/Button";
 import { commentLinks } from "../../../shared/comment-links";
+import { initiativePath } from "@shared/initiative-path";
 import type { AiScreen, HeldComment } from "~/lib/api-types";
 import { dt, truncate, usd } from "~/lib/format";
 import { cn } from "~/lib/utils";
@@ -17,7 +18,7 @@ export const addressUrl = (address: string) => `https://eth.blockscout.com/addre
 
 /** Where the comment shows once published: its thread, or the comments section. */
 export const commentAnchor = (c: HeldComment) =>
-  c.initiative ? `/initiative/${c.initiative.slug}#${c.parentId ? `qa-${c.parentId}` : "qa"}` : "";
+  c.initiative ? `${initiativePath(c.initiative)}#${c.parentId ? `qa-${c.parentId}` : "qa"}` : "";
 
 export function HeldEntryCell({ c }: { c: HeldComment }) {
   const [open, setOpen] = useState(false);
@@ -27,9 +28,7 @@ export function HeldEntryCell({ c }: { c: HeldComment }) {
   return (
     <td className="min-w-[260px]">
       <b>{c.parentId ? "Reply" : "Comment"}</b> on{" "}
-      {c.initiative
-        ? <Link to={`/initiative/${c.initiative.slug}`}>{c.initiative.title}</Link>
-        : "?"}
+      {c.initiative ? <Link to={initiativePath(c.initiative)}>{c.initiative.title}</Link> : "?"}
       {c.reports > 0 && <>· {c.reports} report{c.reports === 1 ? "" : "s"}</>}
       <span className="text-[12px] text-muted">· {dt(c.createdAt)}</span>
       {parent && (

@@ -6,7 +6,7 @@ export const FEED_JSON_SCHEMA = {
   type: "object",
   required: ["schemaVersion", "generatedAt", "count", "totals", "initiatives"],
   properties: {
-    schemaVersion: { const: 3 },
+    schemaVersion: { const: 4 },
     generatedAt: { type: "string", format: "date-time" },
     count: {
       type: "integer",
@@ -16,13 +16,17 @@ export const FEED_JSON_SCHEMA = {
     totals: {
       type: "object",
       description: "Across every approved initiative, whatever the filters",
-      required: ["goalUsd", "raisedUsd", "backers", "rfps", "grants"],
+      required: ["goalUsd", "raisedUsd", "backers", "rfps", "grants", "raises"],
       properties: {
-        goalUsd: { type: "number" },
-        raisedUsd: { type: "number" },
+        goalUsd: {
+          type: "number",
+          description: "What the RFPs and grants ask, without the raises (see their marks)",
+        },
+        raisedUsd: { type: "number", description: "Of every initiative, raises included" },
         backers: { type: "integer" },
         rfps: { type: "integer" },
         grants: { type: "integer" },
+        raises: { type: "integer" },
       },
     },
     initiatives: { type: "array", items: { $ref: "#/$defs/initiative" } },
@@ -55,7 +59,7 @@ export const FEED_JSON_SCHEMA = {
         url: { type: "string", format: "uri" },
         markdownUrl: { type: "string", format: "uri" },
         title: { type: "string" },
-        type: { enum: ["rfp", "grant"] },
+        type: { enum: ["rfp", "grant", "raise"] },
         categories: {
           type: "array",
           description: "Primary first",
@@ -66,9 +70,12 @@ export const FEED_JSON_SCHEMA = {
             properties: { slug: { type: "string" }, label: { type: "string" } },
           },
         },
-        status: { enum: ["open", "ballot", "funded"] },
+        status: {
+          enum: ["open", "ballot", "funded", "closed"],
+          description: "closed: a raise that takes no more pledges or donations; see state",
+        },
         summary: { type: "string" },
-        goalUsd: { type: "number" },
+        goalUsd: { type: "number", description: "For a raise, its maximum" },
         raisedUsd: { type: "number", description: "Pledges plus donations" },
         fromVote: {
           type: ["object", "null"],
@@ -81,7 +88,7 @@ export const FEED_JSON_SCHEMA = {
           type: "number",
           minimum: 0,
           maximum: 100,
-          description: "Raised plus what TheDAO pays, of the goal",
+          description: "Raised plus what TheDAO pays, of the goal (for a raise, of its maximum)",
         },
         backers: { type: "integer", minimum: 0 },
         recipientTeam: { type: ["string", "null"] },
@@ -162,7 +169,101 @@ export const FEED_JSON_SCHEMA = {
         },
         videoThumbnail: { type: ["string", "null"], description: "IPFS CID" },
         details: { type: ["string", "null"], description: "Legacy single-body text" },
+        marks: {
+          type: "array",
+          description:
+            "Raises only. The goals, lowest first: the first is the minimum, the last the maximum. The minimum counts as reached once the team confirmed it",
+          minItems: 2,
+          maxItems: 6,
+          items: {
+            type: "object",
+            required: ["usd", "label", "reached"],
+            properties: {
+              usd: { type: "number" },
+              label: { type: "string" },
+              reached: { type: "boolean" },
+            },
+          },
+        },
+        closesAt: {
+          type: "string",
+          format: "date-time",
+          description: "Raises only. When it closes, or closed",
+        },
+        state: {
+          enum: ["open", "reached", "full", "closing", "closed", "missed"],
+          description:
+            "Raises only. open: its minimum isn't reached, or not confirmed yet; reached: it is confirmed, and the raise still takes money; full: at its maximum; closing: past its closing time, the final total not confirmed yet; closed: ended with its minimum reached; missed: ended under it, so no pledge comes due",
+        },
+        pledgeNote: {
+          type: "string",
+          description:
+            "Raises only. What the team says of pledging now, empty once it takes no money",
+        },
+        donateNote: {
+          type: "string",
+          description:
+            "Raises only. What the team says of donating now, empty once it takes no money",
+        },
+        budget: {
+          type: "array",
+          description: "Raises only. What the money pays for, a range per line",
+          items: {
+            type: "object",
+            required: ["name", "minUsd", "maxUsd", "each", "intro", "tags", "items"],
+            properties: {
+              name: { type: "string" },
+              minUsd: { type: "number" },
+              maxUsd: { type: "number" },
+              each: { type: "boolean", description: "The range is for each team" },
+              intro: { type: "string", description: "Markdown" },
+              tags: { type: "array", items: { type: "string" }, description: "Teams, projects" },
+              items: {
+                type: "array",
+                items: {
+                  type: "object",
+                  required: ["title", "text", "tags"],
+                  properties: {
+                    title: { type: "string" },
+                    text: { type: "string", description: "Markdown" },
+                    tags: { type: "array", items: { type: "string" } },
+                  },
+                },
+              },
+            },
+          },
+        },
+        budgetNote: { type: "string", description: "Raises only. Markdown, empty for none" },
+        questions: {
+          type: "array",
+          description: "Raises only",
+          items: {
+            type: "object",
+            required: ["question", "answer"],
+            properties: {
+              question: { type: "string" },
+              answer: { type: "string", description: "Markdown" },
+            },
+          },
+        },
       },
+      allOf: [
+        {
+          if: { properties: { type: { const: "raise" } } },
+          then: {
+            required: [
+              "marks",
+              "closesAt",
+              "state",
+              "pledgeNote",
+              "donateNote",
+              "budget",
+              "budgetNote",
+              "questions",
+            ],
+          },
+        },
+      ],
     },
   },
 } as const;

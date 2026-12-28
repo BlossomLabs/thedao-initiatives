@@ -26,6 +26,7 @@ import {
   type Withdrawal,
   type Withdrawals as Data,
 } from "@shared/withdrawals";
+import { initiativePath } from "@shared/initiative-path";
 import { generateMeta } from "~/utils/meta";
 
 export function meta() {
@@ -302,7 +303,7 @@ function DonationRow(
     <li className="panel flex flex-wrap items-center gap-x-7 gap-y-3.5">
       <div className="flex min-w-0 flex-[999_1_300px] flex-col gap-[5px] max-[500px]:flex-[1_1_100%]">
         <Link
-          to={`/initiative/${item.slug}`}
+          to={initiativePath(item)}
           className="font-inter-tight text-[16px] font-semibold leading-[1.35] text-white"
         >
           {item.title}

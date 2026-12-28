@@ -200,6 +200,27 @@ const RAISE_KEYS = new Set([
   "videos",
   "video_thumbnail",
 ]);
+/** Lines an exported raise has beyond its file's (services/markdown.ts, feedFrontMatter):
+ * read past, so an export can be edited and synced again. */
+const RAISE_EXPORT_KEYS = new Set([
+  "url",
+  "funding_status",
+  "raise_state",
+  "raised",
+  "backer_count",
+  "chain_id",
+  "closed_at",
+  "pledge_note_now",
+  "donate_note_now",
+  "pledge_note_when",
+  "pledge_note_reached_when",
+  "donate_note_when",
+  "donate_note_reached_when",
+  "pledged_by",
+  "proposer",
+  "contact",
+  "funders",
+]);
 const RAISE_NOTE_CHARS = 500;
 
 /** "2028-03-20 18:00 UTC" as unix seconds. */
@@ -231,7 +252,9 @@ function parseMarks(raw: string): Raise["marks"] {
 /** What a raise's file has in place of a goal, milestones and page facts. */
 function parseRaiseFields(fields: Record<string, string>, body: string) {
   if (fields.goal !== undefined) throw new Error("goal: a raise's goal is its last mark");
-  const unknown = Object.keys(fields).filter((k) => !RAISE_KEYS.has(k));
+  const unknown = Object.keys(fields).filter((k) =>
+    !RAISE_KEYS.has(k) && !RAISE_EXPORT_KEYS.has(k)
+  );
   if (unknown.length) throw new Error(`a raise has no such line: ${unknown.join(", ")}`);
   // Published only by an admin: a file can't launch one, not even by leaving the line out.
   if (fields.status?.toLowerCase() !== "pending") {

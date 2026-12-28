@@ -1,4 +1,5 @@
 import { CLAIM_TTL_SECS } from "./comments.ts";
+import { OLD_STATUS_INDEX, STATUS_INDEX } from "./keys.ts";
 import type { Comment } from "./types.ts";
 /** Versioned application records. A large administrative change is staged off-line
  * and published with one head CAS. Sessions, quotas and leases never roll back.
@@ -44,7 +45,8 @@ const DURABLE = new Set([
   "terms_accept",
   "terms_verified",
   "terms_accept_history",
-  "rfp_by_status",
+  OLD_STATUS_INDEX,
+  STATUS_INDEX,
   "card_version",
   "comment_version",
   "card_summary",

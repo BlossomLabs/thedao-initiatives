@@ -31,6 +31,8 @@ import {
   VoteTick,
 } from "~/components/board/VoteMark";
 import { initiativePath } from "@shared/initiative-path";
+import { useLiveRaise } from "~/hooks/use-live-raise";
+import { RaiseBar, RaiseRowMoney, RaiseRowProgress } from "~/components/raise/RaiseOnBoard";
 
 type Watch = { has: (id: string) => boolean; toggle: (id: string) => void };
 
@@ -156,6 +158,9 @@ function Row(
   },
 ) {
   const { initiative: r, summary, pct, backers, logos } = card;
+  // A raise: its own bar and words, and nothing of the vote or the ratings.
+  const isRaise = r.type === "raise";
+  const raise = useLiveRaise(card.raise, summary.total);
   // What the closed vote gave it (the board's own rows; the vote's result page has `final`).
   const fromVote = final === undefined && card.voteAward ? dollars(card.voteAward.micro) : 0;
   // A cancelled pledge left it short: not funded, so none of the gold.
@@ -166,7 +171,7 @@ function Row(
   const voteShare = fromVote > 0 ? `${usd(Math.round(fromVote))} from TheDAO` : undefined;
   // With the vote display on, the % turns green at the vote floor, where the tick is.
   // Past the deadline to qualify (the server's "closed", or this clock), no vote mark.
-  const standing = vote?.show && card.vote !== "closed"
+  const standing = vote?.show && card.vote !== "closed" && !isRaise
     ? voteStanding(summary.total, r.goalUsd, vote, card.vote === "ballot")
     : null;
   // The Backers column: every pledger's logo (up to four), then "+N" for the rest.
@@ -174,7 +179,9 @@ function Row(
   const pctOn = standing ? standing.kind !== "near" : pct >= 1;
   const full = fundedOrVoted(card, votePct, voteTier);
   const votedFull = (votePct ?? 0) > 0 && full;
-  const pctShown = withdrawn
+  const pctShown = raise
+    ? <RaiseRowProgress raise={raise} total={summary.total} />
+    : withdrawn
     ? <WithdrawnChip />
     : missing
     ? <MissingChip missing={missing} stacked />
@@ -230,7 +237,7 @@ function Row(
       {more > 0 && <span className="ml-1.5 text-white/50" aria-hidden="true">+{more}</span>}
     </>
   );
-  const chip = ratings && (
+  const chip = ratings && !isRaise && (
     <RatingChip
       canRate={canRate}
       summary={ratings[r.id]}
@@ -357,49 +364,56 @@ function Row(
           className={cn(
             NUM,
             "text-[12.5px] text-white/50 @max-[720px]/list:ml-1 @max-[720px]/list:text-left @max-[720px]/list:text-[12px]",
+            // A raise's line wraps under its type on phones, so it starts at the same edge.
+            raise && "@max-[720px]/list:ml-0",
           )}
         >
-          <span className="@max-[720px]/list:hidden">
-            {/* The final amount is short everywhere ("$279k"), as on the cards. */}
-            <b className="font-medium text-white/90">
-              {final === undefined ? usd(summary.total + fromVote) : usdShort(final)}
-            </b>
-            {final !== undefined && missing > 0 && (
-              <span className="small dim block whitespace-nowrap">
-                not funded, {usdShort(missing)} missing
+          {raise ? <RaiseRowMoney raise={raise} total={summary.total} /> : (
+            <>
+              <span className="@max-[720px]/list:hidden">
+                {/* The final amount is short everywhere ("$279k"), as on the cards. */}
+                <b className="font-medium text-white/90">
+                  {final === undefined ? usd(summary.total + fromVote) : usdShort(final)}
+                </b>
+                {final !== undefined && missing > 0 && (
+                  <span className="small dim block whitespace-nowrap">
+                    not funded, {usdShort(missing)} missing
+                  </span>
+                )}
+                {/* The amount, then the goal under it; funded with the vote, "funded" beside it. */}
+                {final === undefined &&
+                  (gold ? " funded" : (
+                    <span className="block text-[11.5px]">
+                      {" "}
+                      of {usd(r.goalUsd)}
+                    </span>
+                  ))}
+                {fromVote > 0 && (
+                  // Where it came from: raised in green, the vote's in gold.
+                  <span data-split className="block text-[11.5px]">
+                    (<span className="text-dao-green">{usdShort(summary.total)} raised</span> +{" "}
+                    <span className="text-vote">{usdShort(fromVote)} TheDAO</span>)
+                  </span>
+                )}
               </span>
-            )}
-            {/* The amount, then the goal under it; funded with the vote, "funded" beside it. */}
-            {final === undefined &&
-              (gold ? " funded" : (
-                <span className="block text-[11.5px]">
-                  {" "}
-                  of {usd(r.goalUsd)}
-                </span>
-              ))}
-            {fromVote > 0 && (
-              // Where it came from: raised in green, the vote's in gold.
-              <span data-split className="block text-[11.5px]">
-                (<span className="text-dao-green">{usdShort(summary.total)} raised</span> +{" "}
-                <span className="text-vote">{usdShort(fromVote)} TheDAO</span>)
+              {/* Phones: the short form. */}
+              <span className="hidden @max-[720px]/list:inline" aria-hidden="true">
+                <b className="font-medium text-white/90">
+                  {usdShort(final ?? summary.total + fromVote)}
+                </b>
+                {final !== undefined && missing > 0 &&
+                  ` · not funded, ${usdShort(missing)} missing`}
+                {final === undefined && (gold ? " funded" : <>{" "}of {usdShort(r.goalUsd)}</>)}
+                {fromVote > 0 && (
+                  <>
+                    {" "}(<span className="text-dao-green">{usdShort(summary.total)} raised</span> +
+                    {" "}
+                    <span className="text-vote">{usdShort(fromVote)} TheDAO</span>)
+                  </>
+                )}
               </span>
-            )}
-          </span>
-          {/* Phones: the short form. */}
-          <span className="hidden @max-[720px]/list:inline" aria-hidden="true">
-            <b className="font-medium text-white/90">
-              {usdShort(final ?? summary.total + fromVote)}
-            </b>
-            {final !== undefined && missing > 0 && ` · not funded, ${usdShort(missing)} missing`}
-            {final === undefined && (gold ? " funded" : <>{" "}of {usdShort(r.goalUsd)}</>)}
-            {fromVote > 0 && (
-              <>
-                {" "}(<span className="text-dao-green">{usdShort(summary.total)} raised</span> +
-                {" "}
-                <span className="text-vote">{usdShort(fromVote)} TheDAO</span>)
-              </>
-            )}
-          </span>
+            </>
+          )}
           {backers > 0 && <span className="sr-only">, {plural(backers, "backer")}</span>}
         </span>
         {ratings && (
@@ -436,7 +450,9 @@ function Row(
             "@max-[720px]/list:grid @max-[720px]/list:grid-cols-[minmax(0,1fr)_5rem]",
         )}
       >
-        {wBar
+        {raise
+          ? <RaiseBar raise={raise} total={summary.total} className="min-w-0 flex-1" />
+          : wBar
           ? (
             <FundingBar
               pct={pct}
@@ -482,7 +498,7 @@ function Row(
           </span>
         )}
       </div>
-      {ratings && canRate && (
+      {ratings && canRate && !isRaise && (
         // Under the row, from the title column on (the full row on phones).
         <Reveal
           show={rating}
@@ -578,7 +594,12 @@ export default function BoardList(
           <span>{finals ? "" : "Type"}</span>
           <span>Initiative</span>
           {ratings && <span className="hidden @min-[880px]/list:block">Rating</span>}
-          {!voteResults && <span className="text-right">Funded</span>}
+          {/* A raise is never funded, so a list with one names what every row did: raise. */}
+          {!voteResults && (
+            <span className="text-right">
+              {cards.some((c) => c.initiative.type === "raise") ? "Raised" : "Funded"}
+            </span>
+          )}
           <span className="text-right">Backers</span>
           {/* The board's amount counts what the vote gave too, so not only what was raised. */}
           <span className="text-right">

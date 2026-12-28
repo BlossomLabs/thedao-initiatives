@@ -246,6 +246,8 @@ export function ballotEntrySection(
   origin: string,
   settings: VoteSettings | null,
   now: number | null,
+  /** Whether the site lists a raise. */
+  raises = false,
 ): string[] {
   const [sTier, , bTier] = TIERS.map(tierName);
   const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
@@ -291,6 +293,7 @@ export function ballotEntrySection(
     "- On the ballot: a round admin adds a qualified initiative to the vote contract, with its " +
     "pledges; qualifying does not add it by itself. It needs its own Safe on Ethereum mainnet, " +
     "and an RFP can't have affiliations. Only initiatives on the ballot are in the list below.",
+    ...(raises ? ["- A raise is never in the vote, whatever it has raised."] : []),
     "- When: the contract takes new initiatives before voting opens and between the tiers' " +
     "settling spans, never during one (from a tier's first tally to its latest possible " +
     `settlement) or after ${bTier}'s.${deadline}${when}`,
@@ -447,9 +450,13 @@ export function voteLlms(
     `provisional; the round closes when ${bTier} settles, which can be earlier than its ` +
     "latest possible settlement above.",
     "",
-    ...(settings === undefined
-      ? []
-      : ballotEntrySection(m, origin, settings, now ?? live?.state.head.timestamp ?? null)),
+    ...(settings === undefined ? [] : ballotEntrySection(
+      m,
+      origin,
+      settings,
+      now ?? live?.state.head.timestamp ?? null,
+      entries.some((x) => x.type === "raise"),
+    )),
     ...tallySection(origin),
     "## Ballot rules",
     "",

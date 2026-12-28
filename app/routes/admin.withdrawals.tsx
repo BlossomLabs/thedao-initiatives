@@ -13,6 +13,7 @@ import { api, errorMessage } from "~/lib/api";
 import { dayTimeZone, plural, shortAddr } from "~/lib/format";
 import { deadlineText, shownAmount, sumsOf } from "~/lib/withdrawals";
 import type { Gift, WithdrawalsOverview, WithdrawalToken } from "@shared/withdrawals";
+import { initiativePath } from "@shared/initiative-path";
 import { generateMeta } from "~/utils/meta";
 
 type GiftRow = Omit<Gift, "tokens"> & {
@@ -222,7 +223,7 @@ function OpenRow({ row, onSaved }: { row: Row; onSaved: () => Promise<unknown> }
     <li className="panel flex flex-wrap items-center gap-x-6 gap-y-3">
       <div className="min-w-[220px] flex-1">
         <Link
-          to={`/initiative/${row.slug}`}
+          to={initiativePath(row)}
           className="font-inter-tight text-[16px] font-semibold text-white"
         >
           {row.title}

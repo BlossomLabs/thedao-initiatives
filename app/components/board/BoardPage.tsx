@@ -337,9 +337,12 @@ export default function BoardPage(
               : "Untagged"}
             {g.fromVote > 0
               ? (
-                // The closed vote's share counted: "funded", then its part in gold.
+                // The closed vote's share counted: "funded", then its part in gold. With a
+                // raise, which is never funded, the two amounts apart.
                 <span data-split className="small dim tnum">
-                  {usd(g.raised + g.fromVote)} funded ·{" "}
+                  {g.cards.some((c) => c.initiative.type === "raise")
+                    ? `${usd(g.raised)} raised`
+                    : `${usd(g.raised + g.fromVote)} funded`} ·{" "}
                   <span className="text-vote">{usd(Math.round(g.fromVote))} from TheDAO</span>
                 </span>
               )

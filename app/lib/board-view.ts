@@ -10,6 +10,7 @@ import { plural } from "~/lib/format";
 import { hasRatingAverage, type RatingSummary } from "@shared/ratings";
 import { REVIEWER } from "~/lib/reviewer";
 import { type Tier, TIERS } from "@shared/vote/ballot";
+import { countedTotal, nextMark, reachedMark, takesMoney } from "@shared/raise";
 
 export const TYPES = ["all", "rfp", "grant", "raise"] as const;
 export const STATUSES = ["all", "open", "qualified", "ballot", "funded"] as const;
@@ -184,7 +185,7 @@ type Facet = "type" | "status" | "cats" | "q";
 export function matches(c: Card, v: BoardView, skip?: Facet, watched?: string[]): boolean {
   if (v.watchlist && watched && !watched.includes(c.initiative.id)) return false;
   if (skip !== "type" && v.type !== "all" && c.initiative.type !== v.type) return false;
-  if (skip !== "status" && v.status === "open" && fundedOrVoted(c)) return false;
+  if (skip !== "status" && v.status === "open" && (fundedOrVoted(c) || ended(c))) return false;
   if (skip !== "status" && v.status === "funded" && !fundedOrVoted(c)) return false;
   // Qualified for the vote: past the vote floor (on the ballot counts). The cards carry it
   // only while the display is on. Past the deadline to qualify ("closed") only the ballot is.
@@ -206,7 +207,26 @@ export function matches(c: Card, v: BoardView, skip?: Facet, watched?: string[])
   return true;
 }
 
-const left = (c: Card) => Math.max(0, c.initiative.goalUsd - c.summary.total);
+/** A raise that takes no more money: full, or past its closing time. */
+const ended = (c: Card): boolean => Boolean(c.raise && !takesMoney(c.raise.state));
+/** The goal a card names: a raise's is the one it is at, not its maximum. */
+const goalOf = (c: Card): number =>
+  c.raise ? nextMark(c.raise, c.summary.total).usd : c.initiative.goalUsd;
+/** The goal it still has to go to. The same one, but a raise over its minimum before that is
+ * confirmed has the next goal above its total, or its maximum. */
+const goalAhead = (c: Card): number => {
+  const total = c.summary.total;
+  const reached = c.raise ? reachedMark(c.raise, total) : 0;
+  return c.raise?.marks.find((m, i) => i > reached && m.usd > total)?.usd ?? goalOf(c);
+};
+/** % raised of that goal. */
+const pctRaised = (c: Card): number =>
+  c.raise ? Math.min(100, (c.summary.total / goalAhead(c)) * 100) : c.pct;
+/** What is left to it. */
+const left = (c: Card) => Math.max(0, goalAhead(c) - c.summary.total);
+/** A sort key with the raises that take no more money after everything else. */
+const endedLast = (key: (c: Card) => number) => (c: Card) =>
+  ended(c) ? Number.MAX_SAFE_INTEGER : key(c);
 const when = (c: Card) => c.initiative.approvedAt ?? c.initiative.createdAt;
 /** The category an initiative is filed under: its first, when the registry knows it. */
 const primary = (c: Card): string | null =>
@@ -240,12 +260,12 @@ type SortKey = (c: Card, ratings: Ratings) => number;
 
 const KEYS: Record<Exclude<BoardSort, "category">, SortKey | null> = {
   recommended: null,
-  closest: (c) => -c.pct,
-  "least-left": left,
+  closest: endedLast((c) => -pctRaised(c)),
+  "least-left": endedLast(left),
   newest: (c) => -when(c),
   backers: (c) => -c.backers,
-  "goal-asc": (c) => c.initiative.goalUsd,
-  "goal-desc": (c) => -c.initiative.goalUsd,
+  "goal-asc": goalOf,
+  "goal-desc": (c) => -goalOf(c),
   // Unrated last (1, after every -stars).
   "rating-avg": (c, r) => hasRatingAverage(r[c.initiative.id]) ? -r[c.initiative.id].avg : 1,
   "rating-mine": (c, r) => -(r[c.initiative.id]?.mine ?? -1),
@@ -257,10 +277,12 @@ export const awardUsd = (c: Card): number =>
 
 /** How funded it is, for the order within a category (lower first, under 1e5): fully
  * funded first (those the vote awarded by tier, S-Tier first), then those on the ballot
- * while the vote runs, then the rest, most funded first (the vote's share counted). */
+ * while the vote runs, then the rest, most funded first (the vote's share counted). A raise
+ * is always in the rest, by the goal it is at, and after it once it takes no more money. */
 export function fundedRank(c: Card): number {
   const goal = c.initiative.goalUsd;
   const award = awardUsd(c);
+  if (c.raise) return ended(c) ? 6 * 10_000 : 5 * 10_000 + 1000 - Math.round(pctRaised(c) * 10);
   const pct = goal > 0 ? Math.min(100, ((c.summary.total + award) / goal) * 100) : 0;
   const rest = 1000 - Math.round(pct * 10); // 0 (all of it) … 1000 (nothing yet)
   if (c.voteAward && !c.voteAward.missing) return TIERS.indexOf(c.voteAward.tier) * 1000;
@@ -323,7 +345,7 @@ export function groupByPrimary(
     .map((slug) => ({
       slug,
       cards: groups.get(slug)!,
-      raised: groups.get(slug)!.reduce((sum, c) => sum + c.summary.total, 0),
+      raised: groups.get(slug)!.reduce((sum, c) => sum + countedTotal(c), 0),
       fromVote: groups.get(slug)!.reduce((sum, c) => sum + awardUsd(c), 0),
     }));
 }
@@ -348,10 +370,11 @@ export interface RatingGroup {
   cards: Card[];
 }
 
-/** Fully funded: by what it raised, or (vote results) with its vote share, % of its
+/** Fully funded (a raise never is): by what it raised, or (vote results) with its vote share, % of its
  * goal. From the raised amount itself: `pct` comes rounded to a tenth, and 54.1% plus
  * the 45.875% the vote gives (the exact rest) would fall short of 100. */
 export const fullyFunded = (c: Card, votePct = 0): boolean => {
+  if (c.initiative.type === "raise") return false;
   if (c.funded) return true;
   const goal = c.initiative.goalUsd;
   return goal > 0 && (c.summary.total / goal) * 100 + votePct >= 100 - 1e-6;
@@ -365,11 +388,11 @@ export const fundedOrVoted = (c: Card, votePct = 0, tier?: Tier): boolean =>
   (fullyFunded(c, votePct) || Boolean(c.voteAward && BigInt(c.voteAward.micro) > 0n) ||
     (Boolean(tier) && votePct > 0));
 
-export type FundingSection = "funded" | "ballot" | "qualified" | "open";
+export type FundingSection = "funded" | "ballot" | "qualified" | "open" | "closed";
 
 /** "Closest to funded" in sections, as the Funding filter names them: Fully funded,
  * On the ballot, Qualified for the vote (only while the cards carry the vote state), Open for
- * funding. On the vote results `votePct` (each one's vote share, % of its goal,
+ * funding, then the raises that take no more money (no filter names those). On the vote results `votePct` (each one's vote share, % of its goal,
  * by id) counts toward fully funded. Funded results with `voteTiers` are ordered
  * S-Tier, A-Tier, B-Tier, then untiered; the existing order is preserved within each tier and other group. */
 export function groupByFunding(
@@ -384,8 +407,10 @@ export function groupByFunding(
       ? "ballot"
       : c.vote === "eligible"
       ? "qualified"
+      : ended(c)
+      ? "closed"
       : "open";
-  const order: FundingSection[] = ["funded", "ballot", "qualified", "open"];
+  const order: FundingSection[] = ["funded", "ballot", "qualified", "open", "closed"];
   const tierOrder = (c: Card) => {
     const tier = voteTiers?.get(c.initiative.id);
     return tier ? TIERS.indexOf(tier) : TIERS.length;
@@ -447,6 +472,7 @@ export const STATUS_LABELS = {
   funded: "Fully funded",
   qualified: "Qualified for the vote",
   ballot: "On the ballot",
+  closed: "Closed to new funding",
 } as const;
 
 /** What Clear filters resets: every applied filter (type, categories, funding

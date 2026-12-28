@@ -75,3 +75,15 @@ it("roundAdminTodoLine words what waits for a round admin", () => {
   expect(roundAdminTodoLine(0, 3)).toBe("3 pledges to sign");
   expect(roundAdminTodoLine(0, 0)).toBeNull();
 });
+
+it("a raise at its maximum is neither funded nor open for funding", () => {
+  const raises = [
+    row({ title: "Full raise", type: "raise" }, 100),
+    row({ title: "Young raise", type: "raise" }, 40),
+  ];
+  const found = (q: string) =>
+    filterAdminRows(raises, parseAdminQuery(q).query).map((x) => x.initiative.title);
+  expect(found("funding:funded")).toEqual([]);
+  expect(found("funding:open")).toEqual(["Young raise"]);
+  expect(found("type:raise")).toHaveLength(2);
+});

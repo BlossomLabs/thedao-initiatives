@@ -1,4 +1,4 @@
-import { collect, K, type ReadOptions } from "./keys.ts";
+import { collect, K, OLD_STATUS_INDEX, type ReadOptions, STATUS_INDEX } from "./keys.ts";
 import { slugError } from "../../shared/initiative-path.ts";
 import { TYPE_LABEL } from "../../shared/initiative-type.ts";
 import type { Initiative, InitiativeStatus, Pledge, Revision, RevisionSource } from "./types.ts";
@@ -97,11 +97,31 @@ export function cardRow(r: Initiative): CardRow {
   return out as CardRow;
 }
 
-/** Under meta: the status index (#47) is complete at this shape. Missing (a database from
- * before it, or one restored from a backup) means the next cards() read rebuilds it. */
-export const STATUS_INDEX_MARK = "rfp_by_status";
-// 2: cards carry recipientTeam; 3: and vote affiliations; 4: and pendingRevision; 5: and raise
+/** In the mark under meta: the status index (#47) is complete at this shape. Missing (a database
+ * from before it, or one restored from a backup) means the next cards() read rebuilds it. */
+// Raise it with the name (STATUS_INDEX). 2: cards carry recipientTeam; 3: and vote affiliations; 4: and pendingRevision; 5: and raise
 const STATUS_INDEX_VERSION = 5;
+/** In the mark's place while an instance rebuilds the index. */
+interface IndexClaim {
+  rebuilding: string;
+  /** Unix seconds. */
+  at: number;
+  /** The second build, which also deletes the index before this one. */
+  last: boolean;
+}
+/** The mark after a first build. An instance of the version before may still run and change
+ * rows this index doesn't hear of, so it holds until then and is built once more. */
+interface IndexFirst {
+  /** Unix seconds. */
+  until: number;
+}
+type IndexMark = number | IndexClaim | IndexFirst;
+const INDEX_CLAIM_SECS = 60;
+const INDEX_FIRST_SECS = 3600;
+/** Between the last read that trusts a first build and the second one: reads under way end. */
+const INDEX_REST_SECS = 10;
+const isFirst = (m: IndexMark | null): m is IndexFirst =>
+  typeof m === "object" && m !== null && "until" in m;
 
 export type RaiseRow = Initiative & { raise: Raise };
 export interface RaiseChange {
@@ -349,46 +369,73 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
    * The cards of every row in one status, newest first, from the index: one
    * list of small values instead of every full row of every status (#47). The
    * mark under meta says the index is complete; without it (a database from
-   * before the index, or just restored) the index is rebuilt from a full scan
-   * first, keeping any entry a concurrent writer put there meanwhile.
+   * before the index, or just restored) the index is rebuilt from a full scan,
+   * keeping any entry a concurrent writer put there meanwhile, and the scan is the answer.
    */
   async function cards(status: InitiativeStatus): Promise<CardRow[]> {
-    const [mark, rows] = await Promise.all([
-      kv.get<number>(K.meta(STATUS_INDEX_MARK), read),
-      collect(kv.list<CardRow>({ prefix: K.initiativesByStatus(status) }, read)),
-    ]);
-    const found = mark.value === STATUS_INDEX_VERSION
-      ? rows
+    // The mark first: entries read before it could be from a build still going on.
+    const { value: mark } = await kv.get<IndexMark>(K.meta(STATUS_INDEX), read);
+    const whole = mark === STATUS_INDEX_VERSION || (isFirst(mark) && now() < mark.until);
+    const found = whole
+      ? await collect(kv.list<CardRow>({ prefix: K.initiativesByStatus(status) }, read))
       : (await rebuildIndex()).filter((r) => r.status === status);
     return found.sort((a, b) => b.createdAt - a.createdAt);
   }
 
+  /** One instance at a time: it first puts its claim in the mark's place, so nobody trusts the
+   * index until it is whole, and every write checks that claim. Anyone else meanwhile answers
+   * from the rows; a claim older than a minute is taken over. */
   async function rebuildIndex(): Promise<CardRow[]> {
+    const key = K.meta(STATUS_INDEX);
+    const scan = async () => (await collect(kv.list<Initiative>({ prefix: ["rfp"] }))).map(cardRow);
+    const mark = await kv.get<IndexMark>(key);
+    const first = isFirst(mark.value) ? mark.value : null;
+    const other = typeof mark.value === "object" && !isFirst(mark.value) ? mark.value : null;
+    if (
+      mark.value === STATUS_INDEX_VERSION || (other && now() - other.at < INDEX_CLAIM_SECS) ||
+      (first && now() < first.until + INDEX_REST_SECS)
+    ) return await scan();
+    const last = Boolean(first || other?.last);
+    const mine: IndexClaim = { rebuilding: crypto.randomUUID(), at: now(), last };
+    if (!(await kv.atomic().check(mark).set(key, mine).commit()).ok) return await scan();
+    const claim = await kv.get<IndexClaim>(key);
+    if (claim.value?.rebuilding !== mine.rebuilding) return await scan();
+
     // Out with entries a restore may have left under a status the row no longer has.
-    let op = kv.atomic();
-    let n = 0;
-    for await (const e of kv.list({ prefix: ["rfp_by_status"] })) {
-      op.delete(e.key);
-      if (++n % 500 === 0) {
-        await op.commit();
-        op = kv.atomic();
+    const clear = async (prefix: string) => {
+      let op = kv.atomic().check(claim);
+      let n = 0;
+      for await (const e of kv.list({ prefix: [prefix] })) {
+        op.delete(e.key);
+        if (++n % 500 === 0) {
+          await op.commit();
+          op = kv.atomic().check(claim);
+        }
       }
-    }
-    if (n % 500) await op.commit();
-    const all = (await collect(kv.list<Initiative>({ prefix: ["rfp"] }))).map(cardRow);
-    for (let i = 0; i < all.length; i += 99) {
-      const batch = all.slice(i, i + 99);
+      if (n % 500) await op.commit();
+    };
+    await clear(STATUS_INDEX);
+    const all = await scan();
+    // A commit has 100 checks at most: these, the claim's and the dataset's own.
+    for (let i = 0; i < all.length; i += 98) {
+      const batch = all.slice(i, i + 98);
       const entry = (r: CardRow, o: Deno.AtomicOperation) =>
         o.check({ key: K.initiativeByStatus(r.status, r.id), versionstamp: null })
           .set(K.initiativeByStatus(r.status, r.id), r);
-      const o = kv.atomic();
+      const o = kv.atomic().check(claim);
       for (const r of batch) entry(r, o);
       if (!(await o.commit()).ok) {
         // A writer got there first for some row: its entry is newer, keep it.
-        for (const r of batch) await entry(r, kv.atomic()).commit();
+        for (const r of batch) await entry(r, kv.atomic().check(claim)).commit();
       }
     }
-    await kv.set(K.meta(STATUS_INDEX_MARK), STATUS_INDEX_VERSION);
+    if (last) {
+      // Its mark first: a version that still reads it would build it again, not trust half of it.
+      await kv.atomic().check(claim).delete(K.meta(OLD_STATUS_INDEX)).commit();
+      await clear(OLD_STATUS_INDEX);
+    }
+    const done: IndexMark = last ? STATUS_INDEX_VERSION : { until: now() + INDEX_FIRST_SECS };
+    await kv.atomic().check(claim).set(key, done).commit();
     return all;
   }
 

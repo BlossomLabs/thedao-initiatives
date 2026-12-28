@@ -29,6 +29,7 @@ import type { LockInUsd, LockInView } from "~/lib/lock-in-work";
 import { dollars } from "~/lib/vote-results";
 import type { AiSearchResult } from "../../../shared/ai-search";
 import { type Tier, tierName, TIERS } from "../../../shared/vote/ballot";
+import { initiativePath } from "@shared/initiative-path";
 
 const { Component: DonateWidget } = lazyPart(
   () => import("~/components/donate/DonateWidget"),
@@ -824,7 +825,7 @@ export default function GiveList(
                           </span>
                         )}{" "}
                         <a
-                          href={`/initiative/${i.slug}`}
+                          href={initiativePath(i)}
                           target="_blank"
                           rel="noopener noreferrer"
                           aria-label={`${i.title}: initiative page`}

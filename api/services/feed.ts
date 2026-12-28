@@ -15,23 +15,59 @@ import { pickText } from "../db/initiatives.ts";
 import { isStructured } from "../../shared/draft/normalise.ts";
 import { usd } from "../../shared/draft/amount.ts";
 import { initiativePath } from "../../shared/initiative-path.ts";
-import { TYPE_LABEL } from "../../shared/initiative-type.ts";
+import { hasDraft, TYPE_LABEL } from "../../shared/initiative-type.ts";
+import {
+  type RaiseMark,
+  type RaiseState,
+  reachedMark,
+  shownTotal,
+  shownUsd,
+  takesMoney,
+} from "../../shared/raise.ts";
+import { RAISE_HEADINGS, type RaiseBody, renderRaiseMd } from "../../shared/raise-body.ts";
+import { utc } from "./vote-llms.ts";
 
 /** 2: `status` gained "ballot". 3: `fromVote`, TheDAO vote's award: one it gave a share is
- * "funded", and `pctFunded` counts that share. */
-export const FEED_SCHEMA_VERSION = 3;
+ * "funded", and `pctFunded` counts that share. 4: the type "raise" with its own fields
+ * (RaiseEntry), the status "closed", and `totals.raises`. */
+export const FEED_SCHEMA_VERSION = 4;
 
 const iso = (t: number | null) => (t ? new Date(t * 1000).toISOString() : null);
 
-export interface FeedInitiative {
+/** What a raise has in place of milestones; no other type has these fields. */
+interface RaiseEntry {
+  /** Lowest first: the minimum, the goals after it, and the maximum (`goalUsd`). */
+  marks: (RaiseMark & { reached: boolean })[];
+  /** When it closes, or closed. */
+  closesAt: string;
+  state: RaiseState;
+  /** What the team says of pledging and donating now; "" once it takes no money. */
+  pledgeNote: string;
+  donateNote: string;
+  budget: {
+    name: string;
+    minUsd: number;
+    maxUsd: number;
+    /** The range is for each team, not for the whole line. */
+    each: boolean;
+    intro: string;
+    tags: string[];
+    items: { title: string; text: string; tags: string[] }[];
+  }[];
+  budgetNote: string;
+  questions: RaiseBody["questions"];
+}
+
+export interface FeedInitiative extends Partial<RaiseEntry> {
   slug: string;
   url: string;
   markdownUrl: string;
   title: string;
   type: InitiativeType;
   categories: { slug: string; label: string }[];
-  /** "ballot": on the production round's ballot (a fully funded one stays "funded"). */
-  status: "open" | "ballot" | "funded";
+  /** "ballot": on the production round's ballot (a fully funded one stays "funded").
+   * "closed": a raise that takes no more pledges or donations (`state` says why). */
+  status: "open" | "ballot" | "funded" | "closed";
   summary: string;
   goalUsd: number;
   raisedUsd: number;
@@ -75,7 +111,14 @@ export interface Feed {
   schemaVersion: number;
   generatedAt: string;
   count: number;
-  totals: { goalUsd: number; raisedUsd: number; backers: number; rfps: number; grants: number };
+  totals: {
+    goalUsd: number;
+    raisedUsd: number;
+    backers: number;
+    rfps: number;
+    grants: number;
+    raises: number;
+  };
   initiatives: FeedInitiative[];
 }
 
@@ -88,6 +131,7 @@ const TOKEN_LIST = [
 /** What a feed entry takes from its board card: it moves with prices and donations, so a
  * stored feed takes it from the board at every read (liveFeed). */
 export function liveFields(card: Card) {
+  if (card.raise) return raiseFields(card, card.raise);
   const award = card.voteAward
     ? { tier: card.voteAward.tier, usd: Number(BigInt(card.voteAward.micro) / 10_000n) / 100 }
     : null;
@@ -104,6 +148,71 @@ export function liveFields(card: Card) {
     pctFunded: award ? pctOf(card.summary.total + award.usd, card.initiative.goalUsd) : card.pct,
     backers: card.backers,
   };
+}
+
+/** A raise's numbers and state of now, rounded down: they never read as a goal it hasn't met. */
+function raiseFields(card: Card, raise: NonNullable<Card["raise"]>) {
+  const { goalUsd } = card.initiative;
+  const total = shownTotal(raise, card.summary.total, raise.state);
+  const reached = reachedMark(raise, total);
+  const { notes } = raise;
+  const open = takesMoney(raise.state);
+  const reachedNow = raise.state === "reached";
+  return {
+    status: open ? "open" as const : "closed" as const,
+    goalUsd,
+    raisedUsd: Math.floor(total * 100 + 1e-6) / 100,
+    fromVote: null,
+    pctFunded: Math.min(100, Math.floor((total / goalUsd) * 1000) / 10),
+    backers: card.backers,
+    marks: raise.marks.map(({ usd, label }, i) => ({ usd, label, reached: i <= reached })),
+    // An admin may close a full one early.
+    closesAt: iso(Math.min(raise.closesAt, raise.final?.at ?? Infinity))!,
+    state: raise.state,
+    pledgeNote: open ? reachedNow ? notes.pledgeReached : notes.pledge : "",
+    donateNote: open ? reachedNow ? notes.donateReached : notes.donate : "",
+  };
+}
+
+/** A raise's text; its intro, why and how are sections. */
+function raiseText(b: RaiseBody) {
+  const names = (tags: RaiseBody["budget"][number]["tags"]) => tags.map((t) => t.name);
+  return {
+    sections: [
+      { key: "intro", heading: RAISE_HEADINGS.intro, markdown: b.intro },
+      { key: "why", heading: RAISE_HEADINGS.why, markdown: b.why },
+      { key: "how", heading: RAISE_HEADINGS.how, markdown: b.how },
+    ],
+    budget: b.budget.map((l) => ({
+      name: l.name,
+      minUsd: l.minUsd,
+      maxUsd: l.maxUsd,
+      each: l.each,
+      intro: l.intro,
+      tags: names(l.tags),
+      items: l.items.map((i) => ({ title: i.title, text: i.text, tags: names(i.tags) })),
+    })),
+    budgetNote: b.budgetNote,
+    questions: b.questions,
+  };
+}
+
+/** The same text as Markdown, from its entry. */
+function raiseEntryMd(x: FeedInitiative): string {
+  const section = (key: string) => x.sections.find((s) => s.key === key)?.markdown ?? "";
+  const tags = (names: string[]) => names.map((name) => ({ name }));
+  return renderRaiseMd({
+    intro: section("intro"),
+    budget: (x.budget ?? []).map((l) => ({
+      ...l,
+      tags: tags(l.tags),
+      items: l.items.map((i) => ({ ...i, tags: tags(i.tags) })),
+    })),
+    budgetNote: x.budgetNote ?? "",
+    why: section("why"),
+    how: section("how"),
+    questions: x.questions ?? [],
+  });
 }
 
 export function feedInitiative(
@@ -144,7 +253,7 @@ export function feedInitiative(
         amountUsd: p.amountUsd,
         status: p.status as "pledged" | "received",
       })),
-    sections: (r.type === "raise" ? [] : SECTIONS[r.type])
+    sections: (hasDraft(r) ? SECTIONS[r.type] : [])
       .map((key) => ({
         key,
         heading: FIELDS[key].heading,
@@ -163,6 +272,7 @@ export function feedInitiative(
     videos: r.videos ?? [],
     videoThumbnail: r.videoThumbnail || null,
     details: structured ? null : t.details.trim() || null,
+    ...(r.raiseBody ? raiseText(r.raiseBody) : {}),
   };
 }
 
@@ -192,11 +302,13 @@ function feedOf(initiatives: FeedInitiative[], now: number): Feed {
     generatedAt: new Date(now * 1000).toISOString(),
     count: initiatives.length,
     totals: {
-      goalUsd: initiatives.reduce((n, x) => n + x.goalUsd, 0),
+      // A raise's maximum is no part of what is asked.
+      goalUsd: initiatives.filter((x) => x.type !== "raise").reduce((n, x) => n + x.goalUsd, 0),
       raisedUsd: Math.round(initiatives.reduce((n, x) => n + x.raisedUsd, 0) * 100) / 100,
       backers: initiatives.reduce((n, x) => n + x.backers, 0),
       rfps: initiatives.filter((x) => x.type === "rfp").length,
       grants: initiatives.filter((x) => x.type === "grant").length,
+      raises: initiatives.filter((x) => x.type === "raise").length,
     },
     initiatives,
   };
@@ -219,29 +331,73 @@ export function liveFeed(base: Feed, cards: Card[], now: number): Feed | null {
   return feedOf(initiatives, now);
 }
 
+const RAISE_STATUS: Record<RaiseState, string> = {
+  open: "Open for funding",
+  reached: "Open for funding, its minimum reached",
+  full: "Full: at its maximum, it takes no new pledges or donations",
+  closing: "Closed: its final total is being confirmed",
+  closed: "Closed: it reached its minimum",
+  missed: "Closed under its minimum: no pledge comes due",
+};
+const utcOf = (at: string) => utc(Date.parse(at) / 1000);
+const backersOf = (x: FeedInitiative) => `${x.backers} backer${x.backers === 1 ? "" : "s"}`;
+
+/** Over its minimum, but its team hasn't confirmed that yet. */
+const unconfirmed = (x: FeedInitiative & RaiseEntry): boolean =>
+  x.state === "open" && x.raisedUsd >= x.marks[0].usd;
+
+/** What a raise's facts say in place of a status, a goal and a % funded. */
+const raiseFacts = (x: FeedInitiative & RaiseEntry): string[] => [
+  `- Status: ${RAISE_STATUS[x.state]}${unconfirmed(x) ? ", its minimum not confirmed yet" : ""}`,
+  `- Raised: ${usd(shownUsd(x.raisedUsd))} from ${backersOf(x)}`,
+  `- Goals: ${
+    x.marks.map((m) => `${usd(m.usd)} ${m.label}${m.reached ? " (reached)" : ""}`).join("; ")
+  }`,
+  `- ${x.status === "open" || x.state === "full" ? "Closes" : "Closed"}: ${utcOf(x.closesAt)}`,
+  ...(x.pledgeNote ? [`- Pledging now: ${x.pledgeNote}`] : []),
+  ...(x.donateNote ? [`- Donating now: ${x.donateNote}`] : []),
+];
+const isRaise = (x: FeedInitiative): x is FeedInitiative & RaiseEntry => Boolean(x.marks);
+
+/** What the index says of one after its type and category. */
+function indexFacts(x: FeedInitiative): string {
+  if (!isRaise(x)) return `${x.pctFunded}% funded of ${usd(x.goalUsd)}`;
+  const raised = `${usd(shownUsd(x.raisedUsd))} raised`;
+  if (x.status !== "open") return `${raised}. ${RAISE_STATUS[x.state]}`;
+  if (unconfirmed(x)) {
+    return `${raised}, its minimum of ${usd(x.marks[0].usd)} not confirmed yet, closes ${
+      utcOf(x.closesAt)
+    }`;
+  }
+  const next = x.marks.find((m) => !m.reached) ?? x.marks.at(-1)!;
+  return `${raised}, next goal ${usd(next.usd)} (${next.label}), closes ${utcOf(x.closesAt)}`;
+}
+
+const fundingFacts = (x: FeedInitiative): string[] => [
+  `- Status: ${
+    x.status === "funded"
+      ? "Fully funded"
+      : x.status === "ballot"
+      ? "On the ballot"
+      : "Open for funding"
+  }`,
+  `- Goal: ${usd(x.goalUsd)}`,
+  `- Raised: ${usd(x.raisedUsd)} (${x.pctFunded}% funded) from ${backersOf(x)}`,
+];
+
 /** The facts block every markdown output shares. */
 function factLines(x: FeedInitiative): string[] {
   const lines = [
     `- Type: ${TYPE_LABEL[x.type]}`,
     `- Categories: ${x.categories.map((c) => c.label).join(", ") || "none yet"}`,
-    `- Status: ${
-      x.status === "funded"
-        ? "Fully funded"
-        : x.status === "ballot"
-        ? "On the ballot"
-        : "Open for funding"
-    }`,
-    `- Goal: ${usd(x.goalUsd)}`,
-    `- Raised: ${usd(x.raisedUsd)} (${x.pctFunded}% funded) from ${x.backers} backer${
-      x.backers === 1 ? "" : "s"
-    }`,
+    ...(isRaise(x) ? raiseFacts(x) : fundingFacts(x)),
   ];
   if (x.fromVote) {
     lines.push(`- From TheDAO: ${usd(x.fromVote.usd)} (${tierName(x.fromVote.tier)})`);
   }
   if (x.recipientTeam) lines.push(`- Recipient team: ${x.recipientTeam}`);
   if (x.durationMonths) lines.push(`- Duration: ${x.durationMonths} months from funding`);
-  if (x.donate) {
+  if (x.donate && x.status !== "closed") {
     lines.push(
       `- Donate: Safe ${x.donate.safeAddress} on ${x.donate.chain} (chain ${x.donate.chainId}), ` +
         `tokens ${x.donate.tokens.map((t) => t.symbol).join(", ")}`,
@@ -264,7 +420,8 @@ function factLines(x: FeedInitiative): string[] {
 /** One initiative for llms-full.txt: `## Title`, the facts, then its text one level down. */
 export function entryMarkdown(x: FeedInitiative): string {
   const out = [`## ${x.title}`, "", ...factLines(x), "", x.summary.trim(), ""];
-  for (const s of x.sections) out.push(`### ${s.heading}`, "", demote(s.markdown), "");
+  if (isRaise(x)) out.push(demote(raiseEntryMd(x), 1), "");
+  else for (const s of x.sections) out.push(`### ${s.heading}`, "", demote(s.markdown), "");
   if (x.details) out.push(demote(x.details), "");
   if (x.milestones.length) {
     out.push(
@@ -286,11 +443,29 @@ export function entryMarkdown(x: FeedInitiative): string {
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
 }
 
-/** Headings inside an answer move down two levels so they nest under the entry. */
-const demote = (md: string) => md.replace(/^(#{1,4}) /gm, (_, h: string) => `${h}## `);
+/** Headings move down so they nest under the entry: two levels inside an answer, one in a
+ * raise's text, which has its own. */
+const demote = (md: string, levels = 2) =>
+  md.replace(/^(#{1,4}) /gm, (_, h: string) => `${h}${"#".repeat(levels)} `);
 
-/** The front-matter lines the public .md adds to the content-file shape (ignored by the sync). */
+/** The front-matter lines the public .md adds to the content-file shape. The sync ignores
+ * them (a raise's: RAISE_EXPORT_KEYS), but for a raise's `safe`, which its file has too: only
+ * while it takes money, as a place to send it. */
 export function feedFrontMatter(x: FeedInitiative): string[] {
+  if (isRaise(x)) {
+    return [
+      `url: ${x.url}`,
+      `funding_status: ${x.status}`,
+      `raise_state: ${x.state}`,
+      `raised: ${x.raisedUsd}`,
+      `backer_count: ${x.backers}`,
+      ...(x.pledgeNote ? [`pledge_note_now: ${x.pledgeNote}`] : []),
+      ...(x.donateNote ? [`donate_note_now: ${x.donateNote}`] : []),
+      ...(x.donate && x.status !== "closed"
+        ? [`safe: ${x.donate.safeAddress}`, `chain_id: ${x.donate.chainId}`]
+        : []),
+    ];
+  }
   const lines = [
     `url: ${x.url}`,
     `categories: ${x.categories.map((c) => c.slug).join(", ")}`,
@@ -304,26 +479,72 @@ export function feedFrontMatter(x: FeedInitiative): string[] {
   return lines;
 }
 
-export function llmsIndex(feed: Feed, origin: string): string {
+/** What is raised and asked, and how a donation is paid out. Milestones are an RFP's and a
+ * grant's: with a raise listed, whose they are is said, and each raise has its own sentence. */
+function llmsOpening(feed: Feed): string[] {
   const t = feed.totals;
+  const list = feed.initiatives;
+  const raises = list.filter(isRaise);
+  const others = list.filter((x) => !isRaise(x));
+  const sum = (of: (x: FeedInitiative) => number) => others.reduce((n, x) => n + of(x), 0);
+  const money = `${usd(Math.round(sum((x) => x.raisedUsd) * 100) / 100)} raised of ${
+    usd(t.goalUsd)
+  } asked, from ${sum((x) => x.backers)} backers. `;
+  const count = `> ${feed.count} approved Ethereum security initiatives ` +
+    `(${t.rfps} RFPs, ${t.grants} grants`;
+  const safe = "Every donation goes to that initiative's own Safe on Ethereum mainnet";
+  const evaluate = "To evaluate an initiative, read its full text: who ends up safer and from " +
+    "what attack, what gets built";
+  const adoption = "the adoption milestone that proves outside parties use it";
+  const compare = ". Compare the goal with the impact and with what is already raised. To back " +
+    "one, donate to its Safe from any wallet or exchange (the Safe address, " +
+    "chain and accepted tokens are in each entry), or pledge on its page. Read the donation terms first.";
+  if (!raises.length) {
+    return [
+      `${count}) looking for funding: ${money}${safe} and is paid out to the team only as ` +
+      "milestones are accepted.",
+      "",
+      `${evaluate}, and ${adoption}${compare}`,
+    ];
+  }
+  return [
+    `${count}, ${raises.length} raise${raises.length === 1 ? "" : "s"})` +
+    `${raises.every((x) => x.status === "open") ? " looking for funding" : ""}. ` +
+    (others.length ? `The RFPs and grants have ${money}` : "") + `${safe}.` +
+    (others.length
+      ? " One to an RFP or a grant is paid out to the team only as milestones are accepted."
+      : ""),
+    "",
+    `${evaluate}${others.length ? `, and, for an RFP or a grant, ${adoption}` : ""}${compare}`,
+    "",
+    "A raise is one large fundraise. It has a budget in place of milestones, a minimum, further " +
+    "goals up to a maximum (its `goalUsd`), and a closing time. If it closes under its minimum, " +
+    "no pledge comes due. A raise is never in TheDAO's vote.",
+    "",
+    ...raises.map((x) =>
+      `The raise "${x.title}" has ${usd(shownUsd(x.raisedUsd))} raised. Its minimum is ${
+        usd(x.marks[0].usd)
+      } and its maximum ${usd(x.goalUsd)}.${
+        x.status === "open" ? "" : ` ${RAISE_STATUS[x.state]}.`
+      }`
+    ),
+  ];
+}
+
+export function llmsIndex(feed: Feed, origin: string): string {
+  // Raises are named only when one is listed.
+  const [types, statuses] = feed.totals.raises
+    ? ["rfp|grant|raise", "open|ballot|funded|closed"]
+    : ["rfp|grant", "open|ballot|funded"];
   const out = [
     "# TheDAO Security Fund Initiatives",
     "",
-    `> ${feed.count} approved Ethereum security initiatives (${t.rfps} RFPs, ${t.grants} grants) ` +
-    `looking for funding: ${usd(t.raisedUsd)} raised of ${
-      usd(t.goalUsd)
-    } asked, from ${t.backers} backers. ` +
-    "Every donation goes to that initiative's own Safe on Ethereum mainnet and is paid out to the team only as milestones are accepted.",
-    "",
-    "To evaluate an initiative, read its full text: who ends up safer and from what attack, what gets built, " +
-    "and the adoption milestone that proves outside parties use it. Compare the goal with the impact and " +
-    "with what is already raised. To back one, donate to its Safe from any wallet or exchange (the Safe address, " +
-    "chain and accepted tokens are in each entry), or pledge on its page. Read the donation terms first.",
+    ...llmsOpening(feed),
     "",
     "## Data",
     "",
     `- [All initiatives, full text](${origin}/llms-full.txt): every approved initiative in one Markdown file, pinned first, then by total raised`,
-    `- [initiatives.json](${origin}/api/initiatives.json): the same data as JSON, filterable with ?type=rfp|grant, ?cat=<slug>, ?status=open|ballot|funded`,
+    `- [initiatives.json](${origin}/api/initiatives.json): the same data as JSON, filterable with ?type=${types}, ?cat=<slug>, ?status=${statuses}`,
     `- [JSON Schema](${origin}/api/initiatives.schema.json): the schema of initiatives.json`,
     "",
     "## Initiatives",
@@ -331,7 +552,7 @@ export function llmsIndex(feed: Feed, origin: string): string {
     ...feed.initiatives.map((x) =>
       `- [${x.title}](${x.markdownUrl}): ${TYPE_LABEL[x.type]}, ${
         x.categories[0]?.label ?? "uncategorized"
-      }, ${x.pctFunded}% funded of ${usd(x.goalUsd)}`
+      }, ${indexFacts(x)}`
     ),
     "",
     "## Support",
@@ -361,8 +582,8 @@ export function llmsFull(feed: Feed, origin: string): string {
   ].join("\n");
 }
 
-/** initiatives.json filters: ?type=rfp|grant, ?cat=<slug>[,<slug>] (any), ?status=open|ballot|funded
- * (open matches On the ballot too, like the board's Open filter). */
+/** initiatives.json filters: ?type=rfp|grant|raise, ?cat=<slug>[,<slug>] (any),
+ * ?status=open|ballot|funded|closed (open matches On the ballot too, like the board's Open filter). */
 export function filterFeed(feed: Feed, q: { type?: string; cat?: string; status?: string }): Feed {
   const cats = (q.cat ?? "").split(",").filter(Boolean);
   const initiatives = feed.initiatives.filter((x) =>

@@ -8,8 +8,7 @@ import { stageDataset, transientVoteKey } from "../db/dataset.ts";
  */
 import type { Db } from "../db/mod.ts";
 import type { Comment } from "../db/types.ts";
-import { K } from "../db/keys.ts";
-import { STATUS_INDEX_MARK } from "../db/initiatives.ts";
+import { K, STATUS_INDEX } from "../db/keys.ts";
 import { CLAIM_TTL_SECS } from "../db/comments.ts";
 import { HttpError } from "../lib/errors.ts";
 import { MAINTENANCE_META_KEY } from "./maintenance.ts";
@@ -271,7 +270,7 @@ async function restoreStaged(
   }
   // The rows came in without their derived copies' bookkeeping: the status
   // index is rebuilt on the next board read, and every card summary from its rows.
-  await kv.delete(K.meta(STATUS_INDEX_MARK));
+  await kv.delete(K.meta(STATUS_INDEX));
   await deleteAll(kv, ["card_summary"]);
   await deleteAll(kv, ["page_rows"]);
   // An isolate keeps an initiative's page rows and comments while their version holds:

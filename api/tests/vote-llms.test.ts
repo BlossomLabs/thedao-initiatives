@@ -1,5 +1,5 @@
 /** /vote/llms.txt: the round, its rules and every project, for an LLM drafting a ballot. */
-import { assert, assertEquals, assertStringIncludes } from "@std/assert";
+import { assert, assertEquals, assertFalse, assertStringIncludes } from "@std/assert";
 import { ballotEntrySection, type VoteLive, voteLlms } from "../services/vote-llms.ts";
 import { nextAddingOpen } from "../../shared/vote/add-plan.ts";
 import type { VoteSettings } from "../../shared/vote.ts";
@@ -482,6 +482,19 @@ Deno.test("vote llms ballot entry: approval, the live qualifying rule, round adm
   assertStringIncludes(text, "a round admin adds a qualified initiative");
   assertStringIncludes(text, "No deadline to qualify is set.");
   assert(!text.includes("Right now"), "no clock, no now");
+});
+
+Deno.test("vote llms ballot entry: a raise is never in the vote, said only when one is listed", () => {
+  const raise = { ...entries[0], slug: "example-raise", type: "raise" as const };
+  const said = (list: typeof entries) =>
+    voteLlms(m, list, "https://x.test", undefined, new Set(), undefined, settings);
+  assertFalse(/\braises?\b/i.test(said(entries)));
+  const text = said([...entries, raise]);
+  assertEquals(text.match(/A raise is never in the vote/g)?.length, 1);
+  assertEquals(
+    text.split("\n").filter((l) => !/A raise is never in the vote/.test(l)).join("\n"),
+    said(entries),
+  );
 });
 
 Deno.test("vote llms ballot entry: when the contract takes new initiatives", () => {

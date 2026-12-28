@@ -5,6 +5,7 @@ import { api, errorMessage } from "~/lib/api";
 import type { AdminComment, AdminTodo } from "~/lib/api-types";
 import { dayTime, plural, shortAddr, truncate } from "~/lib/format";
 import { cn } from "~/lib/utils";
+import { initiativePath } from "@shared/initiative-path";
 import TodoSection, { TodoRow } from "./TodoSection";
 import HeldQueue from "./HeldQueue";
 
@@ -30,7 +31,7 @@ function Entry({ c, extra }: { c: AdminComment; extra?: React.ReactNode }) {
 }
 
 const link = (c: AdminComment) =>
-  c.initiative ? `/initiative/${c.initiative.slug}#qa-${c.parentId ?? c.id}` : undefined;
+  c.initiative ? `${initiativePath(c.initiative)}#qa-${c.parentId ?? c.id}` : undefined;
 
 /** Held entries, reported entries and unanswered questions in one card. */
 export default function Comments({ data }: { data: AdminTodo }) {

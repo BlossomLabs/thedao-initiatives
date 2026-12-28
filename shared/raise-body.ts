@@ -38,7 +38,7 @@ export interface RaiseBody {
 }
 
 /** The `##` headings of a raise, in page order. */
-const HEADINGS = {
+export const RAISE_HEADINGS = {
   intro: "Summary",
   budget: "What your money pays for",
   why: "Why fund this",
@@ -142,7 +142,7 @@ export function parseRaiseBody(md: string): RaiseBody {
   const { lead, blocks, open } = cut(md.replace(/\r\n/g, "\n"), 2);
   if (open) reasons.push("a code block is never closed");
   if (lead) reasons.push(`text before the first heading: ${excerpt(lead)}`);
-  const known = Object.values(HEADINGS) as string[];
+  const known = Object.values(RAISE_HEADINGS) as string[];
   const texts = new Map<string, string>();
   for (const b of blocks) {
     if (!known.includes(b.title)) reasons.push(`unknown heading: ${b.title}`);
@@ -151,7 +151,7 @@ export function parseRaiseBody(md: string): RaiseBody {
   }
   const missing = known.filter((h) => !texts.get(h));
   if (missing.length) reasons.push(`missing: ${missing.join(", ")}`);
-  const text = (k: keyof typeof HEADINGS) => texts.get(HEADINGS[k]) ?? "";
+  const text = (k: keyof typeof RAISE_HEADINGS) => texts.get(RAISE_HEADINGS[k]) ?? "";
 
   const money = cut(text("budget"), 3);
   if (money.lead) reasons.push(`text before the first budget line: ${excerpt(money.lead)}`);
@@ -187,10 +187,10 @@ export function parseRaiseBody(md: string): RaiseBody {
 /** Never cut a file's text: a part past its cap is a sync error to fix in the file. */
 function lengthReasons(b: RaiseBody): string[] {
   const parts: [string, string][] = [
-    [HEADINGS.intro, b.intro],
+    [RAISE_HEADINGS.intro, b.intro],
     [NOTE, b.budgetNote],
-    [HEADINGS.why, b.why],
-    [HEADINGS.how, b.how],
+    [RAISE_HEADINGS.why, b.why],
+    [RAISE_HEADINGS.how, b.how],
     ...b.budget.flatMap((l): [string, string][] => [
       [l.name, l.intro],
       ...l.items.map((i): [string, string] => [i.title, i.text]),
@@ -210,9 +210,9 @@ export function renderRaiseMd(b: RaiseBody): string {
   const tagLine = (tags: BudgetTag[]) =>
     tags.length ? `Tags: ${tags.map((t) => t.name).join(", ")}` : "";
   return [
-    `## ${HEADINGS.intro}`,
+    `## ${RAISE_HEADINGS.intro}`,
     b.intro,
-    `## ${HEADINGS.budget}`,
+    `## ${RAISE_HEADINGS.budget}`,
     ...b.budget.flatMap((l) => [
       `### ${l.name} | ${usd(l.minUsd)} to ${usd(l.maxUsd)}${l.each ? " | each" : ""}`,
       l.intro,
@@ -220,11 +220,11 @@ export function renderRaiseMd(b: RaiseBody): string {
       ...l.items.flatMap((i) => [`#### ${i.title}`, i.text, tagLine(i.tags)]),
     ]),
     ...(b.budgetNote ? [`### ${NOTE}`, b.budgetNote] : []),
-    `## ${HEADINGS.why}`,
+    `## ${RAISE_HEADINGS.why}`,
     b.why,
-    `## ${HEADINGS.how}`,
+    `## ${RAISE_HEADINGS.how}`,
     b.how,
-    `## ${HEADINGS.questions}`,
+    `## ${RAISE_HEADINGS.questions}`,
     ...b.questions.flatMap((q) => [`### ${q.question}`, q.answer]),
   ].filter(Boolean).join("\n\n");
 }

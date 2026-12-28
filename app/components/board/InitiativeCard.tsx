@@ -35,6 +35,10 @@ import { cn } from "~/lib/utils";
 import RatingChip, { RatingForm } from "~/components/ratings/RatingChip";
 import type { RatingSummary } from "@shared/ratings";
 import { initiativePath } from "@shared/initiative-path";
+import { takesMoney } from "@shared/raise";
+import { useLiveRaise } from "~/hooks/use-live-raise";
+import PledgeRequestLink from "~/components/initiative/PledgeRequestLink";
+import { RaiseBar, RaiseCardMoney } from "~/components/raise/RaiseOnBoard";
 
 /**
  * Figma card: 16px radius, 24px padding, white/5 fill, white/10 border; Inter
@@ -106,6 +110,10 @@ export default function InitiativeCard({
   style?: React.CSSProperties;
 }) {
   const { initiative: r, summary, pct, backers, logos, funded, donationsEnabled } = card;
+  // A raise: its own bar and words, a Pledge button, and nothing of the vote or the ratings.
+  const isRaise = r.type === "raise";
+  const raise = useLiveRaise(card.raise, summary.total);
+  const raiseOpen = Boolean(raise && takesMoney(raise.state));
   // What the closed vote gave it (the board's own cards; the vote's result page has `final`).
   const fromVote = final === undefined && card.voteAward ? dollars(card.voteAward.micro) : 0;
   // A cancelled pledge left it short: not funded, so none of the gold.
@@ -118,7 +126,7 @@ export default function InitiativeCard({
   const onBallot = card.vote === "ballot";
   // Past the deadline to qualify, one not on the ballot is Open for funding: no vote mark.
   // The server's word ("closed") counts too, whatever this browser's clock says.
-  const vote = card.vote === "closed" ? undefined : voteFor(voteSettings, onBallot);
+  const vote = isRaise || card.vote === "closed" ? undefined : voteFor(voteSettings, onBallot);
   const standing = vote ? voteStanding(summary.total, r.goalUsd, vote, onBallot) : null;
   // One panel under the actions at a time: Donate, or (admins) the rating form.
   const [panel, setPanel] = useState<"donate" | "rate" | null>(null);
@@ -141,7 +149,22 @@ export default function InitiativeCard({
   const shown = callout ?? (reveal.open ? standing : null);
   // The top edge: AI pick or New, then the Featured pin.
   const label = cardLabel({ aiTop, featured, approvedAt: r.approvedAt });
-  const canDonate = tokensOk && donationsEnabled;
+  const canDonate = tokensOk && donationsEnabled && (!raise || raiseOpen);
+  // A donation under way when the raise closes keeps its panel, for no new one.
+  const [started, setStarted] = useState(false);
+  const donating = canDonate || (isRaise && started);
+  const details = (
+    <LinkButton
+      variant="ghost"
+      sm
+      to={initiativePath(r)}
+      prefetch="intent"
+      onMouseEnter={prefetch}
+      onFocus={prefetch}
+    >
+      Details <ArrowRight className="size-3.5" />
+    </LinkButton>
+  );
   return (
     <div
       {...reveal.handlers}
@@ -206,118 +229,137 @@ export default function InitiativeCard({
       <p className="mb-5 mt-2.5 line-clamp-3 min-h-[42px] text-[13px] leading-[1.6] text-white/55">
         {r.summary}
       </p>
-      {wBar
+      {raise
         ? (
-          <Bar
-            pct={pct}
-            votePct={votePct}
-            votePendingPct={votePendingPct}
-            tick={wTick}
-            whatIf
-            className="mt-auto"
-          >
-            {reveal.open && <WhatIfCallout w={wBar} at={wTick} side="top" titles={titles} />}
-          </Bar>
-        )
-        : standing
-        ? (
-          // Room above the bar for the callout.
-          <div className={cn("mt-auto", callout && "pt-9")}>
-            <Bar
-              pct={pct}
-              votePct={votePct}
-              votePendingPct={votePendingPct}
-              tick={tick}
-              label={`${pctText(pct)} funded. ${calloutText(standing)}`}
-            >
-              {shown && <VoteCallout state={shown} at={tick} side="top" />}
-            </Bar>
-          </div>
+          <>
+            <RaiseBar raise={raise} total={summary.total} className="mt-auto" />
+            <RaiseCardMoney raise={raise} total={summary.total} />
+          </>
         )
         : (
-          <Bar
-            pct={pct}
-            votePct={votePct}
-            votePendingPct={votePendingPct}
-            title={voteShare}
-            className="mt-auto"
-          />
-        )}
-      <div
-        className={cn(
-          "mt-2 flex items-start justify-between gap-2.5 text-[13px]",
-          zero ? "text-white/40" : "text-dao-green",
-        )}
-      >
-        {/* One line; on a narrow card, funded with the vote, its parts wrap whole. */}
-        <span className={fromVote > 0 ? "min-w-0" : "whitespace-nowrap"}>
-          <b
-            className={cn(
-              "whitespace-nowrap font-inter-tight font-normal",
-              zero ? "text-white/40" : "text-white/90",
-            )}
-          >
-            {final !== undefined ? usdShort(final) : <Money value={summary.total + fromVote} />}
-          </b>
-          {
-            /* The amount white (grey at zero), the goal quiet beside it. Funded with the
-            vote, "funded", then where it came from: raised in green, the vote's in gold. */
-          }
-          {final === undefined && (
-            <span className="whitespace-nowrap text-white/40">
-              {gold ? " funded" : <>{" "}of {usd(r.goalUsd)}</>}
-            </span>
-          )}
-          {/* The spaces between the parts stay outside them, or the line can't break there. */}
-          {fromVote > 0 && " "}
-          {fromVote > 0 && (
-            <span data-split className="whitespace-nowrap text-white/40">
-              (<span className="text-dao-green">{usdShort(summary.total)} raised</span> +{" "}
-              <span className="text-vote">{usdShort(fromVote)} TheDAO</span>)
-            </span>
-          )}
-          {backers > 0 && " "}
-          {backers > 0 && (
-            <span className="whitespace-nowrap text-[12px] text-white/30">
-              · {plural(backers, "backer")}
-            </span>
-          )}
-        </span>
-        {withdrawn
-          ? <WithdrawnChip />
-          : missing
-          ? <MissingChip missing={missing} stacked />
-          : w && final !== undefined
-          // After the vote the figure takes the place of the tier chip (the section names it).
-          ? <WhatIfFigure w={w} />
-          : w
-          ? (
-            // During the vote its tier stays in sight beside the figure.
-            <span className="flex min-w-0 items-center gap-3">
-              {voteTier && <FundingStatus tier={voteTier} byVote />}
-              <WhatIfFigure w={w} />
-            </span>
-          )
-          : funded || fundedOrVoted(card, votePct, voteTier) || (final !== undefined && voteTier)
-          ? <FundingStatus tier={voteTier} byVote={(votePct ?? 0) > 0 || final !== undefined} />
-          : final !== undefined
-          // Not funded and nothing computed for it yet: the final amount says it all.
-          ? null
-          : (
-            <span className="flex items-center gap-2">
-              <span
-                className={cn(
-                  "text-[12px]",
-                  pctOn ? "text-dao-green" : zero ? "text-white/25" : "text-white/45",
+          <>
+            {wBar
+              ? (
+                <Bar
+                  pct={pct}
+                  votePct={votePct}
+                  votePendingPct={votePendingPct}
+                  tick={wTick}
+                  whatIf
+                  className="mt-auto"
+                >
+                  {reveal.open && <WhatIfCallout w={wBar} at={wTick} side="top" titles={titles} />}
+                </Bar>
+              )
+              : standing
+              ? (
+                // Room above the bar for the callout.
+                <div className={cn("mt-auto", callout && "pt-9")}>
+                  <Bar
+                    pct={pct}
+                    votePct={votePct}
+                    votePendingPct={votePendingPct}
+                    tick={tick}
+                    label={`${pctText(pct)} funded. ${calloutText(standing)}`}
+                  >
+                    {shown && <VoteCallout state={shown} at={tick} side="top" />}
+                  </Bar>
+                </div>
+              )
+              : (
+                <Bar
+                  pct={pct}
+                  votePct={votePct}
+                  votePendingPct={votePendingPct}
+                  title={voteShare}
+                  className="mt-auto"
+                />
+              )}
+            <div
+              className={cn(
+                "mt-2 flex items-start justify-between gap-2.5 text-[13px]",
+                zero ? "text-white/40" : "text-dao-green",
+              )}
+            >
+              {/* One line; on a narrow card, funded with the vote, its parts wrap whole. */}
+              <span className={fromVote > 0 ? "min-w-0" : "whitespace-nowrap"}>
+                <b
+                  className={cn(
+                    "whitespace-nowrap font-inter-tight font-normal",
+                    zero ? "text-white/40" : "text-white/90",
+                  )}
+                >
+                  {final !== undefined
+                    ? usdShort(final)
+                    : <Money value={summary.total + fromVote} />}
+                </b>
+                {
+                  /* The amount white (grey at zero), the goal quiet beside it. Funded with the
+                vote, "funded", then where it came from: raised in green, the vote's in gold. */
+                }
+                {final === undefined && (
+                  <span className="whitespace-nowrap text-white/40">
+                    {gold ? " funded" : <>{" "}of {usd(r.goalUsd)}</>}
+                  </span>
                 )}
-              >
-                {pctText(pct)}
+                {/* The spaces between the parts stay outside them, or the line can't break there. */}
+                {fromVote > 0 && " "}
+                {fromVote > 0 && (
+                  <span data-split className="whitespace-nowrap text-white/40">
+                    (<span className="text-dao-green">{usdShort(summary.total)} raised</span> +{" "}
+                    <span className="text-vote">{usdShort(fromVote)} TheDAO</span>)
+                  </span>
+                )}
+                {backers > 0 && " "}
+                {backers > 0 && (
+                  <span className="whitespace-nowrap text-[12px] text-white/30">
+                    · {plural(backers, "backer")}
+                  </span>
+                )}
               </span>
-            </span>
-          )}
-      </div>
+              {withdrawn
+                ? <WithdrawnChip />
+                : missing
+                ? <MissingChip missing={missing} stacked />
+                : w && final !== undefined
+                // After the vote the figure takes the place of the tier chip (the section names it).
+                ? <WhatIfFigure w={w} />
+                : w
+                ? (
+                  // During the vote its tier stays in sight beside the figure.
+                  <span className="flex min-w-0 items-center gap-3">
+                    {voteTier && <FundingStatus tier={voteTier} byVote />}
+                    <WhatIfFigure w={w} />
+                  </span>
+                )
+                : funded || fundedOrVoted(card, votePct, voteTier) ||
+                    (final !== undefined && voteTier)
+                ? (
+                  <FundingStatus
+                    tier={voteTier}
+                    byVote={(votePct ?? 0) > 0 || final !== undefined}
+                  />
+                )
+                : final !== undefined
+                // Not funded and nothing computed for it yet: the final amount says it all.
+                ? null
+                : (
+                  <span className="flex items-center gap-2">
+                    <span
+                      className={cn(
+                        "text-[12px]",
+                        pctOn ? "text-dao-green" : zero ? "text-white/25" : "text-white/45",
+                      )}
+                    >
+                      {pctText(pct)}
+                    </span>
+                  </span>
+                )}
+            </div>
+          </>
+        )}
       <div className="@container/actions mt-4 flex flex-wrap items-center gap-2">
-        {canDonate && (
+        {donating && (
           <Button
             variant="primary"
             sm
@@ -331,17 +373,9 @@ export default function InitiativeCard({
             {panel === "donate" ? "Close" : "Donate"}
           </Button>
         )}
-        <LinkButton
-          variant="ghost"
-          sm
-          to={initiativePath(r)}
-          prefetch="intent"
-          onMouseEnter={prefetch}
-          onFocus={prefetch}
-        >
-          Details <ArrowRight className="size-3.5" />
-        </LinkButton>
-        {rating && (
+        {/* An open raise has Pledge in place of Details; its title is the link. */}
+        {raiseOpen ? <PledgeRequestLink initiativeId={r.id} card otherwise={details} /> : details}
+        {rating && !isRaise && (
           <RatingChip
             canRate={rating.canRate}
             summary={rating.summary}
@@ -387,7 +421,7 @@ export default function InitiativeCard({
           </div>
         )}
       </div>
-      <Reveal show={canDonate && panel === "donate"}>
+      <Reveal show={donating && panel === "donate"}>
         <div className="mt-3.5 border-t border-edge pt-3.5">
           <Suspense fallback={<DonateStandIn />}>
             <DonateWidget
@@ -395,11 +429,13 @@ export default function InitiativeCard({
               slug={r.slug}
               safeAddress={r.safeAddress}
               onConfirmed={onDonated}
+              onStarted={() => setStarted(true)}
+              closed={isRaise && !canDonate}
             />
           </Suspense>
         </div>
       </Reveal>
-      {rating?.canRate && (
+      {rating?.canRate && !isRaise && (
         <Reveal show={panel === "rate"} id={`rate-${r.id}`}>
           <div className="mt-3.5 border-t border-edge pt-3.5">
             <RatingForm

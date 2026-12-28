@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { clock, dayTime, dt, nearTime, zoneName } from "~/lib/format";
+import { clock, dayTime, dt, nearTime, shortDay, zoneName } from "~/lib/format";
 import { cn } from "~/lib/utils";
 
 /** The vote's dates: in the reader's own time zone, with UTC in the hover title, and a
@@ -73,6 +73,16 @@ export function When(
       {year && day === "date" && otherYear(at)
         ? `${dt(at)}, ${localTime(at, "none", zone)}`
         : localTime(at, day, zone)}
+    </time>
+  );
+}
+
+/** A date alone, "Nov 16": the reader's own day, so no clock and no zone. One of another year
+ * says which: "Nov 16, 2027". UTC in full is in its title. */
+export function WhenDay({ at }: { at: number }) {
+  return (
+    <time dateTime={new Date(at * 1000).toISOString()} title={utcTime(at)}>
+      {otherYear(at) ? dt(at) : shortDay(at)}
     </time>
   );
 }

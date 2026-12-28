@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import type { Deps, Vars } from "../middleware/context.ts";
 import { currentVote } from "../services/vote-active.ts";
 import { onBallotSlugs, type VoteManifest } from "../../shared/vote/manifest.ts";
-import { raiseState, takesMoney } from "../../shared/raise.ts";
+import { countedTotal, raiseState, takesMoney } from "../../shared/raise.ts";
 import { cardInitiative, ipfsUrl, raiseJson } from "../lib/json.ts";
 import type { Donation, Pledge, SafeSyncState } from "../db/types.ts";
 import type { CardRow } from "../db/initiatives.ts";
@@ -65,6 +65,10 @@ export interface Card {
   raise?: NonNullable<ReturnType<typeof raiseJson>>;
 }
 
+/** Raised its whole goal. Never said of a raise: at its maximum it is full. */
+const isFunded = (r: Pick<CardRow, "type" | "goalUsd">, totalUsd: number): boolean =>
+  r.type !== "raise" && Boolean(r.goalUsd && totalUsd >= r.goalUsd);
+
 export const pctOf = (total: number, goal: number): number =>
   goal ? Math.min(100, Math.round((1000 * total) / goal) / 10) : 0;
 
@@ -122,17 +126,17 @@ export function topSponsors(
     .slice(0, limit);
 }
 
-/** Board order: admin pins first (1 = top), then total raised, newest on ties. */
+/** Board order: admin pins first (1 = top), then total raised (a closed raise by its final
+ * total), newest on ties. */
 export function orderCards<
   T extends {
     initiative: { sortRank: number | null; createdAt: number };
-    summary: { total: number };
-  },
+  } & Parameters<typeof countedTotal>[0],
 >(cards: T[]): T[] {
   const key = (c: T) => {
     const rank = c.initiative.sortRank;
     const pinned = rank !== null && rank > 0;
-    return [pinned ? 0 : 1, pinned ? rank : 0, -c.summary.total, -c.initiative.createdAt];
+    return [pinned ? 0 : 1, pinned ? rank : 0, -countedTotal(c), -c.initiative.createdAt];
   };
   return [...cards].sort((a, b) => {
     const ka = key(a), kb = key(b);
@@ -182,7 +186,7 @@ export async function buildCard(
         logoUrl: ipfsUrl(deps.config, shownLogoCid(p)),
         url: p.url,
       })),
-    funded: Boolean(r.goalUsd && summary.total >= r.goalUsd),
+    funded: isFunded(r, summary.total),
     donationsEnabled: Boolean(
       tokensOk && r.safeAddress && r.status === "approved" && !r.withdrawalsOpen,
     ),
@@ -305,7 +309,7 @@ export type BoardData = Awaited<ReturnType<typeof buildBoardData>>;
 const totalsOf = (cards: Card[]) => ({
   count: cards.length,
   goal: cards.reduce((n, x) => n + x.initiative.goalUsd, 0),
-  raised: cards.reduce((n, x) => n + x.summary.total, 0),
+  raised: cards.reduce((n, x) => n + countedTotal(x), 0),
   backers: cards.reduce((n, x) => n + x.backers, 0),
   donations: cards.reduce((n, x) => n + x.donations, 0),
 });
@@ -347,7 +351,7 @@ export async function patchBoardData(
         summary,
         pct: pctOf(summary.total, x.goalUsd),
         ledger: x.safeAddress ? logsLedger(x.safeAddress, ledgers.scan) : null,
-        funded: Boolean(x.goalUsd && summary.total >= x.goalUsd),
+        funded: isFunded(x, summary.total),
         donationsEnabled: Boolean(
           tokensOk && x.safeAddress && x.status === "approved" && !c.returning,
         ),

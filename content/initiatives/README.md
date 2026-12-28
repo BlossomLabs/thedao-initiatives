@@ -161,6 +161,11 @@ Its answer.
   everything but letters and digits: `lamp.js` is `logos/lamp-js.png`. A tag with
   no file shows its name alone. Deleting a file later doesn't take the logo away.
 - The text of a raise changes only here, never on the site.
+- `/initiative/<slug>.md` gives a published raise back in this format. Add `status: pending`
+  to sync it again. The lines it adds (`url`, `funding_status`, `raise_state`, `raised`,
+  `backer_count`, `chain_id`, `closed_at`, `pledged_by`, `proposer`, `contact`, `funders`, and
+  the `_now` and `_when` lines of the notes) are ignored. `safe` is left out once the raise
+  takes no more money.
 - A raise can live outside this folder:
   `CONTENT_DIR=<folder> deno task sync-content`, with its logos in `<folder>/logos`.
 

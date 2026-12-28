@@ -13,6 +13,7 @@ import { multicall } from "../chain/multicall.ts";
 import { HttpError } from "../lib/errors.ts";
 import { readIpfs } from "../lib/ipfs.ts";
 import type { Deps } from "../middleware/context.ts";
+import { rootPathJson } from "../lib/json.ts";
 import {
   type Gift,
   type LeafRef,
@@ -283,6 +284,7 @@ export async function withdrawalsOf(
         safe,
         item = {
           slug: row?.slug ?? tree.slug,
+          ...rootPathJson(row ?? {}),
           title: row?.title ?? tree.slug,
           team: row?.type === "grant" ? row.recipientTeam ?? "" : "",
           tokens: [],
@@ -366,6 +368,7 @@ export async function withdrawalsOverview(
       item = {
         id: row.id,
         slug: row.slug,
+        ...rootPathJson(row),
         title: row.title,
         open: Boolean(row.withdrawalsOpen),
         tokens: [],

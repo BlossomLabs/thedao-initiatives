@@ -1,12 +1,13 @@
 import { PartyPopper } from "lucide-react";
-import type { BoardStatus } from "~/lib/board-view";
+import type { BoardStatus, FundingSection } from "~/lib/board-view";
 
 /**
  * Funding status as a 14px glyph, in the funding bar's colours: a dashed ring for
  * any status, part-filled for open for funding, a check once it qualifies for
- * the vote, a ticked ballot box once it is on the ballot, and a party popper once fully funded.
+ * the vote, a ticked ballot box once it is on the ballot, a party popper once fully funded, and a plain ring for
+ * the raises that take no more money.
  */
-export default function FundingGlyph({ status }: { status: BoardStatus }) {
+export default function FundingGlyph({ status }: { status: BoardStatus | FundingSection }) {
   return (
     <svg viewBox="0 0 16 16" className="size-3.5 flex-none" aria-hidden="true">
       {status === "all" && (
@@ -19,6 +20,17 @@ export default function FundingGlyph({ status }: { status: BoardStatus }) {
           strokeOpacity=".55"
           strokeWidth="1.6"
           strokeDasharray="2.4 2.2"
+        />
+      )}
+      {status === "closed" && (
+        <circle
+          cx="8"
+          cy="8"
+          r="6"
+          fill="none"
+          stroke="currentColor"
+          strokeOpacity=".55"
+          strokeWidth="1.8"
         />
       )}
       {status === "open" && (

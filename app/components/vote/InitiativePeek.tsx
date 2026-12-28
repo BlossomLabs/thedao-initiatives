@@ -10,6 +10,7 @@ import CategoryDot from "~/components/ui/CategoryDot";
 import { categoryOf } from "~/lib/categories";
 import { cn } from "~/lib/utils";
 import type { BallotItem } from "./TierBallot";
+import { initiativePath } from "@shared/initiative-path";
 import BriefList, { askText, PledgerStack } from "./BriefList";
 import NewPill from "./NewPill";
 import { useMedia } from "~/hooks/use-media";
@@ -393,7 +394,7 @@ export default function InitiativePeek<W extends string>(
                   className="ml-auto"
                   variant="ghost"
                   sm
-                  to={`/initiative/${item.slug}`}
+                  to={initiativePath(item.card?.initiative ?? item)}
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={`Open full page for ${item.title} (opens in a new tab)`}

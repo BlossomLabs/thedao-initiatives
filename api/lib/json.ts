@@ -299,7 +299,7 @@ export function commentJson(
 export function adminCommentJson(
   c: Comment,
   live: string[],
-  initiative?: { slug: string; title: string } | null,
+  initiative?: Pick<Initiative, "slug" | "rootPath" | "title"> | null,
 ) {
   return {
     ...commentJson(c, live),
@@ -310,6 +310,8 @@ export function adminCommentJson(
     reports: c.reports,
     aiSummary: c.aiSummary,
     aiScreen: c.aiScreen ?? null,
-    initiative: initiative ? { slug: initiative.slug, title: initiative.title } : null,
+    initiative: initiative
+      ? { slug: initiative.slug, ...rootPathJson(initiative), title: initiative.title }
+      : null,
   };
 }

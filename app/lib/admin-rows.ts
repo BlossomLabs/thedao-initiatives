@@ -1,22 +1,23 @@
 import type { AdminInitiative, Summary } from "~/lib/api-types";
 import { plural } from "~/lib/format";
-import { type AdminQuery, UNTAGGED } from "~/lib/admin-query";
+import { type AdminFunding, type AdminQuery, UNTAGGED } from "~/lib/admin-query";
 
 type Row = { initiative: AdminInitiative; summary?: Pick<Summary, "total"> };
 type Facet = "type" | "status" | "cats" | "funding";
 
-/** Fully funded, as the board says it: raised at least the goal. */
-const funded = ({ initiative: r, summary }: Row) =>
-  Boolean(r.goalUsd && (summary?.total ?? 0) >= r.goalUsd);
+/** Its funding, as the board says it: "funded" once it raised at least the goal. A raise at
+ * its maximum is neither: it is never funded, and takes no more money. */
+function fundingOf({ initiative: r, summary }: Row): AdminFunding | null {
+  if (!r.goalUsd || (summary?.total ?? 0) < r.goalUsd) return "open";
+  return r.type === "raise" ? null : "funded";
+}
 
 /** One row against the query; `skip` leaves one facet out (for that pill's counts). */
 function matches(row: Row, q: AdminQuery, skip?: Facet): boolean {
   const r = row.initiative;
   if (skip !== "type" && q.type !== "all" && r.type !== q.type) return false;
   if (skip !== "status" && q.status !== "all" && r.status !== q.status) return false;
-  if (skip !== "funding" && q.funding !== "all" && funded(row) !== (q.funding === "funded")) {
-    return false;
-  }
+  if (skip !== "funding" && q.funding !== "all" && fundingOf(row) !== q.funding) return false;
   if (
     skip !== "cats" && q.cats.length &&
     !q.cats.some((c) => c === UNTAGGED ? !r.categories.length : r.categories.includes(c))

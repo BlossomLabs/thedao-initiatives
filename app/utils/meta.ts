@@ -11,7 +11,8 @@ export interface MetaOptions {
   title?: string;
   description?: string;
   image?: string;
-  url?: string;
+  /** Its own path; null when only the loaded page knows it: then no canonical link here. */
+  url?: string | null;
   type?: "website" | "article";
   noIndex?: boolean;
 }
@@ -33,7 +34,7 @@ export function generateMeta(options: MetaOptions = {}) {
     ? title
     : `${title} | ${SITE_NAME}`;
   const fullImageUrl = image.startsWith("http") ? image : `${SITE_URL}${image}`;
-  const fullUrl = url.startsWith("http") ? url : `${SITE_URL}${url}`;
+  const fullUrl = url?.startsWith("http") ? url : `${SITE_URL}${url ?? ""}`;
 
   const meta: Array<{
     name?: string;
@@ -66,7 +67,7 @@ export function generateMeta(options: MetaOptions = {}) {
     },
 
     // Canonical URL
-    { tagName: "link", rel: "canonical", href: fullUrl },
+    ...(url === null ? [] : [{ tagName: "link", rel: "canonical", href: fullUrl }]),
 
     // Basic meta
     { name: "description", content: description },

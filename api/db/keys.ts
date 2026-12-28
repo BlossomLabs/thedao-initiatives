@@ -3,6 +3,12 @@
 export type ReadOptions = { consistency: Deno.KvConsistencyLevel } | undefined;
 
 /** Single source of truth for every KV key shape. */
+/** Where the status index is, and its mark under meta. A new name for each new shape of the
+ * cards: during a deploy the version before still writes, and empties, its own. */
+export const STATUS_INDEX = "rfp_by_status_v5";
+/** The one before: deleted once no instance uses it (db/initiatives.ts). */
+export const OLD_STATUS_INDEX = "rfp_by_status";
+
 export const K = {
   initiative: (id: string) => ["rfp", id] as const,
   initiativeBySlug: (slug: string) => ["rfp_by_slug", slug] as const,
@@ -73,8 +79,8 @@ export const K = {
   lock: (name: string) => ["lock", name] as const,
   /** The card fields of every row under its status (db/initiatives.ts cards()): what the
    * board lists instead of every full row. Derived; rebuilt when the mark under meta is gone. */
-  initiativesByStatus: (status: string) => ["rfp_by_status", status] as const,
-  initiativeByStatus: (status: string, id: string) => ["rfp_by_status", status, id] as const,
+  initiativesByStatus: (status: string) => [STATUS_INDEX, status] as const,
+  initiativeByStatus: (status: string, id: string) => [STATUS_INDEX, status, id] as const,
   /** Bumped by every pledge or donation write; a card summary carries the one it was built from. */
   cardVersion: (rfpId: string) => ["card_version", rfpId] as const,
   cardSummary: (rfpId: string) => ["card_summary", rfpId] as const,

@@ -66,6 +66,13 @@ const two = () => [
   }),
 ];
 
+it("links each initiative at its own address", async () => {
+  show(withdrawals({ items: [item({ slug: "lamps", title: "Lamps", rootPath: true }), item()] }));
+  expect(await screen.findByRole("link", { name: "Lamps" })).toHaveAttribute("href", "/lamps");
+  expect(screen.getByRole("link", { name: item().title }))
+    .toHaveAttribute("href", `/initiative/${item().slug}`);
+});
+
 it("adds up what is left and withdraws all of it in one transaction", async () => {
   vi.mocked(sendWithdrawal).mockReturnValue(new Promise(() => {}));
   show(withdrawals({ items: two() }));

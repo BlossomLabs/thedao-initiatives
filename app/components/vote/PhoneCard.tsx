@@ -10,6 +10,7 @@ import { usd } from "~/lib/format";
 import { cn } from "~/lib/utils";
 import type { PeekChoice } from "./InitiativePeek";
 import type { BallotItem } from "./TierBallot";
+import { initiativePath } from "@shared/initiative-path";
 import BriefList, { PledgerStack } from "./BriefList";
 import NewPill from "./NewPill";
 import {
@@ -502,7 +503,7 @@ function Face(
         <LinkButton
           variant="ghost"
           sm
-          to={`/initiative/${item.slug}`}
+          to={initiativePath(item.card?.initiative ?? item)}
           target="_blank"
           rel="noopener noreferrer"
           aria-label={`Open full page for ${item.title} (opens in a new tab)`}

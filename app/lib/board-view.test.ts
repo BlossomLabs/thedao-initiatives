@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Card, InitiativeType } from "./api-types";
 import { CATEGORIES } from "./categories";
+import { boardRaise, confirmed, raiseCard } from "~/components/raise/fixtures";
 import {
   activeFilterCount,
   aiPicks,
@@ -731,4 +732,121 @@ it("the type filter offers raises only when the board has one, or the URL asks f
   const hidden = facetCounts([...plain, raise], { ...DEFAULT_VIEW, cats: ["opsec"] }).type;
   expect(hidden).toEqual({ all: 0, rfp: 0, grant: 0, raise: 0 });
   expect(offeredTypes(hidden, "all")).toContain("raise");
+});
+
+describe("a raise among the others", () => {
+  const named = (title: string, c: Card, cats = ["opsec"]): Card => ({
+    ...c,
+    initiative: { ...c.initiative, id: title, title, categories: cats },
+  });
+  const final = (reached: boolean) => ({ at: 1, totalUsd: 3_100_000, reached });
+  // 36.7% of the way to $3M, with $1.9M left.
+  const open = named("Open raise", raiseCard(confirmed(), 1_100_000));
+  const full = named("Full raise", raiseCard(confirmed("full", { topMark: 3 }), 9_000_000));
+  const closed = named(
+    "Closed raise",
+    raiseCard(confirmed("closed", { topMark: 1, final: final(true) }), 3_100_000),
+  );
+  const missed = named(
+    "Missed raise",
+    raiseCard(boardRaise({ state: "missed", final: final(false) }), 400_000),
+  );
+  const half = card("Half", { cats: ["opsec"], goal: 4_000_000, raised: 2_000_000 });
+  const tenth = card("Tenth", { cats: ["opsec"], goal: 200_000, raised: 20_000 });
+  const done = card("Done", { cats: ["opsec"], goal: 100_000, raised: 100_000 });
+  const cards = [full, closed, open, missed, half, done, tenth];
+  const titles = (l: Card[]) => l.map((c) => c.initiative.title);
+  const sorted = (sort: BoardView["sort"]) => titles(sortCards(cards, sort));
+
+  it("is measured to the goal it is at; one that takes no more money comes last", () => {
+    expect(sorted("closest")).toEqual([
+      "Done",
+      "Half",
+      "Open raise",
+      "Tenth",
+      "Full raise",
+      "Closed raise",
+      "Missed raise",
+    ]);
+    expect(sorted("least-left")).toEqual([
+      "Done",
+      "Tenth",
+      "Open raise",
+      "Half",
+      "Full raise",
+      "Closed raise",
+      "Missed raise",
+    ]);
+    // In its category too: never with the funded ones.
+    expect(sorted("category")).toEqual([
+      "Done",
+      "Half",
+      "Open raise",
+      "Tenth",
+      "Full raise",
+      "Closed raise",
+      "Missed raise",
+    ]);
+  });
+
+  it("over its minimum but not confirmed, what is left is up to the next goal", () => {
+    const over = (total: number) => named("Unconfirmed", raiseCard(boardRaise(), total));
+    const near = card("Near", { cats: ["opsec"], goal: 200_000, raised: 190_000 });
+    const order = (total: number) => titles(sortCards([over(total), near, half], "least-left"));
+    expect(order(1_100_000)).toEqual(["Near", "Unconfirmed", "Half"]); // to the second goal
+    expect(order(3_100_000)).toEqual(["Near", "Half", "Unconfirmed"]); // to the third goal
+    expect(order(8_000_000)).toEqual(["Near", "Unconfirmed", "Half"]); // to the maximum
+  });
+
+  it("sorts by the goal its card names", () => {
+    const list = [open, half, tenth, named("New raise", raiseCard(boardRaise(), 5))];
+    expect(titles(sortCards(list, "goal-asc"))).toEqual([
+      "Tenth",
+      "New raise",
+      "Open raise",
+      "Half",
+    ]);
+    expect(titles(sortCards(list, "goal-desc"))).toEqual([
+      "Half",
+      "Open raise",
+      "New raise",
+      "Tenth",
+    ]);
+  });
+
+  it("is never Fully funded, and Open for funding only while it takes money", () => {
+    const v = { ...DEFAULT_VIEW, sort: "recommended" as const };
+    expect(titles(applyView(cards, { ...v, status: "funded" }))).toEqual(["Done"]);
+    expect(titles(applyView(cards, { ...v, status: "open" }))).toEqual([
+      "Open raise",
+      "Half",
+      "Tenth",
+    ]);
+    expect(titles(applyView(cards, { ...v, status: "ballot" }))).toEqual([]);
+    expect(titles(applyView(cards, v))).toHaveLength(7);
+    expect(groupByFunding(cards).map((g) => [g.key, titles(g.cards)])).toEqual([
+      ["funded", ["Done"]],
+      ["open", ["Open raise", "Half", "Tenth"]],
+      ["closed", ["Full raise", "Closed raise", "Missed raise"]],
+    ]);
+    expect(fullyFunded(full)).toBe(false);
+  });
+
+  it("is filed under its first category, and its money counts there", () => {
+    const both = named("Both", open, ["defi", "opsec"]);
+    const groups = groupByPrimary([both, tenth]);
+    expect(groups.find((g) => g.slug === "defi")).toMatchObject({ raised: 1_100_000 });
+    // Closed at $3.1M, its pledges paid but still open: counted once.
+    const paid = raiseCard(confirmed("closed", { topMark: 1, final: final(true) }), 6_200_000);
+    expect(groupByPrimary([named("Paid", paid)])[0].raised).toBe(3_100_000);
+    expect(titles(groups.find((g) => g.slug === "opsec")!.cards)).toEqual(["Tenth"]);
+    const cats = { ...DEFAULT_VIEW, cats: ["opsec"] };
+    expect(titles(applyView([both, tenth], cats))).toContain("Both");
+  });
+
+  it("is found by its title and summary", () => {
+    const found = (q: string) => titles(applyView(cards, { ...DEFAULT_VIEW, q }));
+    expect(found("open raise")).toEqual(["Open raise"]);
+    expect(found("harbour")).toHaveLength(4);
+  });
 });

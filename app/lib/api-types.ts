@@ -545,6 +545,29 @@ export interface AdminTodoRaise {
   state: RaiseState;
 }
 
+/** POST /api/admin/check-content: what uploading a content file would do. */
+export interface ContentCheck {
+  /** Why it can't be uploaded, null when it can. */
+  error: string | null;
+  title: string;
+  type: InitiativeType | null;
+  /** The status a new initiative would get. */
+  status: Initiative["status"] | null;
+  /** The one the file changes, null for a new one. */
+  existing: { slug: string; title: string; status: Initiative["status"] } | null;
+  /** On the ballot: its goal, type and affiliations stay. */
+  kept: boolean;
+  words: string[];
+  missingLogos: string[];
+}
+
+/** POST /api/admin/sync-content: all of it, or nothing and its errors. */
+export interface ContentSync {
+  created: number;
+  updated: number;
+  errors: string[];
+}
+
 /** GET /api/admin/todo: the dashboard's first paint, KV only. */
 export interface AdminTodo {
   /** Pending submissions, oldest first. */

@@ -202,6 +202,14 @@ it("the admin list is always in view: it is a security fact, not a tool behind a
   expect(screen.queryByRole("button", { name: "Sync content" })).toBeNull();
 });
 
+it("More opens the upload of an initiative's file", async () => {
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "More" }));
+  fireEvent.click(screen.getByRole("button", { name: "Upload initiative" }));
+  expect(await screen.findByRole("region", { name: "Upload initiative" })).toBeInTheDocument();
+  expect(where.search).toBe("?panel=upload");
+});
+
 it("a hidden contact is its own button, not a banner above the table", async () => {
   vi.mocked(api).mockImplementation(answer(
     rows.map((r) => ({ ...r, initiative: { ...r.initiative, contact: undefined } })),

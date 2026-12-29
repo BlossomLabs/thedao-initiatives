@@ -52,7 +52,12 @@ import { decimalsOf } from "./initiatives.ts";
 import { LIMITS } from "../../shared/draft/mod.ts";
 import { predictSafeAddress, safeDeployCalldata, signersConfigured } from "../chain/safe.ts";
 import { isAddress, toChecksum } from "../chain/address.ts";
-import { LOGO_NAME_RE, syncContent } from "../services/content.ts";
+import {
+  checkContent,
+  CONTENT_FILE_CHARS,
+  LOGO_NAME_RE,
+  syncContent,
+} from "../services/content.ts";
 import { refreshLedger } from "../services/ledger.ts";
 import { exportBackup, restoreBackup, validateBackup } from "../services/backup.ts";
 import { liveRoles } from "../services/roles.ts";
@@ -2059,7 +2064,23 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
     return c.json({ name, cid, logoUrl: ipfsUrl(config, cid!), reused: false });
   });
 
-  /** Push-based content sync: the repo's content/initiatives/*.md, sent by scripts/sync-content.ts. */
+  /** What a sync of one file would do (Admin, "Upload initiative"). It writes nothing. */
+  r.post("/check-content", async (c) => {
+    const body = await jsonBody(c, ["name", "text"]);
+    if (typeof body.name !== "string" || typeof body.text !== "string") {
+      throw new HttpError(400, "Send the file's name and its text.");
+    }
+    return c.json(
+      await checkContent(
+        db,
+        { name: body.name.slice(0, 200), text: body.text },
+        await productionManifest(db),
+      ),
+    );
+  });
+
+  /** Push-based content sync: the repo's content/initiatives/*.md, sent by scripts/sync-content.ts,
+   * or one file from Admin, "Upload initiative". */
   r.post("/sync-content", requireRecentAuth(deps.now), async (c) => {
     const body = await jsonBody(c, ["files"]);
     const files = Array.isArray(body.files) ? body.files : [];
@@ -2071,7 +2092,7 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
         f && typeof f === "object" && typeof f.name === "string" &&
         typeof f.text === "string"
       )
-      .map((f) => ({ name: f.name.slice(0, 200), text: f.text.slice(0, 200_000) }));
+      .map((f) => ({ name: f.name.slice(0, 200), text: f.text.slice(0, CONTENT_FILE_CHARS) }));
     const result = await syncContent(
       db,
       clean,

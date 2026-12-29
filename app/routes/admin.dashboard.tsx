@@ -14,6 +14,7 @@ import Comments from "~/components/admin/dashboard/Comments";
 import QuickPledge from "~/components/admin/dashboard/QuickPledge";
 import AllInitiatives from "~/components/admin/dashboard/AllInitiatives";
 import Services, { servicesOk } from "~/components/admin/dashboard/Services";
+import UploadInitiative from "~/components/admin/dashboard/UploadInitiative";
 import { useAdminStatus, useAdminTodo } from "~/components/admin/dashboard/queries";
 import { useSession } from "~/context/session";
 import { useSiteSettings } from "~/hooks/use-site-settings";
@@ -30,7 +31,7 @@ import { cn } from "~/lib/utils";
 export const clientLoader = roundLoader;
 
 /** The tools an admin uses now and then, shown on this page when picked from More. */
-const PANELS = { services: "Services" } as const;
+const PANELS = { upload: "Upload initiative", services: "Services" } as const;
 type Panel = keyof typeof PANELS;
 
 function Dot({ on, color }: { on: boolean; color: "green" | "red" | "gold" | "amber" }) {
@@ -211,6 +212,7 @@ export default function Dashboard() {
               <X className="size-3.5" aria-hidden="true" />
             </Button>
           </div>
+          {panel === "upload" && <UploadInitiative />}
           {panel === "services" && <Services {...status} />}
         </section>
       )}

@@ -3,7 +3,13 @@ import { assert, assertEquals, assertRejects, assertThrows } from "@std/assert";
 import { ADMIN, harness, j, proposerToken } from "./app-helpers.ts";
 import { EXAMPLE_FILE, insertRaise, RAISE } from "./raise-fixture.ts";
 import { minimalSubmission, revisionBody, syntheticContentFiles } from "./fixtures.ts";
-import { parseInitiativeFile, syncContent, tagLogoName } from "../services/content.ts";
+import {
+  checkContent,
+  type ContentCheck,
+  parseInitiativeFile,
+  syncContent,
+  tagLogoName,
+} from "../services/content.ts";
 import { parseRaiseBody, renderRaiseMd } from "../../shared/raise-body.ts";
 import { isStructured, LIMITS } from "../../shared/draft/mod.ts";
 import { K, STATUS_INDEX } from "../db/keys.ts";
@@ -376,5 +382,44 @@ Deno.test("raise sync: words the site avoids are named in the result, and synced
   assert(row.raise!.notes.pledge.startsWith("Fully Refundable"));
   // Nobody but the admin who syncs is told.
   assert(!(await (await h.req("/api/initiatives/example-raise")).text()).includes("avoids"));
+  h.close();
+});
+
+Deno.test("check: what an upload would do, and nothing written", async () => {
+  const h = await harness({ env: { RATE_LIMIT_MODE: "off" } });
+  const token = await h.mint(ADMIN, true);
+  const check = async (text: string, name = NAME, as = token) => {
+    const res = await h.req("/api/admin/check-content", {
+      method: "POST",
+      token: as,
+      json: { name, text },
+    });
+    return { status: res.status, body: await res.json() as ContentCheck };
+  };
+  const { body: fresh } = await check(EXAMPLE_FILE);
+  assertEquals([fresh.error, fresh.type, fresh.status, fresh.existing, fresh.words], [
+    null,
+    "raise",
+    "pending",
+    null,
+    [],
+  ]);
+  const tags = parseInitiativeFile(EXAMPLE_FILE).raiseBody!.budget
+    .flatMap((l) => [...l.tags, ...l.items.flatMap((i) => i.tags)]);
+  assertEquals(fresh.missingLogos, [...new Set(tags.map((t) => tagLogoName(t.name)))]);
+  assertEquals(await h.db.initiatives.bySourceSlug("example-raise"), null);
+
+  await sync(h, EXAMPLE_FILE);
+  await h.db.logos.set(fresh.missingLogos[0], "bafylogo", "x");
+  const { body: again } = await check(edited("Wicks, glass", "Wicks held, glass"));
+  const row = (await h.db.initiatives.bySourceSlug("example-raise"))!;
+  assertEquals(again.existing, { slug: row.slug, title: row.title, status: "pending" });
+  assertEquals([again.words, again.missingLogos], [["held"], fresh.missingLogos.slice(1)]);
+
+  const { body: wrong } = await check(edited("status: pending", "status: approved"));
+  assertEquals(wrong.error, "status must be pending: an admin approves a raise on the site");
+  assert((await check(EXAMPLE_FILE, "notes.txt")).body.error?.includes(".md"));
+  assert((await checkContent(h.db, { name: NAME, text: "x".repeat(200_001) })).error);
+  assertEquals((await check(EXAMPLE_FILE, NAME, await proposerToken(h))).status, 403);
   h.close();
 });

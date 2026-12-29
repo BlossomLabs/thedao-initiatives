@@ -12,7 +12,7 @@ import { parseThumbnail, parseVideos, type Video } from "../../shared/videos.ts"
 import { MAX_SUMMARY, MAX_TITLE } from "../config.ts";
 import { parseDuration, parseGoal, validateHttpsLink } from "../lib/validate.ts";
 import type { Db } from "../db/mod.ts";
-import type { InitiativeStatus, InitiativeType } from "../db/types.ts";
+import type { Initiative, InitiativeStatus, InitiativeType } from "../db/types.ts";
 import { isAddress, toChecksum } from "../chain/address.ts";
 import { readCategories } from "../../shared/categories.ts";
 import { marksError, type Raise } from "../../shared/raise.ts";
@@ -523,8 +523,6 @@ async function withTagLogos(
   };
 }
 
-/** Publish the complete content batch together, or return errors without changes. */
-
 /** For the sync's output: the ballot initiatives whose goal, type and affiliations it left
  * as they are (#149), or null when there are none. */
 export function syncKeptNote(kept: string[]): string | null {
@@ -534,6 +532,80 @@ export function syncKeptNote(kept: string[]): string | null {
   }. Change a goal from the initiative's edit page; a round admin signs it.`;
 }
 
+/** The most a content file may hold: the sync cuts the rest. */
+export const CONTENT_FILE_CHARS = 200_000;
+
+/** What a sync of this file would do, from reads alone. A clash only the write can see (an
+ * address another initiative has) still shows in the sync's own errors. */
+export interface ContentCheck {
+  /** Why the sync would refuse the file; null when it reads well. */
+  error: string | null;
+  title: string;
+  type: Initiative["type"] | null;
+  /** The status a new row would get. */
+  status: InitiativeStatus | null;
+  /** The initiative the file updates, null for a new one. */
+  existing: Pick<Initiative, "slug" | "title" | "status"> | null;
+  /** On the ballot: its goal, type and affiliations stay as they are. */
+  kept: boolean;
+  /** The words a raise's text should avoid; it can be synced all the same. */
+  words: string[];
+  /** The logo files a raise's tags would use and the site doesn't have. */
+  missingLogos: string[];
+}
+
+export async function checkContent(
+  db: Db,
+  file: { name: string; text: string },
+  round?: VoteManifest,
+): Promise<ContentCheck> {
+  const out: ContentCheck = {
+    error: null,
+    title: "",
+    type: null,
+    status: null,
+    existing: null,
+    kept: false,
+    words: [],
+    missingLogos: [],
+  };
+  try {
+    if (!file.name.endsWith(".md") || file.name === "README.md") {
+      throw new Error("The text must be an .md file, named after the initiative.");
+    }
+    const slug = slugFromFilename(file.name);
+    if (!slug) throw new Error("filename makes an empty slug");
+    if (file.text.length > CONTENT_FILE_CHARS) {
+      throw new Error(`The file is over ${CONTENT_FILE_CHARS.toLocaleString("en-US")} characters.`);
+    }
+    const fields = parseInitiativeFile(file.text);
+    const stored = await db.initiatives.bySourceSlug(slug);
+    out.title = fields.title;
+    out.type = fields.type;
+    out.status = fields.status;
+    if (stored) {
+      out.existing = { slug: stored.slug, title: stored.title, status: stored.status };
+      out.kept = ballotSlot(round, stored) >= 0;
+    }
+    if (fields.raiseBody) {
+      out.words = avoidedWords(file.text);
+      const body = await withTagLogos(
+        fields.raiseBody,
+        stored?.raiseBody,
+        async (name) => (await db.logos.get(name))?.cid ?? null,
+      );
+      const tags = body.budget.flatMap((l) => [...l.tags, ...l.items.flatMap((i) => i.tags)]);
+      out.missingLogos = [
+        ...new Set(tags.flatMap((t) => t.logoCid ? [] : tagLogoName(t.name) ?? [])),
+      ];
+    }
+  } catch (e) {
+    out.error = (e as Error).message;
+  }
+  return out;
+}
+
+/** Publish the complete content batch together, or return errors without changes. */
 export async function syncContent(
   db: Db,
   files: { name: string; text: string }[],

@@ -3,6 +3,9 @@
 Every `.md` file in this folder (except this README) becomes an initiative
 on the board. Publishing is: add or edit a file, push, sync.
 
+An admin can also upload one file and its logos on the site: Admin, More, "Upload
+initiative". It says what will change before it does, and follows the same rules.
+
 ## How it reaches the live site
 
 1. Commit + push the file to the repo.

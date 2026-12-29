@@ -14,6 +14,7 @@ import {
   type RaiseBody,
   readUsd,
 } from "@shared/raise-body";
+import { readFrontMatter } from "@shared/front-matter";
 import { avoidedWords } from "@shared/raise-words";
 import type { FieldFindings } from "~/components/initiative-form/useChecks";
 import type { Initiative, PageRaise } from "~/lib/api-types";
@@ -177,20 +178,61 @@ export function readDraft(d: RaiseDraft): { body: RaiseBody | null; error: strin
   }
 }
 
+/** Each note's line in the content file. */
+const NOTE_LINES: Record<keyof Notes, string> = {
+  goal: "goal_note",
+  goalReached: "goal_note_reached",
+  pledge: "pledge_note",
+  pledgeReached: "pledge_note_reached",
+  donate: "donate_note",
+  donateReached: "donate_note_reached",
+};
+
+/** The draft a whole text pasted at once makes: a raise's content file, or its text alone,
+ * which leaves the title, the short summary, the banner and the notes. Throws with why it
+ * can't be read. */
+export function pasteDraft(text: string, d: RaiseDraft): RaiseDraft {
+  const clean = text.replace(/\r\n/g, "\n").trim();
+  const file = readFrontMatter(clean);
+  if (!file && clean.startsWith("---")) {
+    throw new Error("the lines at the top have no closing ---");
+  }
+  const f = file?.fields;
+  if (f?.type && f.type.toLowerCase() !== "raise") {
+    throw new Error(`it is the file of another type, "${f.type}"`);
+  }
+  let body: RaiseBody;
+  try {
+    body = parseRaiseBody(file ? file.body : clean);
+  } catch (e) {
+    throw new Error((e as Error).message.replace(/^not a raise: /, ""));
+  }
+  // As an upload does: a note or a banner the file doesn't have is taken off.
+  const notes = f
+    ? Object.fromEntries(
+      Object.entries(NOTE_LINES).map(([k, line]) => [k, f[line] ?? ""]),
+    ) as Notes
+    : d.notes;
+  return {
+    ...fromRaise(
+      {
+        title: f?.title || d.title,
+        summary: f?.summary || d.summary,
+        status: "pending",
+        approvedAt: null,
+      },
+      { draft: "", notes },
+      body,
+    ),
+    draft: f && d.draft !== null ? f.draft ?? "" : d.draft,
+  };
+}
+
 export const HEADING = "A line that starts with ## or ### would start a new part of the page. " +
   "Use bold, or #### for a smaller heading.";
 export const AMOUNT = `Write an amount like "$1,000", or "$1,000 to $2,000".`;
 
-const NOTE_KEYS = Object.keys(
-  {
-    goal: 1,
-    goalReached: 1,
-    pledge: 1,
-    pledgeReached: 1,
-    donate: 1,
-    donateReached: 1,
-  } satisfies Record<keyof Notes, 1>,
-) as (keyof Notes)[];
+const NOTE_KEYS = Object.keys(NOTE_LINES) as (keyof Notes)[];
 
 export interface RaiseChecks extends Findings {
   byField: Map<string, FieldFindings>;

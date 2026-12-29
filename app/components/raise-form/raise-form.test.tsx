@@ -7,6 +7,7 @@ import {
   draftMd,
   fromRaise,
   HEADING,
+  pasteDraft,
   type RaisePayload,
   raisePayload,
   readDraft,
@@ -149,4 +150,51 @@ it("the example can be taken out", async () => {
   press("Save as a new revision");
   await waitFor(() => expect(onSave).toHaveBeenCalled());
   expect(parseRaiseBody(onSave.mock.calls[0][0].body).example).toBeUndefined();
+});
+
+const FILE = `---
+title: Brighter lamps
+type: raise
+status: pending
+summary: Lamps for
+  every pier.
+goal_note: One million first.
+marks:
+  1000 | Minimum
+---
+
+${draftMd(draft())}`;
+
+it("a whole file fills everything; the text alone leaves the title and the notes", () => {
+  const old = { ...draft(), title: "Old", notes: { ...draft().notes, pledge: "Sign." } };
+  const file = pasteDraft(FILE.replace(/\n/g, "\r\n"), old);
+  expect([file.title, file.summary, file.notes.goal, file.notes.pledge])
+    .toEqual(["Brighter lamps", "Lamps for every pier.", "One million first.", ""]);
+  expect(parseRaiseBody(draftMd(file))).toEqual(BODY);
+  const text = pasteDraft(draftMd(draft()), old);
+  expect([text.title, text.notes.pledge]).toEqual(["Old", "Sign."]);
+  // An approved raise's banner isn't here to change.
+  expect(pasteDraft(FILE, { ...old, draft: null }).draft).toBeNull();
+  expect(() => pasteDraft("## Summary\n\nHi", old)).toThrow("missing: Why fund this");
+  expect(() => pasteDraft(FILE.replace("type: raise", "type: rfp"), old)).toThrow("another type");
+});
+
+it("pasting fills the fields, a bad text changes none, and undo puts them back", async () => {
+  const onSave = show();
+  const box = screen.getByLabelText(/^The whole text/);
+  type(box, "## Summary\n\nOnly this");
+  expect(screen.getByText(/Nothing was filled in: missing: Why fund this/)).toBeVisible();
+  expect(field("Title")).toHaveValue(ROW.title);
+  type(box, FILE.replace("Every harbour needs a lamp.", "Every pier needs one."));
+  expect(screen.getByText(/Filled in: 4 budget lines and 1 question/)).toBeVisible();
+  expect(field("Title")).toHaveValue("Brighter lamps");
+  expect(field("Summary")).toHaveValue("Every pier needs one.");
+  expect(onSave).not.toHaveBeenCalled();
+  press("Undo");
+  expect(field("Title")).toHaveValue(ROW.title);
+  expect(field("Summary")).toHaveValue(BODY.intro);
+  type(box, FILE);
+  press("Save as a new revision");
+  await waitFor(() => expect(onSave).toHaveBeenCalled());
+  expect(onSave.mock.calls[0][0].title).toBe("Brighter lamps");
 });

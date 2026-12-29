@@ -24,6 +24,7 @@ import {
   type RaisePayload,
   raisePayload,
 } from "./raise-draft";
+import RaisePaste from "./RaisePaste";
 import { LineRows, QuestionRows } from "./Rows";
 
 const SAVE = "Save as a new revision";
@@ -141,7 +142,9 @@ export default function RaiseForm(
           }
         }}
       >
-        <FormGroup title="The page fields" className="mt-3 border-t-0 pt-0">
+        <RaisePaste draft={draft} onDraft={set} />
+
+        <FormGroup title="The page fields">
           The title, and the short summary on the board card.
         </FormGroup>
         <FormField field="title" label="Title" required>

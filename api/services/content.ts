@@ -16,6 +16,7 @@ import type { Initiative, InitiativeStatus, InitiativeType } from "../db/types.t
 import { isAddress, toChecksum } from "../chain/address.ts";
 import { readCategories } from "../../shared/categories.ts";
 import { marksError, type Raise, RAISE_NOTE_CHARS } from "../../shared/raise.ts";
+import { readFrontMatter } from "../../shared/front-matter.ts";
 import { avoidedWords } from "../../shared/raise-words.ts";
 import {
   type BudgetLine,
@@ -82,9 +83,6 @@ export interface ContentFields {
   /** Raises only: the address `slug:` asks for. */
   customSlug?: string;
 }
-
-/** Frontmatter keys whose indented continuation lines stay separate lines. */
-const LINE_KEYS = new Set(["backers", "videos", "marks"]);
 
 /**
  * The `backers:` block: an org per line, an amount each, an https link at most,
@@ -309,25 +307,11 @@ function parseRaiseFields(fields: Record<string, string>, body: string) {
   };
 }
 
-/** Parse '---' frontmatter then the structured markdown body. Indented lines continue a value. */
+/** Parse the front matter, then the structured markdown body. */
 export function parseInitiativeFile(text: string): ContentFields {
-  const m = /^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$/.exec(text);
-  if (!m) throw new Error("missing '---' frontmatter block");
-  const [, head, body] = m;
-  const fields: Record<string, string> = {};
-  let key: string | null = null;
-  for (const line of head.split("\n")) {
-    if (/^[ \t]/.test(line) && key) {
-      fields[key] += (LINE_KEYS.has(key) ? "\n" : " ") + line.trim();
-      continue;
-    }
-    const idx = line.indexOf(":");
-    if (idx <= 0 || !line.slice(0, idx).trim()) {
-      throw new Error(`bad frontmatter line: ${JSON.stringify(line)}`);
-    }
-    key = line.slice(0, idx).trim().toLowerCase();
-    fields[key] = line.slice(idx + 1).trim();
-  }
+  const file = readFrontMatter(text);
+  if (!file) throw new Error("missing '---' frontmatter block");
+  const { fields, body } = file;
   const title = fields.title ?? "";
   if (title.length < 1 || title.length > MAX_TITLE) {
     throw new Error(`title is required (max ${MAX_TITLE} chars)`);

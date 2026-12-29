@@ -4,6 +4,7 @@ import { Field, Input, Textarea } from "~/components/ui/Field";
 import { useAdminApi } from "~/hooks/use-admin-api";
 import type { AdminInitiative } from "~/lib/api-types";
 import type { Run } from "./run";
+import { completedLines } from "../../../../shared/completed";
 import { videoLines } from "../../../../shared/videos";
 import { ON_BALLOT } from "../../../../shared/vote/ballot-facts";
 
@@ -19,11 +20,16 @@ const settingsOf = (r: AdminInitiative) => ({
   affiliations: (r.affiliations ?? []).join(", "),
   videos: videoLines(r.videos ?? []).join("\n"),
   videoThumbnail: r.videoThumbnail ?? "",
+  completed: completedLines(
+    r.milestones ?? [],
+    r.completed ?? [],
+    r.type === "grant" && r.topup,
+  ).join("\n"),
 });
 
 /**
- * What only the team sets: owner, board pin, paid out, affiliations and videos. Only the fields
- * that changed are sent, so the wallet is asked to sign again only for the
+ * What only the team sets: owner, board pin, paid out, affiliations, videos and completed
+ * milestones. Only the fields that changed are sent, so the wallet is asked to sign again only for the
  * two that need it (owner, paid out).
  */
 export default function SettingsForm(
@@ -49,6 +55,7 @@ export default function SettingsForm(
     r.affiliations?.join(", "),
     settingsOf(r).videos,
     r.videoThumbnail,
+    settingsOf(r).completed,
   ]);
   // On the ballot the affiliations are the round's: a draft of them is never sent (#149).
   const keys = (Object.keys(saved) as (keyof typeof saved)[])
@@ -166,6 +173,22 @@ export default function SettingsForm(
           onChange={set("videoThumbnail")}
         />
       </Field>
+      {(r.status === "approved" || r.status === "archived") && r.milestones?.length > 0 && (
+        <Field
+          label="Milestones"
+          htmlFor="s-completed"
+          hint="Put an x in the box when a milestone is completed. A link after | is optional and shows as a megaphone."
+        >
+          <Textarea
+            id="s-completed"
+            rows={Math.min(12, r.milestones.length + 1)}
+            maxLength={40_000}
+            className="mono"
+            value={form.completed}
+            onChange={set("completed")}
+          />
+        </Field>
+      )}
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button type="submit" sm loading={busy} disabled={!dirty}>Save settings</Button>
         {r.contact && (

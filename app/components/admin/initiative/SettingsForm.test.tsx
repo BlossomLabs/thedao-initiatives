@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { AdminInitiative } from "~/lib/api-types";
+import { emptyMilestone } from "@shared/draft/mod";
 import SettingsForm from "./SettingsForm";
 
 const adminApi = vi.hoisted(() => vi.fn());
@@ -62,3 +63,48 @@ it("the videos are edited as lines, and sent only when they change", () => {
     json: { videos: "" },
   });
 });
+
+/** An approved grant with two milestones, its settings on screen. */
+function withMilestones(over: Partial<AdminInitiative> = {}) {
+  adminApi.mockReset().mockResolvedValue({});
+  const run = vi.fn((fn: () => Promise<unknown>) => Promise.resolve(fn()));
+  const milestones = ["Spec", "Audit"].map((name) => ({ ...emptyMilestone(), name }));
+  render(
+    <SettingsForm
+      r={{ ...grant, status: "approved", topup: false, milestones, ...over }}
+      run={run as never}
+    />,
+  );
+  return document.getElementById("s-completed");
+}
+const save = () => fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+it("completed milestones are ticked in a box with a line for each", () => {
+  const field = withMilestones()!;
+  expect(field).toHaveValue("- [ ] Spec\n- [ ] Audit");
+  const value = "- [x] Spec | https://example.org/launch\n- [ ] Audit";
+  fireEvent.change(field, { target: { value } });
+  save();
+  expect(adminApi).toHaveBeenCalledWith("/api/admin/initiatives/rfp23", {
+    method: "PATCH",
+    json: { completed: value },
+  });
+});
+
+it("a mark that lost its milestone is listed last, and never holds up another setting", () => {
+  const field = withMilestones({ completed: [{ name: "Old name", link: "" }] });
+  expect(field).toHaveValue("- [ ] Spec\n- [ ] Audit\n- [x] Old name");
+  fireEvent.change(document.getElementById("s-paid")!, { target: { value: "500" } });
+  save();
+  expect(adminApi).toHaveBeenCalledWith("/api/admin/initiatives/rfp23", {
+    method: "PATCH",
+    json: { paidOutUsd: "500" },
+  });
+});
+
+it.each([{ status: "pending" as const }, { milestones: [] }])(
+  "no milestones box with %o",
+  (over) => {
+    expect(withMilestones(over)).toBeNull();
+  },
+);

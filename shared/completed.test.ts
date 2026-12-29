@@ -40,7 +40,7 @@ it("a wrong line is refused, and quoted", () => {
 it("same-named milestones match in order", () => {
   const twice = [ms("Audit"), ms("Audit")];
   const marks = parseCompleted("- [ ] Audit\n- [x] Audit", twice, false);
-  expect(marks).toEqual([{ name: "Audit", link: "", nth: 1 }]);
+  expect(marks).toEqual([{ name: "Audit", link: "", nth: 1, of: 2 }]);
   expect(withCompleted(twice, marks, false).map((m) => m.done)).toEqual([false, true]);
   expect(completedLines(twice, marks, false)).toEqual(["- [ ] Audit", "- [x] Audit"]);
 });
@@ -78,4 +78,13 @@ it("done in the text counts on a top-up only", () => {
   expect(() => parseCompleted("- [ ] Spec\n- [x] Build", text, true)).toThrow(msg);
   expect(() => parseCompleted("- [x] Build", text, true)).toThrow(msg);
   expect(() => parseCompleted("- [x] Spec\n- [x] Build", text, true)).toThrow(msg);
+});
+
+it("a mark never moves to another milestone of the same name", () => {
+  const marks = parseCompleted("- [x] Audit\n- [ ] Audit", [ms("Audit"), ms("Audit")], false);
+  // The marked one is renamed, or removed: the other was never completed.
+  for (const left of [[ms("Audit 1"), ms("Audit")], [ms("Audit")]]) {
+    expect(withCompleted(left, marks, false).some((m) => m.done)).toBe(false);
+    expect(completedLines(left, marks, false).at(-1)).toBe("- [x] Audit");
+  }
 });

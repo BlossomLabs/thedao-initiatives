@@ -60,18 +60,22 @@ export default function Milestones(
                 </h3>
                 <span className="mono tnum text-[13px] text-dao-green">{usd(m.amount || 0)}</span>
                 {m.adoption && <span className="chip st-approved">adoption milestone</span>}
-                {done && <span className="chip st-approved">done</span>}
-                {announced && (
-                  <a
-                    href={announced}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={`Announcement: ${m.name}`}
-                    title="Read the announcement"
-                    className="inline-flex"
-                  >
-                    <Megaphone aria-hidden="true" className="size-4" />
-                  </a>
+                {done && (
+                  <span className="inline-flex items-center gap-x-3 whitespace-nowrap">
+                    <span className="chip st-approved">done</span>
+                    {announced && (
+                      <a
+                        href={announced}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Announcement: ${m.name}`}
+                        title="Read the announcement"
+                        className="inline-flex"
+                      >
+                        <Megaphone aria-hidden="true" className="size-4" />
+                      </a>
+                    )}
+                  </span>
                 )}
                 {topup && !done && m.month && (
                   <span className="chip">

@@ -9,24 +9,27 @@ export interface Completed {
   link: string;
   /** Which of the milestones with this name, from 0; absent for the first. */
   nth?: number;
+  /** How many had this name when it was marked; absent for one. With another number of them
+   * now, nobody can tell which it was, and the mark matches none. */
+  of?: number;
 }
 
 const LINE = /^(?:[-*+]\s*)?\[([ xX]?)\]\s*(.+)$/;
 const plain = (name: string) => name.trim().replace(/\s+/g, " ");
-const markKey = (name: string, nth = 0) => `${nth}:${plain(name)}`;
+const markKey = (name: string, nth = 0, of = 1) => `${nth}/${of}:${plain(name)}`;
 
-/** Each milestone with its key: its name, and which of that name it is. */
+/** Each milestone with its key: its name, which of that name it is, and of how many. */
 function keyed(milestones: Milestone[]) {
-  const seen = new Map<string, number>();
-  return milestones.map((m) => {
-    const nth = seen.get(plain(m.name)) ?? 0;
-    seen.set(plain(m.name), nth + 1);
-    return { m, nth, key: markKey(m.name, nth) };
+  const names = milestones.map((m) => plain(m.name));
+  return milestones.map((m, i) => {
+    const nth = names.slice(0, i).filter((n) => n === names[i]).length;
+    const of = names.filter((n) => n === names[i]).length;
+    return { m, nth, of, key: markKey(m.name, nth, of) };
   });
 }
 
 const byKey = (completed: readonly Completed[]) =>
-  new Map(completed.map((c) => [markKey(c.name, c.nth), c]));
+  new Map(completed.map((c) => [markKey(c.name, c.nth, c.of), c]));
 
 /** The box as marks, or an Error that says which line is wrong. A milestone without a line is
  * not completed. The links are as typed: the API checks them. */
@@ -62,9 +65,9 @@ export function parseCompleted(
     if (nth >= count(name)) throw new Error(`Milestones: “${name}” is listed twice.`);
     lines.set(name, nth + 1);
     if (link && !ticked) throw new Error(`Milestones: “${name}” has a link but no x.`);
-    if (ticked) marks.set(markKey(name, nth), link);
+    if (ticked) marks.set(markKey(name, nth, count(name)), link);
   }
-  return rows.flatMap(({ m, nth, key }) => {
+  return rows.flatMap(({ m, nth, of, key }) => {
     const link = marks.get(key);
     if (topup && m.done) {
       if (link === undefined || (!link && m.link)) {
@@ -75,7 +78,9 @@ export function parseCompleted(
       // The text says it already.
       if (link === m.link) return [];
     }
-    return link === undefined ? [] : [{ name: m.name, link, ...(nth ? { nth } : {}) }];
+    return link === undefined
+      ? []
+      : [{ name: m.name, link, ...(nth ? { nth } : {}), ...(of > 1 ? { of } : {}) }];
   });
 }
 
@@ -104,7 +109,7 @@ export function matchedCompleted(
   completed: readonly Completed[],
 ): Completed[] {
   const keys = new Set(keyed(milestones).map((r) => r.key));
-  return completed.filter((c) => keys.has(markKey(c.name, c.nth)));
+  return completed.filter((c) => keys.has(markKey(c.name, c.nth, c.of)));
 }
 
 const lineOf = (done: boolean, name: string, link: string) =>

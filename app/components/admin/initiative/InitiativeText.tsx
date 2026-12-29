@@ -60,6 +60,7 @@ export default function InitiativeText({ r }: { r: AdminInitiative }) {
                   type={r.type}
                   topup={r.type === "grant" && r.topup}
                   milestones={r.milestones ?? []}
+                  completed={r.completed}
                 />
                 <Links links={r.links ?? []} />
               </>

@@ -62,7 +62,7 @@ describe("Milestones", () => {
     expect(screen.queryByText(/tied to adoption/)).not.toBeInTheDocument();
   });
 
-  it("on a top-up: done rows are checked with a Delivered link, the rest show a target month", () => {
+  it("on a top-up: done rows are checked with a megaphone link, the rest show a target month", () => {
     const topup = [
       ms({
         name: "Done one",
@@ -79,9 +79,9 @@ describe("Milestones", () => {
     expect(items[0].querySelector("input[type=checkbox]")).toBeChecked();
     expect(items[1].querySelector("input[type=checkbox]")).toBeChecked();
     expect(items[2].querySelector("input[type=checkbox]")).not.toBeChecked();
-    const delivered = screen.getByRole("link", {
-      name: /Delivered: https:\/\/example.org\/report/,
-    });
+    const delivered = screen.getByRole("link", { name: "Announcement: Done one" });
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.queryByText(/Delivered/)).not.toBeInTheDocument();
     expect(delivered).toHaveAttribute("href", "https://example.org/report");
     expect(delivered).toHaveAttribute("target", "_blank");
     expect(screen.queryByText(/javascript:/)).not.toBeInTheDocument();
@@ -89,6 +89,29 @@ describe("Milestones", () => {
     // done rows get the check badge instead of the letter
     expect(items[0].textContent).not.toMatch(/^A/);
     expect(items[2].textContent).toMatch(/^C/);
+  });
+
+  it.each(["grant", "rfp"] as const)("shows an admin's marks on a plain %s", (type) => {
+    const { container } = render(
+      <Milestones
+        type={type}
+        topup={false}
+        milestones={rows}
+        completed={[
+          { name: "Agreed standard", link: "https://example.org/launch" },
+          { name: "Adopted by three teams", link: "" },
+        ]}
+      />,
+    );
+    expect(screen.getAllByText("done")).toHaveLength(2);
+    const items = container.querySelectorAll("ol > li");
+    items[0].querySelectorAll("input[type=checkbox]").forEach((b) => expect(b).toBeChecked());
+    expect(items[1].querySelector("input[type=checkbox]")).not.toBeChecked();
+    expect(items[2].querySelector("input[type=checkbox]")).toBeChecked();
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    const link = screen.getByRole("link", { name: "Announcement: Agreed standard" });
+    expect(link).toHaveAttribute("href", "https://example.org/launch");
+    expect(link).toHaveAttribute("target", "_blank");
   });
 
   it("ignores done and month on a plain grant", () => {

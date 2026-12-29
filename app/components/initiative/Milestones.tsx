@@ -1,5 +1,6 @@
-import { CalendarDays, ExternalLink } from "lucide-react";
+import { CalendarDays, Megaphone } from "lucide-react";
 import { adoptionTotal, letter, type Milestone, milestonesTotal, usd } from "@shared/draft/mod";
+import { type Completed, withCompleted } from "@shared/completed";
 import SectionHeading from "~/components/layout/SectionHeading";
 import Markdown from "~/components/Markdown";
 import Letter from "~/components/ui/Letter";
@@ -11,14 +12,17 @@ import { httpsHref } from "~/lib/utils";
 
 /**
  * The milestone list of a structured initiative: one lettered card per row
- * with amount, chips and acceptance criteria as a checkbox list. Done state,
- * target months and delivered links only mean something on a top-up grant.
+ * with amount, chips and acceptance criteria as a checkbox list. A done
+ * one, marked by an admin or in the text of a top-up grant, has its link as a megaphone.
+ * Target months only mean something on a top-up.
  */
 export default function Milestones(
-  { type, topup, milestones, diff }: {
+  { type, topup, milestones, completed = [], diff }: {
     type: DraftType;
     topup: boolean;
     milestones: Milestone[];
+    /** The marks of the admins; none for an older version of the text. */
+    completed?: readonly Completed[];
     diff?: Pick<TextDiff, "milestones"> | null;
   },
 ) {
@@ -40,9 +44,9 @@ export default function Milestones(
     <>
       <SectionHeading id="milestones" count={milestones.length}>{title}</SectionHeading>
       <ol className="m-0 flex list-none flex-col gap-3 p-0">
-        {milestones.map((m, i) => {
-          const done = topup && m.done;
-          const delivered = done ? httpsHref(m.link) : "";
+        {withCompleted(milestones, completed, topup).map((m, i) => {
+          const { done } = m;
+          const announced = httpsHref(m.link);
           return (
             <li
               key={i}
@@ -56,31 +60,31 @@ export default function Milestones(
                 </h3>
                 <span className="mono tnum text-[13px] text-dao-green">{usd(m.amount || 0)}</span>
                 {m.adoption && <span className="chip st-approved">adoption milestone</span>}
-                {topup && (done
-                  ? <span className="chip st-approved">done</span>
-                  : m.month && (
-                    <span className="chip">
-                      <CalendarDays className="mr-1 inline size-3 align-[-2px]" />
-                      target {monthLabel(m.month)}
-                    </span>
-                  ))}
+                {done && <span className="chip st-approved">done</span>}
+                {announced && (
+                  <a
+                    href={announced}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Announcement: ${m.name}`}
+                    title="Read the announcement"
+                    className="inline-flex"
+                  >
+                    <Megaphone aria-hidden="true" className="size-4" />
+                  </a>
+                )}
+                {topup && !done && m.month && (
+                  <span className="chip">
+                    <CalendarDays className="mr-1 inline size-3 align-[-2px]" />
+                    target {monthLabel(m.month)}
+                  </span>
+                )}
               </div>
               {m.criteria.length > 0 && (
                 <Markdown
                   className="mt-2.5 max-w-none text-[14.5px]"
                   text={m.criteria.map((c) => `- [${done ? "x" : " "}] ${c}`).join("\n")}
                 />
-              )}
-              {delivered && (
-                <a
-                  className="mt-1 inline-flex items-center gap-1.5 small"
-                  href={delivered}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <ExternalLink className="size-3.5" />
-                  Delivered: {m.link}
-                </a>
               )}
             </li>
           );

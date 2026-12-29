@@ -10,6 +10,7 @@ import type {
   Sections,
 } from "@shared/draft/types";
 import type { Video } from "@shared/videos";
+import type { Completed } from "@shared/completed";
 import type { VoteSettings, VoteState } from "@shared/vote";
 import type { Tier } from "@shared/vote/ballot";
 import type { InitiativeType } from "@shared/initiative-type";
@@ -68,6 +69,8 @@ export interface Initiative {
   videos: Video[];
   /** IPFS CID of their thumbnail; "" for none. */
   videoThumbnail: string;
+  /** Milestones an admin marked completed. `milestones` never says so: it is the text. */
+  completed?: Completed[];
   /** Structured body (sections per type, milestones, links). A structured
    * row has `details === ""`; a legacy row has empty sections. */
   sections: Sections;

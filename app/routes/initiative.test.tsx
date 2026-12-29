@@ -133,6 +133,40 @@ it("an older revision shows its own categories, and the changes view marks added
   revs.byN = {};
 });
 
+it("completed milestones show on the current text, not on an older revision", () => {
+  const meta = (n: number) => ({
+    n,
+    author: "",
+    source: "admin" as const,
+    archived: false,
+    state: "live" as const,
+    createdAt: n,
+  });
+  const row = {
+    ...structuredRow(),
+    status: "approved" as const,
+    revision: 2,
+    completed: [{ name: "Only milestone", link: "https://example.org/launch" }],
+  };
+  revs.byN = { 1: { ...row, ...meta(1), goalUsd: null } };
+  vi.mocked(useInitiative).mockReturnValue({
+    data: { ...page(), initiative: row, revisions: [meta(1), meta(2)] },
+    isLoading: false,
+    isPlaceholderData: false,
+    error: null,
+    isUpdatingLedger: false,
+  } as unknown as ReturnType<typeof useInitiative>);
+  const name = "Announcement: Only milestone";
+  const now = render(tree(new QueryClient()));
+  expect(screen.getByRole("link", { name })).toBeInTheDocument();
+  now.unmount();
+  render(tree(new QueryClient(), "/initiative/audit-tooling?rev=1"));
+  expect(screen.getByText("Only milestone")).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
+  expect(screen.queryByText("done")).not.toBeInTheDocument();
+  revs.byN = {};
+});
+
 it("the proposer sees that an edit is waiting, on the approved version", () => {
   const feedRow = (pendingRevision: number | null) =>
     vi.mocked(useInitiative).mockReturnValue({

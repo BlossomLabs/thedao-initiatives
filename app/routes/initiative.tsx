@@ -371,6 +371,7 @@ export default function Initiative() {
                       type={r.type}
                       topup={r.type === "grant" && r.topup}
                       milestones={text.milestones ?? []}
+                      completed={showingOld ? [] : r.completed}
                       diff={diff}
                     />
                     {diff && <Links diff={diff} />}

@@ -8,7 +8,7 @@ import Skeleton from "~/components/ui/Skeleton";
 import type { InitiativePage, RevisionText } from "~/lib/api-types";
 import { usdShort } from "~/lib/format";
 import { changed, type TextDiff } from "~/lib/revision-diff";
-import BudgetTable from "./BudgetTable";
+import Budget from "./Budget";
 import Questions from "./Questions";
 import RaiseProgress from "./RaiseProgress";
 
@@ -78,16 +78,10 @@ export default function RaiseMain(
               <SectionHeading>Why fund this</SectionHeading>
               <Markdown text={body.why} />
               <SectionHeading>What we're funding</SectionHeading>
-              <BudgetTable budget={body.budget} beyond={body.beyond} minimum={minimum} />
-              {body.budgetNote && (
-                <Markdown
-                  text={body.budgetNote}
-                  className="mt-2.5 text-[13px] leading-[1.5] [&>:last-child]:mb-0"
-                />
-              )}
+              <Budget body={body} minimum={minimum} />
               <SectionHeading>How it works</SectionHeading>
               <Markdown text={body.how} className="md-steps" />
-              <SectionHeading>Questions</SectionHeading>
+              <SectionHeading>FAQ</SectionHeading>
               <Questions questions={body.questions} />
             </>
           )

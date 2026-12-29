@@ -24,7 +24,13 @@ import {
   shownUsd,
   takesMoney,
 } from "../../shared/raise.ts";
-import { RAISE_HEADINGS, type RaiseBody, renderRaiseMd } from "../../shared/raise-body.ts";
+import {
+  type BudgetLine,
+  type BudgetTag,
+  RAISE_HEADINGS,
+  type RaiseBody,
+  renderRaiseMd,
+} from "../../shared/raise-body.ts";
 import { utc } from "./vote-llms.ts";
 
 /** 2: `status` gained "ballot". 3: `fromVote`, TheDAO vote's award: one it gave a share is
@@ -33,6 +39,18 @@ import { utc } from "./vote-llms.ts";
 export const FEED_SCHEMA_VERSION = 4;
 
 const iso = (t: number | null) => (t ? new Date(t * 1000).toISOString() : null);
+
+/** A budget line, its tags as names. */
+interface FeedBudgetLine {
+  name: string;
+  minUsd: number;
+  maxUsd: number;
+  /** The range is for each team, not for the whole line. */
+  each: boolean;
+  intro: string;
+  tags: string[];
+  items: { title: string; text: string; tags: string[] }[];
+}
 
 /** What a raise has in place of milestones; no other type has these fields. */
 interface RaiseEntry {
@@ -44,19 +62,12 @@ interface RaiseEntry {
   /** What the team says of pledging and donating now; "" once it takes no money. */
   pledgeNote: string;
   donateNote: string;
-  budget: {
-    name: string;
-    minUsd: number;
-    maxUsd: number;
-    /** The range is for each team, not for the whole line. */
-    each: boolean;
-    intro: string;
-    tags: string[];
-    items: { title: string; text: string; tags: string[] }[];
-  }[];
+  budget: FeedBudgetLine[];
   budgetNote: string;
   /** What comes past the minimum, with no amounts; empty for none. */
   beyond: { title: string; text: string }[];
+  /** How a larger total could be spent; hypothetical. Null for none. */
+  example: { usd: number; note: string; budget: FeedBudgetLine[] } | null;
   questions: RaiseBody["questions"];
 }
 
@@ -178,14 +189,9 @@ function raiseFields(card: Card, raise: NonNullable<Card["raise"]>) {
 
 /** A raise's text; its intro, why and how are sections. */
 function raiseText(b: RaiseBody) {
-  const names = (tags: RaiseBody["budget"][number]["tags"]) => tags.map((t) => t.name);
-  return {
-    sections: [
-      { key: "intro", heading: RAISE_HEADINGS.intro, markdown: b.intro },
-      { key: "why", heading: RAISE_HEADINGS.why, markdown: b.why },
-      { key: "how", heading: RAISE_HEADINGS.how, markdown: b.how },
-    ],
-    budget: b.budget.map((l) => ({
+  const names = (tags: BudgetTag[]) => tags.map((t) => t.name);
+  const lines = (budget: BudgetLine[]): FeedBudgetLine[] =>
+    budget.map((l) => ({
       name: l.name,
       minUsd: l.minUsd,
       maxUsd: l.maxUsd,
@@ -193,9 +199,19 @@ function raiseText(b: RaiseBody) {
       intro: l.intro,
       tags: names(l.tags),
       items: l.items.map((i) => ({ title: i.title, text: i.text, tags: names(i.tags) })),
-    })),
+    }));
+  return {
+    sections: [
+      { key: "intro", heading: RAISE_HEADINGS.intro, markdown: b.intro },
+      { key: "why", heading: RAISE_HEADINGS.why, markdown: b.why },
+      { key: "how", heading: RAISE_HEADINGS.how, markdown: b.how },
+    ],
+    budget: lines(b.budget),
     budgetNote: b.budgetNote,
     beyond: b.beyond ?? [],
+    example: b.example
+      ? { usd: b.example.usd, note: b.example.note, budget: lines(b.example.budget) }
+      : null,
     questions: b.questions,
   };
 }
@@ -204,15 +220,18 @@ function raiseText(b: RaiseBody) {
 function raiseEntryMd(x: FeedInitiative): string {
   const section = (key: string) => x.sections.find((s) => s.key === key)?.markdown ?? "";
   const tags = (names: string[]) => names.map((name) => ({ name }));
-  return renderRaiseMd({
-    intro: section("intro"),
-    budget: (x.budget ?? []).map((l) => ({
+  const lines = (budget: FeedBudgetLine[]): BudgetLine[] =>
+    budget.map((l) => ({
       ...l,
       tags: tags(l.tags),
       items: l.items.map((i) => ({ ...i, tags: tags(i.tags) })),
-    })),
+    }));
+  return renderRaiseMd({
+    intro: section("intro"),
+    budget: lines(x.budget ?? []),
     budgetNote: x.budgetNote ?? "",
     beyond: x.beyond,
+    ...(x.example ? { example: { ...x.example, budget: lines(x.example.budget) } } : {}),
     why: section("why"),
     how: section("how"),
     questions: x.questions ?? [],

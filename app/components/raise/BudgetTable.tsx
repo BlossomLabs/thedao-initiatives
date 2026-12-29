@@ -9,6 +9,9 @@ const TEXT = "text-left font-normal leading-[1.5] [hyphens:manual] [&>:last-chil
 
 const NAME = "m-0 font-inter-tight text-[16px] font-semibold leading-[1.3] text-white";
 
+/** The line of an example that repeats the budget before it: its amount is no guess. */
+const ALL_ABOVE = "All of the above";
+
 /** "$150k", or "$150k to $900k" for a line with a range. */
 const amount = (l: BudgetLine) =>
   l.minUsd === l.maxUsd ? shortMark(l.minUsd) : `${shortMark(l.minUsd)} to ${shortMark(l.maxUsd)}`;
@@ -20,11 +23,13 @@ const AMOUNT =
 /** What the money pays for: a row per budget line, its name and its amount, and under them
  * a row with what that covers. Last, what comes above the minimum, with no amount. */
 export default function BudgetTable(
-  { budget, beyond = [], minimum }: {
+  { budget, beyond = [], minimum, starred = false }: {
     budget: BudgetLine[];
     beyond?: BeyondLine[];
     /** The raise's minimum, "$1M", for "Above $1M". */
     minimum?: string | null;
+    /** A * after each amount but `ALL_ABOVE`'s, for a note under the table. */
+    starred?: boolean;
   },
 ) {
   return (
@@ -45,7 +50,8 @@ export default function BudgetTable(
                   {line.name}
                 </th>
                 <td className={cn(AMOUNT, !more && "pb-4")}>
-                  {amount(line)}{" "}
+                  {amount(line)}
+                  {starred && line.name !== ALL_ABOVE && <em>*</em>}{" "}
                   {line.each && <span className="text-[13px] font-normal text-muted">each</span>}
                 </td>
               </tr>

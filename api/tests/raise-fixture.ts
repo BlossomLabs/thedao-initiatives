@@ -75,6 +75,16 @@ Wicks, glass and a very long ladder.
 
 The **harbour masters** look after it.
 
+### $6,000,000 | example
+
+Six million is a guess.
+
+### Up to nine harbour crews | $200,000 to $900,000 | each
+
+Tags: Blue Gull
+
+### Lamp school | $1,000,000
+
 ### Note
 
 Ladders are shared between harbours.
@@ -84,7 +94,7 @@ Ladders are shared between harbours.
 1. Crews order the lamps in spring.
 2. A keeper lights each one and signs the logbook.
 
-## Questions
+## FAQ
 
 ### Why new lamps?
 

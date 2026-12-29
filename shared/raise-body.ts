@@ -30,6 +30,13 @@ export interface BeyondLine {
   /** Markdown. */
   text: string;
 }
+/** How a larger total could be spent: an amount above the minimum, and its own lines. */
+export interface BudgetExample {
+  usd: number;
+  /** Markdown, under its lines; "" for none. */
+  note: string;
+  budget: BudgetLine[];
+}
 /** "$1,000 to $2,000", or "$1,000" when the line has one amount. */
 export const budgetRange = (l: Pick<BudgetLine, "minUsd" | "maxUsd">): string =>
   l.minUsd === l.maxUsd ? usd(l.minUsd) : `${usd(l.minUsd)} to ${usd(l.maxUsd)}`;
@@ -45,6 +52,8 @@ export interface RaiseBody {
   budgetNote: string;
   /** What comes above the minimum; left out when the file has no such line. */
   beyond?: BeyondLine[];
+  /** Left out when the file has none. */
+  example?: BudgetExample;
   why: string;
   how: string;
   questions: Question[];
@@ -56,11 +65,18 @@ export const RAISE_HEADINGS = {
   why: "Why fund this",
   budget: "What we're funding",
   how: "How it works",
-  questions: "Questions",
+  questions: "FAQ",
 } as const;
 const NOTE = "Note";
 /** Where a budget line has its amount, for what comes above the minimum. */
 const ABOVE = "above the minimum";
+/** What follows the amount that starts the example: every line after it belongs to it. */
+const EXAMPLE = "example";
+
+/** Every tag a body names, the example's included. */
+export const budgetTags = (b: RaiseBody): BudgetTag[] =>
+  [...b.budget, ...(b.example?.budget ?? [])]
+    .flatMap((l) => [...l.tags, ...l.items.flatMap((i) => i.tags)]);
 
 /** "$150,000", "150000" or "1,234.50" as a number; null for anything else, "150,00" included. */
 export function readUsd(raw: string): number | null {
@@ -179,8 +195,11 @@ export function parseRaiseBody(md: string): RaiseBody {
   if (notes.some((n) => n.text.split("\n").some((l) => TAGS_LIKE.test(l)))) {
     reasons.push(`${NOTE}: tags go under a budget line or item`);
   }
-  const lines = money.blocks.filter((b) => b.title !== NOTE);
-  const above = (b: { title: string }) => b.title.split("|").slice(1).join("|").trim() === ABOVE;
+  const all = money.blocks.filter((b) => b.title !== NOTE);
+  const second = (b: { title: string }) => b.title.split("|").slice(1).join("|").trim();
+  const above = (b: { title: string }) => second(b) === ABOVE;
+  const at = all.findIndex((b) => second(b) === EXAMPLE);
+  const lines = at < 0 ? all : all.slice(0, at);
   const budget = lines.filter((b) => !above(b)).map((b) => readLine(b.title, b.text));
   if (text("budget") && !budget.length) reasons.push("no budget lines");
 
@@ -193,6 +212,24 @@ export function parseRaiseBody(md: string): RaiseBody {
       reasons.push(`${b.title || ABOVE}: tags go under a line with an amount`);
     }
   }
+
+  const readExample = (): BudgetExample => {
+    const [head, ...rest] = all.slice(at);
+    const amount = head.title.split("|")[0].trim();
+    const usd = readUsd(amount);
+    if (!usd) reasons.push(`the example needs an amount like "$1,000", got "${amount}"`);
+    if (head.text.split("\n").some((l) => TAGS_LIKE.test(l))) {
+      reasons.push(`${EXAMPLE}: tags go under a budget line or item`);
+    }
+    if (!rest.length) reasons.push("the example has no budget lines");
+    if (rest.some((b) => second(b) === EXAMPLE)) reasons.push("only one example");
+    return {
+      usd: usd ?? 0,
+      note: head.text,
+      budget: rest.filter((b) => second(b) !== EXAMPLE).map((b) => readLine(b.title, b.text)),
+    };
+  };
+  const example = at < 0 ? null : readExample();
 
   const asked = cut(text("questions"), 3);
   if (asked.lead) reasons.push(`text before the first question: ${excerpt(asked.lead)}`);
@@ -207,6 +244,7 @@ export function parseRaiseBody(md: string): RaiseBody {
     budget,
     budgetNote: notes[0]?.text ?? "",
     ...(beyond.length ? { beyond } : {}),
+    ...(example ? { example } : {}),
     why: text("why"),
     how: text("how"),
     questions: asked.blocks.map((q) => ({ question: q.title, answer: q.text })),
@@ -223,7 +261,8 @@ function lengthReasons(b: RaiseBody): string[] {
     [NOTE, b.budgetNote],
     [RAISE_HEADINGS.why, b.why],
     [RAISE_HEADINGS.how, b.how],
-    ...b.budget.flatMap((l): [string, string][] => [
+    [EXAMPLE, b.example?.note ?? ""],
+    ...[...b.budget, ...(b.example?.budget ?? [])].flatMap((l): [string, string][] => [
       [l.name, l.intro],
       ...l.items.map((i): [string, string] => [i.title, i.text]),
     ]),
@@ -242,19 +281,24 @@ function lengthReasons(b: RaiseBody): string[] {
 export function renderRaiseMd(b: RaiseBody): string {
   const tagLine = (tags: BudgetTag[]) =>
     tags.length ? `Tags: ${tags.map((t) => t.name).join(", ")}` : "";
+  const lines = (budget: BudgetLine[]) =>
+    budget.flatMap((l) => [
+      `### ${l.name} | ${budgetRange(l)}${l.each ? " | each" : ""}`,
+      l.intro,
+      tagLine(l.tags),
+      ...l.items.flatMap((i) => [`#### ${i.title}`, i.text, tagLine(i.tags)]),
+    ]);
   return [
     `## ${RAISE_HEADINGS.intro}`,
     b.intro,
     `## ${RAISE_HEADINGS.why}`,
     b.why,
     `## ${RAISE_HEADINGS.budget}`,
-    ...b.budget.flatMap((l) => [
-      `### ${l.name} | ${budgetRange(l)}${l.each ? " | each" : ""}`,
-      l.intro,
-      tagLine(l.tags),
-      ...l.items.flatMap((i) => [`#### ${i.title}`, i.text, tagLine(i.tags)]),
-    ]),
+    ...lines(b.budget),
     ...(b.beyond ?? []).flatMap((x) => [`### ${x.title} | ${ABOVE}`, x.text]),
+    ...(b.example
+      ? [`### ${usd(b.example.usd)} | ${EXAMPLE}`, b.example.note, ...lines(b.example.budget)]
+      : []),
     ...(b.budgetNote ? [`### ${NOTE}`, b.budgetNote] : []),
     `## ${RAISE_HEADINGS.how}`,
     b.how,

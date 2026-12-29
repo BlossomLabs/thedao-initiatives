@@ -258,7 +258,7 @@ it("the page has a raise's sections in order, and nothing of a grant's", async (
     "Why fund this",
     "What we're funding",
     "How it works",
-    "Questions",
+    "FAQ",
     "Comments",
     "On-chain donations",
   ]);
@@ -691,6 +691,39 @@ it("the budget's last row is what comes above the minimum, and the note is under
   expect(rows.at(-1)!.querySelector("strong")).toHaveTextContent("harbour masters");
   expect(table.compareDocumentPosition(screen.getByText(BODY.budgetNote)))
     .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
+it("an example of a larger total has its own table after the budget, its amounts starred", async () => {
+  const example = {
+    usd: 6_000_000,
+    note: "Six million is a guess.",
+    budget: [
+      { ...BODY.budget[1], name: "All of the above" },
+      { ...BODY.budget[0], name: "Lamp school" },
+    ],
+  };
+  await open(RAISE, 0, { raiseBody: { ...BODY, example } });
+  const inOrder = [
+    screen.getByRole("heading", { name: "If we raise $1M" }),
+    screen.getByText("Harbour crews"),
+    screen.getByText(BODY.budgetNote),
+    screen.getByRole("heading", { name: "If we raise $6M (hypothetical)" }),
+    screen.getByText("Lamp school"),
+    screen.getByText("* Six million is a guess."),
+  ];
+  for (const [i, el] of inOrder.slice(1).entries()) {
+    expect(inOrder[i].compareDocumentPosition(el)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+  const [first, second] = screen.getAllByRole("table");
+  expect(first).not.toHaveTextContent("*");
+  expect(within(second).getByText("*").tagName).toBe("EM");
+  expect(second).toHaveTextContent("$40k to $300k* each");
+});
+
+it("without an example the budget has no headings of its own", async () => {
+  await open(RAISE, 0);
+  expect(screen.getAllByRole("table")).toHaveLength(1);
+  expect(screen.queryByRole("heading", { name: /If we raise/ })).toBeNull();
 });
 
 it("the budget is a table: a name and an amount, and under them what it covers", () => {

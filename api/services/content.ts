@@ -18,7 +18,9 @@ import { readCategories } from "../../shared/categories.ts";
 import { marksError, type Raise } from "../../shared/raise.ts";
 import { avoidedWords } from "../../shared/raise-words.ts";
 import {
+  type BudgetLine,
   type BudgetTag,
+  budgetTags,
   parseRaiseBody,
   type RaiseBody,
   readUsd,
@@ -502,10 +504,8 @@ async function withTagLogos(
   stored: RaiseBody | undefined,
   logos: LogoResolver,
 ): Promise<RaiseBody> {
-  const allTags = (b: RaiseBody) =>
-    b.budget.flatMap((l) => [...l.tags, ...l.items.flatMap((i) => i.tags)]);
-  const cids = new Map(stored ? allTags(stored).map((t) => [t.name, t.logoCid]) : []);
-  for (const { name } of allTags(body)) {
+  const cids = new Map(stored ? budgetTags(stored).map((t) => [t.name, t.logoCid]) : []);
+  for (const { name } of budgetTags(body)) {
     const file = tagLogoName(name);
     const cid = file && await logos(file);
     if (cid) cids.set(name, cid);
@@ -517,9 +517,12 @@ async function withTagLogos(
       return logoCid ? { name, logoCid } : { name };
     }),
   });
+  const lines = (budget: BudgetLine[]) =>
+    budget.map((l) => ({ ...add(l), items: l.items.map(add) }));
   return {
     ...body,
-    budget: body.budget.map((l) => ({ ...add(l), items: l.items.map(add) })),
+    budget: lines(body.budget),
+    ...(body.example ? { example: { ...body.example, budget: lines(body.example.budget) } } : {}),
   };
 }
 
@@ -594,9 +597,8 @@ export async function checkContent(
         stored?.raiseBody,
         async (name) => (await db.logos.get(name))?.cid ?? null,
       );
-      const tags = body.budget.flatMap((l) => [...l.tags, ...l.items.flatMap((i) => i.tags)]);
       out.missingLogos = [
-        ...new Set(tags.flatMap((t) => t.logoCid ? [] : tagLogoName(t.name) ?? [])),
+        ...new Set(budgetTags(body).flatMap((t) => t.logoCid ? [] : tagLogoName(t.name) ?? [])),
       ];
     }
   } catch (e) {

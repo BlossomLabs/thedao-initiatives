@@ -289,6 +289,11 @@ Deno.test("initiatives.json: a raise's goals, closing time, state, budget and qu
     assertEquals(x.beyond, [
       { title: "Lamp oil for later", text: "The **harbour masters** look after it." },
     ]);
+    assertEquals([x.example!.usd, x.example!.note], [6_000_000, "Six million is a guess."]);
+    assertEquals(x.example!.budget.map((l) => [l.name, l.maxUsd, l.tags]), [
+      ["Up to nine harbour crews", 900_000, ["Blue Gull"]],
+      ["Lamp school", 1_000_000, []],
+    ]);
     assertEquals(x.questions!.map((q) => q.question), [
       "Why new lamps?",
       "Who feeds the harbour cat?",

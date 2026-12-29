@@ -1,3 +1,28 @@
+const BUDGET_LINE = {
+  type: "object",
+  required: ["name", "minUsd", "maxUsd", "each", "intro", "tags", "items"],
+  properties: {
+    name: { type: "string" },
+    minUsd: { type: "number" },
+    maxUsd: { type: "number" },
+    each: { type: "boolean", description: "The range is for each team" },
+    intro: { type: "string", description: "Markdown" },
+    tags: { type: "array", items: { type: "string" }, description: "Teams, projects" },
+    items: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["title", "text", "tags"],
+        properties: {
+          title: { type: "string" },
+          text: { type: "string", description: "Markdown" },
+          tags: { type: "array", items: { type: "string" } },
+        },
+      },
+    },
+  },
+} as const;
+
 /** JSON Schema (2020-12) of GET /api/initiatives.json. */
 export const FEED_JSON_SCHEMA = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -209,30 +234,7 @@ export const FEED_JSON_SCHEMA = {
           type: "array",
           description:
             "Raises only. What the money pays for, a range per line (one amount: both ends the same)",
-          items: {
-            type: "object",
-            required: ["name", "minUsd", "maxUsd", "each", "intro", "tags", "items"],
-            properties: {
-              name: { type: "string" },
-              minUsd: { type: "number" },
-              maxUsd: { type: "number" },
-              each: { type: "boolean", description: "The range is for each team" },
-              intro: { type: "string", description: "Markdown" },
-              tags: { type: "array", items: { type: "string" }, description: "Teams, projects" },
-              items: {
-                type: "array",
-                items: {
-                  type: "object",
-                  required: ["title", "text", "tags"],
-                  properties: {
-                    title: { type: "string" },
-                    text: { type: "string", description: "Markdown" },
-                    tags: { type: "array", items: { type: "string" } },
-                  },
-                },
-              },
-            },
-          },
+          items: BUDGET_LINE,
         },
         budgetNote: { type: "string", description: "Raises only. Markdown, empty for none" },
         beyond: {
@@ -245,6 +247,17 @@ export const FEED_JSON_SCHEMA = {
               title: { type: "string" },
               text: { type: "string", description: "Markdown" },
             },
+          },
+        },
+        example: {
+          type: ["object", "null"],
+          description:
+            "Raises only. How a larger total could be spent. Hypothetical: nothing in it is decided. Null for none",
+          required: ["usd", "note", "budget"],
+          properties: {
+            usd: { type: "number", description: "The total it assumes" },
+            note: { type: "string", description: "Markdown, empty for none" },
+            budget: { type: "array", items: BUDGET_LINE },
           },
         },
         questions: {
@@ -273,6 +286,7 @@ export const FEED_JSON_SCHEMA = {
               "budget",
               "budgetNote",
               "beyond",
+              "example",
               "questions",
             ],
           },

@@ -118,6 +118,28 @@ Deno.test("raise body: what comes beyond the minimum may be left out, but not ha
   refused("The **harbour masters**", "w".repeat(LIMITS.SECTION_CHARS + 1), "too long");
 });
 
+Deno.test("raise body: the example has an amount, its own lines and a note", () => {
+  const b = parseRaiseBody(BODY);
+  assertEquals([b.example!.usd, b.example!.note], [6_000_000, "Six million is a guess."]);
+  assertEquals(b.example!.budget.map((l) => [l.name, l.minUsd, l.maxUsd, l.each]), [
+    ["Up to nine harbour crews", 200_000, 900_000, true],
+    ["Lamp school", 1_000_000, 1_000_000, false],
+  ]);
+  const start = BODY.indexOf("### $6,000,000"), end = BODY.indexOf("### Note");
+  const none = parseRaiseBody(BODY.slice(0, start) + BODY.slice(end));
+  assertEquals("example" in none, false);
+  assertEquals(none.budget, b.budget);
+  refused("$6,000,000 | example", "Lots | example", "the example needs an amount");
+  refused(
+    BODY.slice(start, end),
+    "### $6,000,000 | example\n\n",
+    "the example has no budget lines",
+  );
+  refused("### Lamp school | $1,000,000", "### $7,000,000 | example", "only one example");
+  refused("Lamp school | $1,000,000", "Lamp school | above the minimum", "needs an amount");
+  refused("Six million is a guess.", "Tags: Blue Gull", "example: tags go under");
+});
+
 Deno.test("raise body: only a real code block hides a heading, and one left open is refused", () => {
   const answered = (text: string) => parseRaiseBody(edited("They are also dim.", text, BODY));
   for (
@@ -176,7 +198,7 @@ Deno.test("raise body: every reason comes back at once", () => {
     () =>
       parseRaiseBody(
         edited("$300,000 to $2,500,000", "$5 to $1", BODY)
-          .replace(/## How it works[\s\S]*?(?=## Questions)/, "## Extra\n\ntext\n\n"),
+          .replace(/## How it works[\s\S]*?(?=## FAQ)/, "## Extra\n\ntext\n\n"),
       ),
     Error,
   );

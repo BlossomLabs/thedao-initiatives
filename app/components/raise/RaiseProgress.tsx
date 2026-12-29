@@ -45,9 +45,15 @@ const Part = ({ value, children }: { value: React.ReactNode; children: React.Rea
 
 /** The foot of the box: the last goal reached, on green, and what the raise says about its
  * goals, its first sentence the strongest. */
+function Strong({ children }: { children: string }) {
+  return <b className="font-semibold text-white">{children}</b>;
+}
+
 function Strip(
   { reached, note, pressed }: { reached: string | null; note: string; pressed: boolean },
 ) {
+  // What the note has in **asterisks** is strong; with none, its first sentence is.
+  const marked = note.split(/\*\*(.+?)\*\*/);
   const [, first, rest] = /^(.+?[.!?])\s+(.+)$/.exec(note) ?? [null, note, ""];
   return (
     <div
@@ -72,14 +78,20 @@ function Strip(
         )}
         {note && (
           <p data-goal-note="" className="m-0 text-soft">
-            <b className="font-semibold text-white">{first}</b>
-            {/* On its own line where both don't fit. */}
-            {rest && (
-              <>
-                {" "}
-                <span className="inline-block">{rest}</span>
-              </>
-            )}
+            {marked.length > 1
+              ? marked.map((part, i) => i % 2 ? <Strong key={i}>{part}</Strong> : part)
+              : (
+                <>
+                  <Strong>{first}</Strong>
+                  {/* On its own line where both don't fit. */}
+                  {rest && (
+                    <>
+                      {" "}
+                      <span className="inline-block">{rest}</span>
+                    </>
+                  )}
+                </>
+              )}
           </p>
         )}
       </div>

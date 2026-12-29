@@ -72,7 +72,8 @@ export function raiseAdminRoutes(deps: Deps) {
     return c.json({ slug: next.slug, rootPath: true });
   });
 
-  /** A new preview password: access with the old one ends. It is in no answer and no log. */
+  /** New preview passwords, a | between them: access with the old ones ends. They are in no
+   * answer and no log. */
   r.put("/initiatives/:id/preview-password", recent, async (c) => {
     c.header("Cache-Control", "no-store");
     const { password } = await jsonBody(c, ["password"]);

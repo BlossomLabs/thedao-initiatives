@@ -6,14 +6,18 @@ import Status from "~/components/ui/Status";
 import { useAdminApi } from "~/hooks/use-admin-api";
 import { errorMessage } from "~/lib/api";
 import type { AdminInitiativePage } from "~/lib/api-types";
+import {
+  PASSWORD_MAX,
+  PASSWORD_MIN,
+  PASSWORDS_MAX,
+  passwordsError,
+  splitPasswords,
+} from "@shared/preview-passwords";
 import { When } from "~/components/vote/When";
 
 /** Letters and digits without those that look alike: 0 and O, 1, l and I, i and o. */
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
 const LENGTH = 20;
-/** The server's limits (api/lib/preview-lock.ts). */
-const MIN = 12;
-const MAX = 200;
 
 /** Every character equally likely: a byte past the last whole alphabet is drawn again. */
 export function newPassword(): string {
@@ -27,8 +31,8 @@ export function newPassword(): string {
   return out;
 }
 
-/** The password a raise's readers need until it is approved. It is typed or made here and shown
- * once, after it is saved: the server keeps only its hash. */
+/** The password a raise's readers need until it is approved, or several that all work. Typed or
+ * made here and shown once, after saving: the server keeps only the hashes. */
 export default function PreviewCard({ page }: { page: AdminInitiativePage }) {
   const adminApi = useAdminApi();
   const qc = useQueryClient();
@@ -40,7 +44,8 @@ export default function PreviewCard({ page }: { page: AdminInitiativePage }) {
   const setAt = page.previewPassword?.setAt ?? null;
   const known = Boolean(password) || Boolean(page.previewPassword?.set);
 
-  const own = typed.normalize("NFKC").trim();
+  const own = splitPasswords(typed);
+  const ready = !passwordsError(own);
 
   const save = async (next: string, how: "typed" | "made") => {
     setBusy(how);
@@ -102,29 +107,33 @@ export default function PreviewCard({ page }: { page: AdminInitiativePage }) {
         className="mt-3 flex flex-col gap-1.5"
         onSubmit={(e) => {
           e.preventDefault();
-          if (own.length >= MIN && !busy) void save(own, "typed");
+          if (ready && !busy) void save(own.join(" | "), "typed");
         }}
       >
-        <Label label="Your own password" htmlFor="preview-password" />
+        <Label label="Your own passwords" htmlFor="preview-password" />
         <Input
           id="preview-password"
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
-          maxLength={MAX}
+          maxLength={PASSWORDS_MAX * (PASSWORD_MAX + 3)}
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
-          placeholder={`At least ${MIN} characters`}
+          placeholder="one | another"
+          aria-describedby="preview-password-hint"
         />
+        <p id="preview-password-hint" className="m-0 small dim">
+          {PASSWORD_MIN} characters or more. Put a | between several: each of them works.
+        </p>
         <Button
           type="submit"
           variant="ghost"
           sm
           className="mt-1.5 w-full"
           loading={busy === "typed"}
-          disabled={Boolean(busy) || own.length < MIN}
+          disabled={Boolean(busy) || !ready}
         >
-          Save this password
+          {own.length > 1 ? "Save these passwords" : "Save this password"}
         </Button>
       </form>
       <Button
@@ -139,7 +148,8 @@ export default function PreviewCard({ page }: { page: AdminInitiativePage }) {
       </Button>
       {known && (
         <p className="m-0 mt-2.5 small dim">
-          Changing it ends access for everyone who has the old one.
+          Saving replaces every password there was, so type the ones to keep too. All readers enter
+          theirs again.
         </p>
       )}
       {error && <Status kind="err" className="mt-3">{error}</Status>}

@@ -581,6 +581,13 @@ it("at the foot of the progress box, a sentence before the minimum and one up to
   // The first sentence is the strong one.
   render(progress({ ...RAISE, notes: { ...RAISE.notes, goal: "One lamp. Then ten." } }, 1));
   expect(screen.getByText("One lamp.").tagName).toBe("B");
+  cleanup();
+  // Unless the note says which part is.
+  const marked = "One lamp. **Then ten.** Then a hundred.";
+  render(progress({ ...RAISE, notes: { ...RAISE.notes, goal: marked } }, 1));
+  const line = document.querySelector("[data-goal-note]")!;
+  expect(line).toHaveTextContent("One lamp. Then ten. Then a hundred.");
+  expect([...line.querySelectorAll("b")].map((b) => b.textContent)).toEqual(["Then ten."]);
 });
 
 it("closed: only the confirmed total, not parts that no longer add up to it", async () => {

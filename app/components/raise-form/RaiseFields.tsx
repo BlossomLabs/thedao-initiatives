@@ -194,7 +194,8 @@ export default function RaiseFields(
       <QuestionRows rows={p.questions} onChange={(questions) => set({ questions })} />
 
       <FormGroup title="Notes on the cards">
-        One or two sentences each. Empty for none. They are not part of the revision history.
+        One or two sentences each. Empty for none. They are not part of the revision history. In the
+        progress box the first sentence is bold, or what you put in **asterisks**.
       </FormGroup>
       {NOTES.map(([key, label, when]) => (
         <FormField

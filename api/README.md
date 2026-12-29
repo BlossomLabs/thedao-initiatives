@@ -128,10 +128,10 @@ egress policy and request/resource limits.
   compliance. See `docs/donation-checkbox-evidence.md` for the residual spoofing risk and validation
   criteria.
 - **A raise is private until it is approved** (`lib/preview-lock.ts`). Everyone but the admins and its
-  proposer needs its one shared password: `POST /api/initiatives/:slug/unlock` answers with a signed
+  proposer needs its shared password, or one of several (typed with a `|` between them): `POST /api/initiatives/:slug/unlock` answers with a signed
   HttpOnly cookie for that raise (30 days). Without it, every read by slug or id answers 401 with
-  `code: "private"` and nothing else, and no list or feed names it. The hash is under `["secret", …]`,
-  out of backups; with none set only the team gets in, and a new password ends all access. Wrong
+  `code: "private"` and nothing else, and no list or feed names it. The hashes are under `["secret", …]`,
+  out of backups; with none set only the team gets in, and saving them again ends all access. Wrong
   tries are limited to 10 an hour per IP and 100 per raise. Comments made meanwhile are marked
   `feedback`: published at once, never sent to the AI screen, and for admins only after approval. The
   public history starts with the text first approved (`approvedRevision`); the drafts before it are

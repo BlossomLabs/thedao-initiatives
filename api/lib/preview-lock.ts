@@ -1,16 +1,23 @@
 /**
- * One shared password in front of a raise until an admin approves it.
+ * A shared password, or any of several, in front of a raise until an admin approves it.
  *
  * Without it the API says only that something private is there (401, `code: "private"`):
  * no title, no id. With it the browser gets a stateless HMAC cookie for that one raise,
- * as the site-wide lock does (sitelock.ts). Each password record has a random signing
- * key of its own, so a new password ends all access. The record is an admin secret:
+ * as the site-wide lock does (sitelock.ts). Each record of passwords has a random signing
+ * key of its own, so saving them again ends all access. The record is an admin secret:
  * in no JSON shape, no backup and not on the row. None set means the team and the
  * proposer only.
  */
 import { decodeHex, encodeHex } from "@std/encoding";
 import type { Deps } from "../middleware/context.ts";
 import type { Initiative, Session } from "../db/types.ts";
+import {
+  cleanPassword,
+  PASSWORD_MAX,
+  PASSWORDS_MAX,
+  passwordsError,
+  splitPasswords,
+} from "../../shared/preview-passwords.ts";
 import { K } from "../db/keys.ts";
 import { batchedCounter, dropCounter } from "../db/ratelimit.ts";
 import { UNLOCK_TRIES_PER_HOUR, UNLOCK_TRIES_PER_HOUR_PER_IP } from "../config.ts";
@@ -19,9 +26,7 @@ import { randomHex } from "./ids.ts";
 import { cookieAttrs, isSecureRequest, readCookie } from "./session-cookie.ts";
 import { same } from "./sitelock.ts";
 
-export const PASSWORD_MIN = 12;
-export const PASSWORD_MAX = 200;
-/** As typed, before `clean`: an accent can be a character of its own, or come with spaces. */
+/** One as typed, before it is cleaned: an accent can be a character of its own, or come with spaces. */
 const TYPED_MAX = 4 * PASSWORD_MAX;
 const ROUNDS = 600_000;
 const COOKIE_MAX_AGE = 30 * 86400;
@@ -33,19 +38,19 @@ export const isPrivate = (r: Pick<Initiative, "type" | "status" | "approvedAt">)
   r.type === "raise" &&
   (r.status === "pending" || (r.status === "archived" && !r.approvedAt));
 
-interface PreviewPassword {
-  /** Hex, like the hash and the key. */
+interface PreviewPasswords {
+  /** Hex, like the hashes and the key. One for all, so a try is hashed once. */
   salt: string;
-  hash: string;
+  hashes?: string[];
+  /** In place of `hashes` on a record from when there could only be one. */
+  hash?: string;
   rounds: number;
-  /** Signs this password's cookies. */
+  /** Signs the cookies of these passwords. */
   key: string;
   at: number;
 }
 
 const enc = new TextEncoder();
-/** The same typed password on any keyboard, without the space a paste brings along. */
-const clean = (password: string) => password.normalize("NFKC").trim();
 
 async function derive(password: string, salt: string, rounds: number): Promise<string> {
   const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, [
@@ -61,17 +66,21 @@ async function derive(password: string, salt: string, rounds: number): Promise<s
 }
 
 /** What an attempt is checked against while no password is set: the same work, never right. */
-const NONE = { salt: "00".repeat(16), hash: "00".repeat(32), rounds: ROUNDS };
+const NONE: Pick<PreviewPasswords, "salt" | "hashes" | "hash" | "rounds"> = {
+  salt: "00".repeat(16),
+  hashes: ["00".repeat(32)],
+  rounds: ROUNDS,
+};
 
 export function previewLock(deps: Pick<Deps, "db" | "now">) {
   const { kv } = deps.db;
   const now = () => Math.floor(deps.now());
   const recordKey = (id: string) => K.secret(`preview_password:${id}`);
-  const record = async (id: string) => (await kv.get<PreviewPassword>(recordKey(id))).value;
+  const record = async (id: string) => (await kv.get<PreviewPasswords>(recordKey(id))).value;
   const cookieName = (req: Request, id: string) =>
     `${isSecureRequest(req) ? "__Host-" : ""}preview_${id}`;
 
-  const signingKey = (r: PreviewPassword) =>
+  const signingKey = (r: PreviewPasswords) =>
     crypto.subtle.importKey("raw", decodeHex(r.key), { name: "HMAC", hash: "SHA-256" }, false, [
       "sign",
       "verify",
@@ -79,25 +88,21 @@ export function previewLock(deps: Pick<Deps, "db" | "now">) {
   const message = (req: Request, id: string, payload: string) =>
     enc.encode(JSON.stringify(["preview", id, new URL(req.url).origin, payload]));
 
-  /** Set or replace the password; everyone who had the old one is out. */
-  async function set(id: string, password: string): Promise<void> {
-    const text = password.length > TYPED_MAX ? "" : clean(password);
-    if (text.length < PASSWORD_MIN || text.length > PASSWORD_MAX) {
-      throw new HttpError(
-        400,
-        `The password must be ${PASSWORD_MIN} to ${PASSWORD_MAX} characters.`,
-      );
-    }
+  /** Set or replace the passwords, a | between them; everyone who had an old one is out. */
+  async function set(id: string, text: string): Promise<void> {
+    const passwords = text.length > PASSWORDS_MAX * TYPED_MAX ? [] : splitPasswords(text);
+    const error = passwordsError(passwords);
+    if (error) throw new HttpError(400, error);
     const salt = randomHex(16);
     await kv.set(
       recordKey(id),
       {
         salt,
-        hash: await derive(text, salt, ROUNDS),
+        hashes: await Promise.all(passwords.map((p) => derive(p, salt, ROUNDS))),
         rounds: ROUNDS,
         key: randomHex(32),
         at: now(),
-      } satisfies PreviewPassword,
+      } satisfies PreviewPasswords,
     );
   }
 
@@ -106,14 +111,15 @@ export function previewLock(deps: Pick<Deps, "db" | "now">) {
     return { set: r !== null, setAt: r?.at ?? null };
   }
 
-  /** The `Set-Cookie` value for the right password, else null: the same work and the same
+  /** The `Set-Cookie` value for a right password, else null: the same work and the same
    * answer whether it is wrong or none is set. Count the try first (`unlockTries`). */
   async function unlock(req: Request, id: string, password: string): Promise<string | null> {
     // Longer than any password can be: wrong, before any work on it.
     if (password.length > TYPED_MAX) return null;
     const r = await record(id);
-    const { salt, hash, rounds } = r ?? NONE;
-    const right = same(await derive(clean(password), salt, rounds), hash);
+    const { salt, hashes, hash, rounds } = r ?? NONE;
+    const tried = await derive(cleanPassword(password), salt, rounds);
+    const right = (hashes ?? [hash ?? ""]).filter((h) => same(tried, h)).length > 0;
     if (!r || !right) return null;
     const payload = `v1.${now() + COOKIE_MAX_AGE}`;
     const signature = encodeHex(

@@ -56,7 +56,7 @@ it("a new password shows only once it is saved, with Copy, and is gone with the 
   vi.mocked(api).mockImplementation(() => new Promise((r) => (save = r)) as never);
   const view = show(<PreviewCard page={page} />);
   expect(text()).toContain("before it is approved. Last changed ");
-  expect(text()).toContain("Changing it ends access for everyone who has the old one.");
+  expect(text()).toContain("Saving replaces every password there was");
   click("Make a new password");
   await waitFor(() => expect(sent()).toHaveLength(1));
   const [method, path, json] = sent()[0];
@@ -75,15 +75,15 @@ it("a new password shows only once it is saved, with Copy, and is gone with the 
   expect(text()).not.toContain(password);
 });
 
-it("a password of the admin's own: 12 characters or more, sent without the spaces around it", async () => {
+it("a password of the admin's own: 8 characters or more, sent without the spaces around it", async () => {
   show(
     <PreviewCard
       page={raisePage({}, { status: "pending" }, { previewPassword: { set: false, setAt: null } })}
     />,
   );
-  const field = screen.getByLabelText("Your own password");
+  const field = screen.getByLabelText("Your own passwords");
   const save = screen.getByRole("button", { name: "Save this password" });
-  fireEvent.change(field, { target: { value: "  eleven-char  " } });
+  fireEvent.change(field, { target: { value: "  7-chars  " } });
   expect(save).toBeDisabled();
   fireEvent.submit(field);
   expect(sent()).toEqual([]);
@@ -100,6 +100,25 @@ it("a password of the admin's own: 12 characters or more, sent without the space
     "PUT",
     `${base}/preview-password`,
     { password: "a-lamp-for-a-test" },
+  ]);
+});
+
+it("several passwords, a | between them, each long enough", async () => {
+  show(
+    <PreviewCard
+      page={raisePage({}, { status: "pending" }, { previewPassword: { set: true, setAt: 5 } })}
+    />,
+  );
+  const field = screen.getByLabelText("Your own passwords");
+  fireEvent.change(field, { target: { value: "a-lamp-for-a-test | short" } });
+  expect(screen.getByRole("button", { name: "Save these passwords" })).toBeDisabled();
+  fireEvent.change(field, { target: { value: "a-lamp-for-a-test | dock/lmp |" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save these passwords" }));
+  expect(await screen.findByText("a-lamp-for-a-test | dock/lmp")).toBeInTheDocument();
+  expect(sent().at(-1)).toEqual([
+    "PUT",
+    `${base}/preview-password`,
+    { password: "a-lamp-for-a-test | dock/lmp" },
   ]);
 });
 

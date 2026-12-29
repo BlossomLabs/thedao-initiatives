@@ -214,13 +214,15 @@ Deno.test("with no password set, nobody but the team gets in, and the answer is 
   }
 });
 
-Deno.test("a password is 12 to 200 characters", async () => {
+Deno.test("a password is 8 to 200 characters", async () => {
   const { h, raise, lock } = await setup();
   try {
-    for (const bad of ["", "eleven char", "x".repeat(201), "   short    "]) {
+    for (
+      const bad of ["", "7 chars", "x".repeat(201), "   short    ", "|", `${PASSWORD} | short`]
+    ) {
       let error = "";
       await lock.set(raise.id, bad).catch((e) => error = e.message);
-      assertStringIncludes(error, "12 to 200 characters");
+      assertStringIncludes(error, "8 to 200 characters");
     }
     assertEquals((await lock.status(raise.id)).set, false);
     await lock.set(raise.id, "x".repeat(200));
@@ -240,12 +242,54 @@ Deno.test("a password is 12 to 200 characters", async () => {
       assertEquals([long.status, await long.text()], [401, await wrong.text()]);
       let error = "";
       await lock.set(raise.id, "x".repeat(100_000)).catch((e) => error = e.message);
-      assertStringIncludes(error, "12 to 200 characters");
+      assertStringIncludes(error, "8 to 200 characters");
     } finally {
       String.prototype.normalize = normalize;
     }
     assertEquals(worked, false);
     assertEquals((await unlock(h, ["x"])).status, 400);
+  } finally {
+    h.close();
+  }
+});
+
+Deno.test("several passwords, a | between them: each one works", async () => {
+  const { h, raise, lock } = await setup();
+  try {
+    const opens = async (password: string) => (await unlock(h, password)).status;
+    // The spaces around each, an empty one and a repeated one don't count.
+    await lock.set(raise.id, `${PASSWORD} | dock/lmp|| ${PASSWORD} |`);
+    assertEquals([await opens(PASSWORD), await opens("dock/lmp")], [204, 204]);
+    assertEquals([await opens(`${PASSWORD} | dock/lmp`), await opens("")], [401, 401]);
+    const cookie = await cookieOf(h, "dock/lmp");
+    assertEquals((await h.req(PAGE, { headers: { cookie } })).status, 200);
+
+    // Saved again with one less: that one is out, with its readers.
+    await lock.set(raise.id, PASSWORD);
+    assertEquals([await opens(PASSWORD), await opens("dock/lmp")], [204, 401]);
+    assertEquals((await h.req(PAGE, { headers: { cookie } })).status, 401);
+
+    const many = (n: number) => Array.from({ length: n }, (_, i) => `password ${i}`).join("|");
+    let error = "";
+    await lock.set(raise.id, many(21)).catch((e) => error = e.message);
+    assertEquals(error, "At most 20 passwords.");
+    await lock.set(raise.id, many(20));
+    assertEquals([await opens("password 0"), await opens("password 19")], [204, 204]);
+  } finally {
+    h.close();
+  }
+});
+
+Deno.test("a password saved before there could be several still works", async () => {
+  const { h, raise, lock } = await setup();
+  try {
+    await lock.set(raise.id, PASSWORD);
+    const key = K.secret(`preview_password:${raise.id}`);
+    const { hashes, ...rest } = (await h.db.kv.get<{ hashes: string[] }>(key)).value!;
+    await h.db.kv.set(key, { ...rest, hash: hashes[0] });
+    const cookie = await cookieOf(h);
+    assertEquals((await h.req(PAGE, { headers: { cookie } })).status, 200);
+    assertEquals((await unlock(h, "not the password")).status, 401);
   } finally {
     h.close();
   }

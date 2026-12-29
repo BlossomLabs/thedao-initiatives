@@ -578,6 +578,7 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
     "affiliations",
     "videos",
     "videoThumbnail",
+    "completed",
     "withdrawalsOpen",
     "raise",
   ]);

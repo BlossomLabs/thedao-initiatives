@@ -3,6 +3,7 @@ import { DatasetAbort, stageDataset } from "../db/dataset.ts";
 import { roundKey } from "../../shared/vote/keys.ts";
 import { voteCorrectionRoutes } from "./vote-corrections.ts";
 import { parseAffiliations } from "../../shared/affiliations.ts";
+import { parseCompleted } from "../../shared/completed.ts";
 import { parseThumbnail, parseVideos } from "../../shared/videos.ts";
 import { type Context, Hono } from "hono";
 import { voteSettings } from "./board.ts";
@@ -1097,8 +1098,8 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
   });
 
   /**
-   * The admin settings of an initiative: board pin, owner, paid out, affiliations and videos. The
-   * text, the categories and the page facts are edited through the routes a
+   * The admin settings of an initiative: board pin, owner, paid out, affiliations, videos and
+   * completed milestones. The text, the categories and the page facts are edited through the routes a
    * proposer uses.
    */
   r.patch("/initiatives/:id", async (c) => {
@@ -1110,6 +1111,7 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
       "affiliations",
       "videos",
       "videoThumbnail",
+      "completed",
     ]);
     if (body.paidOutUsd !== undefined || body.proposer !== undefined) assertRecentAuth(c, deps.now);
     const patch: Partial<Initiative> = {};
@@ -1168,6 +1170,20 @@ export function adminRoutes(deps: Deps, voteReplay: VoteReplay) {
       if (body.videos !== undefined) patch.videos = parseVideos(s(body.videos, 4000));
       if (body.videoThumbnail !== undefined) {
         patch.videoThumbnail = parseThumbnail(s(body.videoThumbnail, 500));
+      }
+      if (body.completed !== undefined) {
+        if (initiative.status !== "approved" && initiative.status !== "archived") {
+          throw new Error("Only approved and archived initiatives have completed milestones.");
+        }
+        patch.completed = parseCompleted(
+          s(body.completed, 40_000),
+          initiative.milestones ?? [],
+          initiative.type === "grant" && Boolean(initiative.topup),
+        ).map((mark) => {
+          const [link, err] = validateHttpsLink(mark.link);
+          if (err) throw new Error(`Milestones: “${mark.name}”: ${err}`);
+          return { ...mark, link: link! };
+        });
       }
     } catch (e) {
       throw new HttpError(400, (e as Error).message);

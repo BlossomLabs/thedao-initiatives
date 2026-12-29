@@ -10,6 +10,7 @@ import { isStructured } from "../../shared/draft/mod.ts";
 import { type CardRow, pickText } from "../db/initiatives.ts";
 import { categoriesOf } from "../../shared/categories.ts";
 import { donationDetail } from "./donation-detail.ts";
+import { matchedCompleted } from "../../shared/completed.ts";
 import { shownLogoCid } from "../../shared/pledge-logo.ts";
 import { raiseState } from "../../shared/raise.ts";
 import { isPrivate } from "./preview-lock.ts";
@@ -65,6 +66,8 @@ export function publicInitiative(r: Initiative) {
     categories: categoriesOf(r),
     videos: r.videos ?? [],
     videoThumbnail: r.videoThumbnail ?? "",
+    /** Apart from `milestones`, which the edit form sends back as text. */
+    completed: matchedCompleted(r.milestones ?? [], r.completed ?? []),
     ...structuredJson(r),
     revision: r.revision ?? 0,
     createdAt: r.createdAt,
@@ -169,6 +172,8 @@ export function adminInitiative(r: Initiative, privateFields: boolean) {
     ...publicInitiative(r),
     ...(privateFields ? { contact: r.contact, funders: r.funders } : {}),
     affiliations: r.affiliations ?? [],
+    /** With the marks whose milestone an edit renamed. */
+    completed: r.completed ?? [],
     pendingRevision: r.pendingRevision ?? null,
   };
 }

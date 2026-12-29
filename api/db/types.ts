@@ -1,6 +1,7 @@
 import type { Swap } from "../../shared/swaps.ts";
 import type { Milestone, Sections } from "../../shared/draft/types.ts";
 import type { Video } from "../../shared/videos.ts";
+import type { Completed } from "../../shared/completed.ts";
 import type { Stars } from "../../shared/ratings.ts";
 import type { InitiativeType } from "../../shared/initiative-type.ts";
 import type { Raise } from "../../shared/raise.ts";
@@ -69,6 +70,9 @@ export interface Initiative {
   videos?: Video[];
   /** IPFS CID of their thumbnail; "" or absent for none. */
   videoThumbnail?: string;
+  /** Milestones an admin marked completed (shared/completed.ts). Apart from the text, so no
+   * edit of it wipes a mark. Rows written before it lack the key; readers treat it as none. */
+  completed?: Completed[];
   /** An admin opened withdrawals (Admin → Donor withdrawals): the vote did not fund it and
    * its donors take their donations back, so it takes no more money. Absent: not open. */
   withdrawalsOpen?: boolean;

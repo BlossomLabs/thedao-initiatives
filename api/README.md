@@ -249,7 +249,8 @@ Admin (`/api/admin/...`): `GET todo` (the dashboard's first paint: pending submi
 edits, moderation queues and an index of every initiative, from KV only), `GET status` (Safe API,
 chain and signer snapshots, no live chain call), `GET initiatives` (the full table, card summaries
 and balance snapshots, never a refresh), `GET initiatives/:id`, `PATCH initiatives/:id` (the admin
-settings only: `sortRank`, `paidOutUsd`, `proposer`; the last two need recent authentication),
+settings only: `sortRank`, `affiliations`, `videos`, `videoThumbnail`, `completed` (the milestones
+box, `shared/completed.ts`), `paidOutUsd`, `proposer`; the last two need recent authentication),
 `POST initiatives/:id/status`, `POST initiatives/:id/revisions/:n` (archive / unarchive),
 `POST|PATCH|DELETE initiatives/:id/pledges[/:pid]`, `POST initiatives/:id/donations/recheck`,
 `POST initiatives/:id/sync-donations`, `GET initiatives/:id/safe-deploy-params`,

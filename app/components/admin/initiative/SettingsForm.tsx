@@ -76,10 +76,23 @@ export default function SettingsForm(
         e.preventDefault();
         if (!dirty || busy) return;
         setBusy(true);
-        void run(
-          () => adminApi(`/api/admin/initiatives/${r.id}`, { method: "PATCH", json: changed }),
-          "Settings saved.",
-        ).finally(() => setBusy(false));
+        void run(async () => {
+          const { initiative } = await adminApi<{ initiative?: AdminInitiative }>(
+            `/api/admin/initiatives/${r.id}`,
+            { method: "PATCH", json: changed },
+          );
+          if (!initiative) return;
+          // As stored, also when that is no news and the page's data stays the same; what was
+          // typed since stays.
+          const next = settingsOf(initiative);
+          setSaved(next);
+          setForm((now) =>
+            Object.fromEntries(
+              (Object.keys(now) as (keyof typeof now)[])
+                .map((k) => [k, k in changed && now[k] === form[k] ? next[k] : now[k]]),
+            ) as typeof now
+          );
+        }, "Settings saved.").finally(() => setBusy(false));
       }}
     >
       <Field

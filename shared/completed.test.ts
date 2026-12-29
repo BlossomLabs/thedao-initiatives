@@ -53,7 +53,7 @@ it("the lines read back as the same marks; a renamed one comes last", () => {
   const renamed = [ms("Solc support"), rows[2]];
   expect(completedLines(renamed, marks, false))
     .toEqual(["- [ ] Solc support", "- [ ] Audit", `- [x] Compiler support | ${L}`]);
-  expect(matchedCompleted(renamed, marks)).toEqual([]);
+  expect(matchedCompleted(renamed, marks, false)).toEqual([]);
   expect(withCompleted(renamed, marks, false).some((m) => m.done)).toBe(false);
 });
 
@@ -72,7 +72,7 @@ it("done in the text counts on a top-up only", () => {
   // Nothing new: nothing stored.
   expect(parseCompleted(lines.join("\n"), text, true)).toEqual([]);
   const own = parseCompleted("- [x] Spec | https://example.org/2\n- [x] Build", text, true);
-  expect(own).toEqual([{ name: "Spec", link: "https://example.org/2" }]);
+  expect(own).toEqual([{ name: "Spec", link: "https://example.org/2", linkOnly: true }]);
   expect(withCompleted(text, own, true)[0].link).toBe("https://example.org/2");
   const msg = "Milestones: “Spec” is marked done in the text. Change it on the edit page.";
   expect(() => parseCompleted("- [ ] Spec\n- [x] Build", text, true)).toThrow(msg);
@@ -87,4 +87,26 @@ it("a mark never moves to another milestone of the same name", () => {
     expect(withCompleted(left, marks, false).some((m) => m.done)).toBe(false);
     expect(completedLines(left, marks, false).at(-1)).toBe("- [x] Audit");
   }
+});
+
+it("another link for a milestone done in the text goes when the text no longer says done", () => {
+  const own = [{ name: "Spec", link: "https://example.org/2", linkOnly: true as const }];
+  const undone = [ms("Spec")];
+  expect(withCompleted(undone, own, true)[0]).toMatchObject({ done: false, link: "" });
+  expect(completedLines(undone, own, true)).toEqual(["- [ ] Spec"]);
+  expect(matchedCompleted(undone, own, true)).toEqual([]);
+  // No longer a top-up: its text doesn't count either.
+  expect(matchedCompleted([ms("Spec", { done: true })], own, false)).toEqual([]);
+  expect(matchedCompleted([ms("Spec", { done: true })], own, true)).toEqual(own);
+});
+
+it("spaces in the box are fine, and a | in a link is part of it", () => {
+  expect(parseCompleted("- [ x ] Audit\n- [  ] Compiler support", rows, false))
+    .toEqual([{ name: "Audit", link: "" }]);
+  const odd = "https://example.org/a|b";
+  expect(parseCompleted(`- [x] Audit | phase 1 | ${odd}`, rows, false))
+    .toEqual([{ name: "Audit | phase 1", link: odd }]);
+  const text = [ms("Spec", { done: true, link: odd })];
+  expect(parseCompleted(completedLines(text, [], true).join("\n"), text, true)).toEqual([]);
+  expect(() => parseCompleted(`- [x] Nope | ${odd}`, rows, false)).toThrow("called “Nope”");
 });

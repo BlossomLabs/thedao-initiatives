@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { AdminInitiative } from "~/lib/api-types";
 import { emptyMilestone } from "@shared/draft/mod";
@@ -108,3 +108,30 @@ it.each([{ status: "pending" as const }, { milestones: [] }])(
     expect(withMilestones(over)).toBeNull();
   },
 );
+
+it("a save that changes nothing stored puts the box back as the site writes it", async () => {
+  const milestones = [{ ...emptyMilestone(), name: "Spec" }];
+  const completed = [{ name: "Spec", link: "" }];
+  const field = withMilestones({ milestones, completed })!;
+  adminApi.mockResolvedValue({
+    initiative: { ...grant, status: "approved", topup: false, milestones, completed },
+  });
+  fireEvent.change(field, { target: { value: "[X] Spec" } });
+  save();
+  await waitFor(() => expect(field).toHaveValue("- [x] Spec"));
+  expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled();
+});
+
+it("what is typed while a save runs stays", async () => {
+  const field = withMilestones()!;
+  let answer = (_: unknown) => {};
+  adminApi.mockReturnValue(new Promise((r) => answer = r));
+  fireEvent.change(field, { target: { value: "[ ] Spec" } });
+  save();
+  fireEvent.change(field, { target: { value: "- [x] Spec" } });
+  answer({ initiative: { ...grant, milestones: [], completed: [] } });
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Save settings" })).not.toBeDisabled()
+  );
+  expect(field).toHaveValue("- [x] Spec");
+});

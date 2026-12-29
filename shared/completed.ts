@@ -12,9 +12,12 @@ export interface Completed {
   /** How many had this name when it was marked; absent for one. With another number of them
    * now, nobody can tell which it was, and the mark matches none. */
   of?: number;
+  /** A top-up's text says it is done; the admin gave it another link. It counts only while
+   * the text says so. */
+  linkOnly?: true;
 }
 
-const LINE = /^(?:[-*+]\s*)?\[([ xX]?)\]\s*(.+)$/;
+const LINE = /^(?:[-*+]\s*)?\[\s*([xX]?)\s*\]\s*(.+)$/;
 const plain = (name: string) => name.trim().replace(/\s+/g, " ");
 const markKey = (name: string, nth = 0, of = 1) => `${nth}/${of}:${plain(name)}`;
 
@@ -52,11 +55,19 @@ export function parseCompleted(
     const ticked = found[1].toLowerCase() === "x";
     let name = plain(found[2]);
     let link = "";
-    // A name may have a | of its own.
-    const bar = found[2].lastIndexOf("|");
-    if (!count(name) && bar >= 0) {
-      name = plain(found[2].slice(0, bar));
-      link = found[2].slice(bar + 1).trim();
+    // Both a name and a link may have a | of their own: the longest name there is counts.
+    if (!count(name)) {
+      const parts = found[2].split("|");
+      const at = (n: number) => plain(parts.slice(0, n).join("|"));
+      let n = parts.length - 1;
+      while (n > 0 && !count(at(n))) n--;
+      if (!n) {
+        // To say which name is wrong: what is before the link.
+        const url = parts.findIndex((p, i) => i > 0 && /^\s*https?:/i.test(p));
+        n = url > 0 ? url : Math.max(1, parts.length - 1);
+      }
+      name = at(n);
+      link = parts.slice(n).join("|").trim();
     }
     if (!count(name)) {
       throw new Error(`Milestones: no milestone is called “${name.slice(0, 150)}”.`);
@@ -69,7 +80,8 @@ export function parseCompleted(
   }
   return rows.flatMap(({ m, nth, of, key }) => {
     const link = marks.get(key);
-    if (topup && m.done) {
+    const inText = topup && m.done;
+    if (inText) {
       if (link === undefined || (!link && m.link)) {
         throw new Error(
           `Milestones: “${m.name}” is marked done in the text. Change it on the edit page.`,
@@ -78,9 +90,14 @@ export function parseCompleted(
       // The text says it already.
       if (link === m.link) return [];
     }
-    return link === undefined
-      ? []
-      : [{ name: m.name, link, ...(nth ? { nth } : {}), ...(of > 1 ? { of } : {}) }];
+    if (link === undefined) return [];
+    return [{
+      name: m.name,
+      link,
+      ...(nth ? { nth } : {}),
+      ...(of > 1 ? { of } : {}),
+      ...(inText ? { linkOnly: true as const } : {}),
+    }];
   });
 }
 
@@ -93,8 +110,9 @@ export function withCompleted(
 ): Milestone[] {
   const marks = byKey(completed);
   return keyed(milestones).map(({ m, key }) => {
-    const mark = marks.get(key);
     const inText = topup && m.done;
+    const found = marks.get(key);
+    const mark = found?.linkOnly && !inText ? undefined : found;
     return {
       ...m,
       done: inText || Boolean(mark),
@@ -103,13 +121,17 @@ export function withCompleted(
   });
 }
 
-/** The marks whose milestone is still in the text under that name. */
+/** The marks that count: their milestone is still in the text under that name. */
 export function matchedCompleted(
   milestones: Milestone[],
   completed: readonly Completed[],
+  topup: boolean,
 ): Completed[] {
-  const keys = new Set(keyed(milestones).map((r) => r.key));
-  return completed.filter((c) => keys.has(markKey(c.name, c.nth, c.of)));
+  const rows = new Map(keyed(milestones).map((r) => [r.key, r.m]));
+  return completed.filter((c) => {
+    const m = rows.get(markKey(c.name, c.nth, c.of));
+    return m && (!c.linkOnly || (topup && m.done));
+  });
 }
 
 const lineOf = (done: boolean, name: string, link: string) =>
@@ -121,9 +143,10 @@ export function completedLines(
   completed: readonly Completed[],
   topup: boolean,
 ): string[] {
-  const matched = new Set(matchedCompleted(milestones, completed));
+  const keys = new Set(keyed(milestones).map((r) => r.key));
+  const lost = completed.filter((c) => !keys.has(markKey(c.name, c.nth, c.of)));
   return [
     ...withCompleted(milestones, completed, topup).map((m) => lineOf(m.done, m.name, m.link)),
-    ...completed.filter((c) => !matched.has(c)).map((c) => lineOf(true, c.name, c.link)),
+    ...lost.map((c) => lineOf(true, c.name, c.link)),
   ];
 }

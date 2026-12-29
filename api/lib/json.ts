@@ -67,7 +67,11 @@ export function publicInitiative(r: Initiative) {
     videos: r.videos ?? [],
     videoThumbnail: r.videoThumbnail ?? "",
     /** Apart from `milestones`, which the edit form sends back as text. */
-    completed: matchedCompleted(r.milestones ?? [], r.completed ?? []),
+    completed: matchedCompleted(
+      r.milestones ?? [],
+      r.completed ?? [],
+      r.type === "grant" && Boolean(r.topup),
+    ),
     ...structuredJson(r),
     revision: r.revision ?? 0,
     createdAt: r.createdAt,

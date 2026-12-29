@@ -130,7 +130,7 @@ Deno.test("completed: in the .md front matter, and a sync leaves text and marks 
   assert(!(await md()).includes("completed:"));
   await set(`- [x] ${NAME} | ${LINK}`);
   const file = await md();
-  assertStringIncludes(file, `\ncompleted:\n  - [x] ${NAME} | ${LINK}\n`);
+  assertStringIncludes(file, `\ncompleted:\n  - "${NAME} | ${LINK}"\n`);
   assert(!file.includes("(done)"));
   const before = await stored();
   await h.db.initiatives.upsertContent(row.slug, parseInitiativeFile(file));

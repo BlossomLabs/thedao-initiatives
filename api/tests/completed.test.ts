@@ -1,7 +1,8 @@
 /** Milestones an admin marked completed: apart from the text, public on the page. */
-import { assertEquals, assertStringIncludes } from "@std/assert";
+import { assert, assertEquals, assertMatch, assertStringIncludes } from "@std/assert";
 import { ADMIN, harness, j, PLAIN } from "./app-helpers.ts";
 import { minimalSubmission, revisionBody } from "./fixtures.ts";
+import { parseInitiativeFile } from "../services/content.ts";
 import type { Completed } from "../../shared/completed.ts";
 import type { Milestone } from "../../shared/draft/types.ts";
 
@@ -104,5 +105,36 @@ Deno.test("completed: approved and archived only", async () => {
   );
   await h.db.initiatives.update(row.id, { status: "archived" });
   assertEquals((await set(`- [x] ${NAME}`)).status, 200);
+  h.close();
+});
+
+Deno.test("completed: the feeds say done, right after the save", async () => {
+  const { h, NAME, set } = await setup();
+  const done = async () =>
+    ((await j(await h.req("/api/initiatives.json"))).initiatives as {
+      milestones: { done: boolean }[];
+    }[])[0].milestones[0].done;
+  assertEquals(await done(), false);
+  await set(`- [x] ${NAME} | ${LINK}`);
+  assertEquals(await done(), true);
+  assertMatch(
+    await (await h.req("/llms-full.txt")).text(),
+    new RegExp(`^#### ${NAME} .*\\(done\\)$`, "m"),
+  );
+  h.close();
+});
+
+Deno.test("completed: in the .md front matter, and a sync leaves text and marks alone", async () => {
+  const { h, row, NAME, set, stored } = await setup();
+  const md = async () => (await h.req(`/initiative/${row.slug}.md`)).text();
+  assert(!(await md()).includes("completed:"));
+  await set(`- [x] ${NAME} | ${LINK}`);
+  const file = await md();
+  assertStringIncludes(file, `\ncompleted:\n  - [x] ${NAME} | ${LINK}\n`);
+  assert(!file.includes("(done)"));
+  const before = await stored();
+  await h.db.initiatives.upsertContent(row.slug, parseInitiativeFile(file));
+  const after = await stored();
+  assertEquals([after.milestones, after.completed], [before.milestones, before.completed]);
   h.close();
 });

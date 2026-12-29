@@ -10,6 +10,7 @@ import { type Card, pctOf } from "../routes/board.ts";
 import { type Tier, tierName } from "../../shared/vote/ballot.ts";
 import { CHAIN_ID, COUNTED_ONLY, NATIVE_ETH, TOKENS } from "../config.ts";
 import { FIELDS, milestonesToMd, SECTIONS } from "../../shared/draft/mod.ts";
+import { withCompleted } from "../../shared/completed.ts";
 import { categoriesOf, categoryOf } from "../../shared/categories.ts";
 import { pickText } from "../db/initiatives.ts";
 import { isStructured } from "../../shared/draft/normalise.ts";
@@ -283,11 +284,15 @@ export function feedInitiative(
         markdown: (t.sections[key] ?? "").trim(),
       }))
       .filter((s) => s.markdown),
-    milestones: t.milestones.map((m) => ({
+    milestones: withCompleted(
+      t.milestones,
+      r.completed ?? [],
+      r.type === "grant" && Boolean(r.topup),
+    ).map((m) => ({
       name: m.name,
       amountUsd: m.amount,
       adoption: Boolean(m.adoption),
-      done: Boolean(m.done),
+      done: m.done,
       targetMonth: m.month || null,
       criteria: m.criteria,
     })),

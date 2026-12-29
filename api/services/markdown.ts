@@ -10,6 +10,7 @@
 import type { Initiative, Pledge } from "../db/types.ts";
 import { escapeBackerCell, FIELDS, milestonesToMd, SECTIONS } from "../../shared/draft/mod.ts";
 import { categoriesOf } from "../../shared/categories.ts";
+import { completedLines, matchedCompleted } from "../../shared/completed.ts";
 import { videoLines } from "../../shared/videos.ts";
 import { renderRaiseMd } from "../../shared/raise-body.ts";
 import { isStructured } from "../../shared/draft/normalise.ts";
@@ -83,6 +84,14 @@ export function initiativeMarkdown(
   }
   if (r.videos?.length) fm.push("videos:", ...videoLines(r.videos).map((l) => `  ${l}`));
   if (r.videoThumbnail) fm.push(`video_thumbnail: ${r.videoThumbnail}`);
+  // Here and not in the text, so a synced file never writes a mark into it.
+  const completed = matchedCompleted(r.milestones ?? [], r.completed ?? []);
+  if (completed.length) {
+    const ticked = completedLines(r.milestones, completed, false).filter((l) =>
+      l.startsWith("- [x] ")
+    );
+    fm.push("completed:", ...ticked.map((l) => `  ${l}`));
+  }
   const backers = pledges.filter((p) => p.status !== "withdrawn" && p.company);
   if (backers.length) {
     // A raise's file has no backers: its pledges are added on the site.

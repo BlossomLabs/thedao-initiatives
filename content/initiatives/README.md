@@ -142,8 +142,8 @@ Optional: a line for what comes above the minimum. It has a text and no amount.
 
 ### $6,000,000 | example
 
-Optional: how a larger total could be spent. The page shows it in a second table, "If we
-raise $6M (hypothetical)", with a * after each amount and this text under it, after a * of its
+Optional: how a larger total could be spent. The page shows it in a second table, "An illustrative
+split at $6M", with a * after each amount and this text under it, after a * of its
 own. A line named "All of the above" gets no *. Every line from here to the note is part of it.
 
 ### Up to nine harbour crews | $200,000 to $900,000 | each

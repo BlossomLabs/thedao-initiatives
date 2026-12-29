@@ -130,7 +130,7 @@ export default function RaiseFields(
       </FormField>
 
       <FormGroup title="Example of a larger total">
-        Optional. A second table, marked as hypothetical, with a * after each amount. A line named
+        Optional. A second table, titled as illustrative, with a * after each amount. A line named
         "All of the above" gets no *.
       </FormGroup>
       {p.example.on

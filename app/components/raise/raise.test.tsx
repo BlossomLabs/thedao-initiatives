@@ -714,7 +714,7 @@ it("an example of a larger total has its own table after the budget, its amounts
     screen.getByRole("heading", { name: "If we raise $1M" }),
     screen.getByText("Harbour crews"),
     screen.getByText(BODY.budgetNote),
-    screen.getByRole("heading", { name: "If we raise $6M (hypothetical)" }),
+    screen.getByRole("heading", { name: "An illustrative split at $6M" }),
     screen.getByText("Lamp school"),
     screen.getByText("* Six million is a guess."),
   ];
@@ -730,7 +730,7 @@ it("an example of a larger total has its own table after the budget, its amounts
 it("without an example the budget has no headings of its own", async () => {
   await open(RAISE, 0);
   expect(screen.getAllByRole("table")).toHaveLength(1);
-  expect(screen.queryByRole("heading", { name: /If we raise/ })).toBeNull();
+  expect(screen.queryByRole("heading", { name: /If we raise|illustrative/ })).toBeNull();
 });
 
 it("the budget is a table: a name and an amount, and under them what it covers", () => {

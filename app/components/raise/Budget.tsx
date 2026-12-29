@@ -23,7 +23,7 @@ export default function Budget(
       {body.budgetNote && <Markdown text={body.budgetNote} className={NOTE} />}
       {example && (
         <>
-          <h3 className={`${TITLE} mt-7`}>If we raise {shortMark(example.usd)} (hypothetical)</h3>
+          <h3 className={`${TITLE} mt-7`}>An illustrative split at {shortMark(example.usd)}</h3>
           <BudgetTable budget={example.budget} starred />
           {/* Escaped: a line that starts with "* " is a list in Markdown. */}
           {example.note && <Markdown text={`\\* ${example.note}`} className={NOTE} />}

@@ -180,7 +180,7 @@ it("the preview is the page's own text, and going back keeps the draft", () => {
   show();
   type(field("Summary"), "Every pier needs a lamp.");
   press("Preview");
-  expect(screen.getByRole("heading", { name: "If we raise $6M (hypothetical)" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "An illustrative split at $6M" })).toBeVisible();
   expect(within(document.body).getByText("Every pier needs a lamp.", { selector: "p" }))
     .toBeVisible();
   press("Back to editing");

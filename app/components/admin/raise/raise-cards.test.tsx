@@ -75,6 +75,34 @@ it("a new password shows only once it is saved, with Copy, and is gone with the 
   expect(text()).not.toContain(password);
 });
 
+it("a password of the admin's own: 12 characters or more, sent without the spaces around it", async () => {
+  show(
+    <PreviewCard
+      page={raisePage({}, { status: "pending" }, { previewPassword: { set: false, setAt: null } })}
+    />,
+  );
+  const field = screen.getByLabelText("Your own password");
+  const save = screen.getByRole("button", { name: "Save this password" });
+  fireEvent.change(field, { target: { value: "  eleven-char  " } });
+  expect(save).toBeDisabled();
+  fireEvent.submit(field);
+  expect(sent()).toEqual([]);
+  vi.mocked(api).mockRejectedValueOnce(new ApiError(409, "Not now."));
+  fireEvent.change(field, { target: { value: " a-lamp-for-a-test " } });
+  fireEvent.click(save);
+  // Refused: what was typed stays, to try again.
+  expect(await screen.findByRole("alert")).toHaveTextContent("Not now.");
+  expect(field).toHaveValue(" a-lamp-for-a-test ");
+  fireEvent.click(save);
+  expect(await screen.findByText("a-lamp-for-a-test")).toBeInTheDocument();
+  expect(field).toHaveValue("");
+  expect(sent().at(-1)).toEqual([
+    "PUT",
+    `${base}/preview-password`,
+    { password: "a-lamp-for-a-test" },
+  ]);
+});
+
 it("a password that wasn't saved is never shown", async () => {
   vi.mocked(api).mockRejectedValue(new ApiError(409, "Not now."));
   show(

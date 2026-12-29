@@ -15,7 +15,7 @@ import type { Db } from "../db/mod.ts";
 import type { Initiative, InitiativeStatus, InitiativeType } from "../db/types.ts";
 import { isAddress, toChecksum } from "../chain/address.ts";
 import { readCategories } from "../../shared/categories.ts";
-import { marksError, type Raise } from "../../shared/raise.ts";
+import { marksError, type Raise, RAISE_NOTE_CHARS } from "../../shared/raise.ts";
 import { avoidedWords } from "../../shared/raise-words.ts";
 import {
   type BudgetLine,
@@ -228,7 +228,6 @@ const RAISE_EXPORT_KEYS = new Set([
   "contact",
   "funders",
 ]);
-const RAISE_NOTE_CHARS = 500;
 
 /** "2028-03-20 18:00 UTC" as unix seconds. */
 function parseCloses(raw: string): number {
@@ -499,7 +498,7 @@ export function tagLogoName(tag: string): string | null {
 
 /** The body with each tag's pinned logo. One without a file keeps the logo the
  * stored body gives that name, or has none. */
-async function withTagLogos(
+export async function withTagLogos(
   body: RaiseBody,
   stored: RaiseBody | undefined,
   logos: LogoResolver,
@@ -555,6 +554,8 @@ export interface ContentCheck {
   words: string[];
   /** The logo files a raise's tags would use and the site doesn't have. */
   missingLogos: string[];
+  /** Its text was last changed on the site, not by a file: this one would replace it. */
+  editedOnSite: boolean;
 }
 
 export async function checkContent(
@@ -571,6 +572,7 @@ export async function checkContent(
     kept: false,
     words: [],
     missingLogos: [],
+    editedOnSite: false,
   };
   try {
     if (!file.name.endsWith(".md") || file.name === "README.md") {
@@ -589,6 +591,8 @@ export async function checkContent(
     if (stored) {
       out.existing = { slug: stored.slug, title: stored.title, status: stored.status };
       out.kept = ballotSlot(round, stored) >= 0;
+      const last = await db.revisions.get(stored.id, stored.revision);
+      out.editedOnSite = last?.source === "admin";
     }
     if (fields.raiseBody) {
       out.words = avoidedWords(file.text);

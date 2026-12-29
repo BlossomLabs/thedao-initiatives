@@ -36,7 +36,7 @@ export function checkRows(errors: Finding[], warnings: Finding[]): { rows: Row[]
   }));
   const crit = warnings.filter((w) => CRIT_RE.test(w.field));
   for (const w of warnings) {
-    if (!CRIT_RE.test(w.field)) rows.push({ kind: "warn", field: w.field, text: w.msg });
+    if (w.field && !CRIT_RE.test(w.field)) rows.push({ kind: "warn", field: w.field, text: w.msg });
   }
   if (crit.length) {
     rows.push({
@@ -54,7 +54,8 @@ export function checkRows(errors: Finding[], warnings: Finding[]): { rows: Row[]
 
 export default function ChecksCard(
   { checks, submitted, failed, onPreview, onJump, scope = "submit" }: {
-    checks: Checks;
+    /** A raise has no milestones, so no totals. */
+    checks: Pick<Checks, "errors" | "warnings" | "required"> & Partial<Pick<Checks, "totals">>;
     submitted: boolean;
     /** The last submit attempt was refused (paints the border red). */
     failed: boolean;
@@ -84,20 +85,22 @@ export default function ChecksCard(
         <span className="small dim tnum">{pct}%</span>
       </p>
       <Bar pct={pct} className="mt-2" />
-      <dl className="m-0 mt-3.5 flex flex-col divide-y divide-white/[.08] small">
-        <div className="grid grid-cols-[88px_1fr] gap-x-4 py-2 first:pt-0">
-          <dt className="dim">Milestones</dt>
-          <dd className={cn("m-0 tnum", totals.ok ? "text-dao-green" : "text-[#ffd7d6]")}>
-            {usd(totals.sum)} of {usd(totals.goal)} goal
-          </dd>
-        </div>
-        <div className="grid grid-cols-[88px_1fr] gap-x-4 py-2 last:pb-0">
-          <dt className="dim">Adoption</dt>
-          <dd className={cn("m-0 tnum", totals.adoptionOk ? "text-dao-green" : "text-[#ffd7d6]")}>
-            {adoptionLine(totals)}
-          </dd>
-        </div>
-      </dl>
+      {totals && (
+        <dl className="m-0 mt-3.5 flex flex-col divide-y divide-white/[.08] small">
+          <div className="grid grid-cols-[88px_1fr] gap-x-4 py-2 first:pt-0">
+            <dt className="dim">Milestones</dt>
+            <dd className={cn("m-0 tnum", totals.ok ? "text-dao-green" : "text-[#ffd7d6]")}>
+              {usd(totals.sum)} of {usd(totals.goal)} goal
+            </dd>
+          </div>
+          <div className="grid grid-cols-[88px_1fr] gap-x-4 py-2 last:pb-0">
+            <dt className="dim">Adoption</dt>
+            <dd className={cn("m-0 tnum", totals.adoptionOk ? "text-dao-green" : "text-[#ffd7d6]")}>
+              {adoptionLine(totals)}
+            </dd>
+          </div>
+        </dl>
+      )}
 
       <div className="mt-3.5 flex flex-col gap-2">
         {errors.length === 0 && (
@@ -109,6 +112,9 @@ export default function ChecksCard(
           </Status>
         )}
         {globals.map((g, i) => <p key={"g" + i} className="m-0 small text-[#ffd7d6]">{g.msg}</p>)}
+        {warnings.filter((w) => !w.field).map((w, i) => (
+          <p key={"w" + i} className="m-0 small text-[#ffe9b8]">{w.msg}</p>
+        ))}
         {rows.length > 0 && (
           <ul className="m-0 flex list-none flex-col gap-1 p-0">
             {rows.map((r, i) => (

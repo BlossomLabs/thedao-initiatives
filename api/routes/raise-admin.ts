@@ -8,11 +8,20 @@ import { auditContext } from "../services/audit.ts";
 import { initiativeOr404 } from "../lib/initiative-identity.ts";
 import { assertFields, jsonBody } from "../lib/body.ts";
 import { HttpError } from "../lib/errors.ts";
-import { parseGoal } from "../lib/validate.ts";
+import { capped, parseGoal } from "../lib/validate.ts";
+import { MAX_SUMMARY, MAX_TITLE } from "../config.ts";
+import { withTagLogos } from "../services/content.ts";
+import { parseRaiseBody, type RaiseBody } from "../../shared/raise-body.ts";
 import { raiseJson } from "../lib/json.ts";
 import { isPrivate, previewLock } from "../lib/preview-lock.ts";
 import { raiseMoney } from "../services/raise-money.ts";
-import { capOf, marksError, type RaiseMark } from "../../shared/raise.ts";
+import {
+  capOf,
+  marksError,
+  type Raise,
+  RAISE_NOTE_CHARS,
+  type RaiseMark,
+} from "../../shared/raise.ts";
 import type { Initiative } from "../db/types.ts";
 import {
   CHANGED_AGAIN,
@@ -24,6 +33,37 @@ import {
 
 /** A closing time further off than this is a slip, such as milliseconds. */
 const CLOSES_WITHIN_SECS = 10 * 366 * 86_400;
+
+const NOTE_KEYS = [
+  "goal",
+  "goalReached",
+  "pledge",
+  "pledgeReached",
+  "donate",
+  "donateReached",
+] as const;
+
+function text(raw: unknown, what: string): string {
+  if (typeof raw !== "string") throw new HttpError(400, `Send ${what} as text.`);
+  return raw.trim();
+}
+/** The same on one line, as a content file has it. */
+const line = (raw: unknown, what: string) => text(raw, what).replace(/\s+/g, " ");
+
+function readNotes(raw: unknown): Raise["notes"] {
+  if (!raw || typeof raw !== "object") throw new HttpError(400, "Send the notes.");
+  assertFields(raw, [...NOTE_KEYS], "notes.");
+  const sent = raw as Record<string, unknown>;
+  return Object.fromEntries(
+    NOTE_KEYS.map((k) => [k, capped(line(sent[k], "every note"), RAISE_NOTE_CHARS, "A note")]),
+  ) as Raise["notes"];
+}
+
+function assertOpen({ status }: Pick<Initiative, "status">) {
+  if (status !== "pending" && status !== "approved") {
+    throw new HttpError(403, "This initiative is no longer open for edits.");
+  }
+}
 
 /** Marks as sent, labels trimmed and amounts in whole cents; 400 when they can't be a raise's. */
 function readMarks(raw: unknown): RaiseMark[] {
@@ -140,6 +180,59 @@ export function raiseAdminRoutes(deps: Deps) {
       return { raise: changed, ...(marks ? { goalUsd: capOf(changed) } : {}) };
     });
     return c.json(await raiseAnswer(next!));
+  });
+
+  /** Its words, from the edit page: the title, the text and the notes, read as a content
+   * file's are. The text is a new revision; `revision` is the one the admin started from. */
+  r.put("/initiatives/:id/raise/text", recent, async (c) => {
+    const body = await jsonBody(c, ["revision", "title", "summary", "draft", "notes", "body"]);
+    const initiative = await raiseOr400(c.req.param("id"));
+    auditContext(c, { target: initiative.id });
+    const title = capped(line(body.title, "the title"), MAX_TITLE, "Title");
+    const summary = capped(text(body.summary, "the short summary"), MAX_SUMMARY, "Short summary");
+    if (!title || !summary) throw new HttpError(400, "A raise needs a title and a short summary.");
+    // Left out once the raise is approved: its page has no banner, and it stays as it is.
+    const banner = body.draft === undefined
+      ? null
+      : capped(line(body.draft, "the draft banner"), RAISE_NOTE_CHARS, "Draft banner");
+    const notes = readNotes(body.notes);
+    let raiseBody: RaiseBody;
+    try {
+      raiseBody = parseRaiseBody(text(body.body, "the text"));
+    } catch (e) {
+      throw e instanceof HttpError ? e : new HttpError(400, (e as Error).message);
+    }
+    raiseBody = await withTagLogos(
+      raiseBody,
+      initiative.raiseBody,
+      async (name) => (await db.logos.get(name))?.cid ?? null,
+    );
+    const { revision } = await db.initiatives.revise(
+      initiative.id,
+      { title, summary, details: "", raiseBody },
+      { author: c.var.user!.address, source: "admin" },
+      (row) => {
+        assertOpen(row);
+        if (row.revision !== body.revision) {
+          throw new HttpError(
+            409,
+            "Someone else changed this text after you opened it. Copy what you wrote, reload the page and make your edit again.",
+          );
+        }
+        return false;
+      },
+    );
+    let noted = false;
+    await db.initiatives.changeRaise(initiative.id, (row) => {
+      assertOpen(row);
+      const { raise } = row;
+      const draft = banner ?? raise.draft;
+      noted = raise.draft !== draft ||
+        NOTE_KEYS.some((k) => raise.notes[k] !== notes[k]);
+      return noted ? { raise: { ...raise, draft, notes } } : null;
+    });
+    if (!revision && !noted) throw new HttpError(400, "Nothing changed.");
+    return c.json({ revision: revision?.n ?? initiative.revision });
   });
 
   /** The minimum was reached: pledges come due. `totalUsd` is what the admin saw, and

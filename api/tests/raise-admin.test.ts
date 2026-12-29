@@ -3,7 +3,8 @@
 import { assert, assertEquals, assertMatch } from "@std/assert";
 import { ADMIN, deploySafe, type Harness, harness, j, PLAIN } from "./app-helpers.ts";
 import { EXAMPLE_FILE, insertRaise, RAISE } from "./raise-fixture.ts";
-import { syncContent } from "../services/content.ts";
+import { checkContent, syncContent } from "../services/content.ts";
+import { renderRaiseMd } from "../../shared/raise-body.ts";
 import { possibleDoubles } from "../services/raise-money.ts";
 import { datasetGeneration } from "../db/dataset.ts";
 import { K } from "../db/keys.ts";
@@ -1135,5 +1136,95 @@ Deno.test("content sync: a corrected Safe reaches a pending raise that has none"
     assertEquals((await sync(OWN_SAFE)).raise!.proposedSafe, other, "not pending");
   } finally {
     h.close();
+  }
+});
+
+Deno.test("text: an admin's edit is a new revision, with the notes, and stays in the file's format", async () => {
+  const { h, id, send, stored } = await setup();
+  try {
+    const before = await stored();
+    const md = renderRaiseMd(before.raiseBody!);
+    const sent = {
+      revision: before.revision,
+      title: "Brighter lamps",
+      summary: before.summary,
+      draft: "",
+      notes: { ...before.raise!.notes, goal: "Two lamps\nfirst." },
+      body: md.replace("Wicks, glass and a very long ladder.", "Wicks alone."),
+    };
+    const put = (over: object = {}, token?: string) =>
+      send("PUT", "raise/text", { ...sent, ...over }, token);
+
+    assertEquals((await put({}, await h.mint(PLAIN, false))).status, 403);
+    for (
+      const [over, says] of [
+        [{ title: " " }, "needs a title"],
+        [{ body: md.replace("## FAQ", "## Other") }, "unknown heading"],
+        [{ draft: "x".repeat(501) }, "Draft banner"],
+        [{ notes: { goal: "x" } }, "every note"],
+        [{ marks: [] }, "Unsupported field"],
+      ] as const
+    ) {
+      const res = await put(over);
+      assertEquals(res.status, 400, says);
+      assert(JSON.stringify(await j(res)).includes(says), says);
+    }
+    assertEquals(await stored(), before);
+
+    assertEquals((await put()).status, 200);
+    const after = await stored();
+    assertEquals([after.title, after.revision], ["Brighter lamps", before.revision + 1]);
+    assertEquals(after.raiseBody!.budget[2].intro, "Wicks alone.");
+    assertEquals([after.raise!.draft, after.raise!.notes.goal], ["", "Two lamps first."]);
+    // Its money, its goals and its categories are not part of the text.
+    assertEquals(
+      [after.goalUsd, after.raise!.marks, after.safeAddress, after.categories],
+      [before.goalUsd, before.raise!.marks, before.safeAddress, before.categories],
+    );
+    const rev = (await h.db.revisions.get(id, after.revision))!;
+    assertEquals([rev.source, rev.author.toLowerCase()], ["admin", ADMIN.toLowerCase()]);
+
+    // Another admin still on the old text can't undo it, and nothing new is no revision.
+    assertEquals((await put({ title: "Old lamps" })).status, 409);
+    assertEquals((await put({ revision: after.revision })).status, 400);
+    assertEquals((await stored()).title, "Brighter lamps");
+    // Without a banner, the one it has stays.
+    await h.db.initiatives.changeRaise(
+      id,
+      ({ raise }) => ({ raise: { ...raise, draft: "Kept." } }),
+    );
+    // The notes alone change without a revision.
+    const notes = { ...after.raise!.notes, pledge: "" };
+    assertEquals(
+      (await put({ revision: after.revision, notes, draft: undefined })).status,
+      200,
+    );
+    assertEquals((await stored()).raise!.draft, "Kept.");
+    assertEquals((await stored()).revision, after.revision);
+    assertEquals((await stored()).raise!.notes.pledge, "");
+    // An upload says it would replace the edit.
+    const check = await checkContent(h.db, { name: "example-raise.md", text: EXAMPLE_FILE });
+    assertEquals([check.error, check.editedOnSite], [null, true]);
+  } finally {
+    await h.close();
+  }
+});
+
+Deno.test("text: only a raise that is pending or approved", async () => {
+  const { h, send, stored } = await setup({}, { status: "archived" });
+  try {
+    const r = await stored();
+    const res = await send("PUT", "raise/text", {
+      revision: r.revision,
+      title: "Brighter lamps",
+      summary: r.summary,
+      draft: "",
+      notes: r.raise!.notes,
+      body: renderRaiseMd(r.raiseBody!),
+    });
+    assertEquals(res.status, 403);
+    assertEquals(await stored(), r);
+  } finally {
+    await h.close();
   }
 });

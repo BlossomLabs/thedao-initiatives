@@ -67,11 +67,11 @@ export const RAISE_HEADINGS = {
   how: "How it works",
   questions: "FAQ",
 } as const;
-const NOTE = "Note";
+export const NOTE = "Note";
 /** Where a budget line has its amount, for what comes above the minimum. */
-const ABOVE = "above the minimum";
+export const ABOVE = "above the minimum";
 /** What follows the amount that starts the example: every line after it belongs to it. */
-const EXAMPLE = "example";
+export const EXAMPLE = "example";
 
 /** Every tag a body names, the example's included. */
 export const budgetTags = (b: RaiseBody): BudgetTag[] =>
@@ -277,10 +277,16 @@ function lengthReasons(b: RaiseBody): string[] {
   return out;
 }
 
+const tagLine = (tags: BudgetTag[]) =>
+  tags.length ? `Tags: ${tags.map((t) => t.name).join(", ")}` : "";
+
+/** What a budget line has under its heading, without its own tags. */
+export const budgetLineText = (l: Pick<BudgetLine, "intro" | "items">): string =>
+  [l.intro, ...l.items.flatMap((i) => [`#### ${i.title}`, i.text, tagLine(i.tags)])]
+    .filter(Boolean).join("\n\n");
+
 /** The body as Markdown, in page order. Logos are not part of it. */
 export function renderRaiseMd(b: RaiseBody): string {
-  const tagLine = (tags: BudgetTag[]) =>
-    tags.length ? `Tags: ${tags.map((t) => t.name).join(", ")}` : "";
   const lines = (budget: BudgetLine[]) =>
     budget.flatMap((l) => [
       `### ${l.name} | ${budgetRange(l)}${l.each ? " | each" : ""}`,

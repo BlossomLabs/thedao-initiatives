@@ -9,6 +9,7 @@ import type { InitiativeFormProps } from "~/components/initiative-form/Initiativ
 import { toPayload } from "~/components/initiative-form/useDraft";
 import { useInitiative } from "~/hooks/use-initiative";
 import { api } from "~/lib/api";
+import { boardRaise } from "~/components/raise/fixtures";
 import EditInitiative from "./initiative.edit";
 
 vi.mock("~/hooks/use-initiative", () => ({
@@ -38,7 +39,8 @@ vi.mock("~/lib/api", async (original) => ({
   api: vi.fn(),
 }));
 vi.mock("~/components/wallet/Identity", () => ({ default: () => null }));
-vi.mock("~/components/initiative-form/InitiativeForm", () => ({
+vi.mock("~/components/initiative-form/InitiativeForm", async (original) => ({
+  ...await original<typeof import("~/components/initiative-form/InitiativeForm")>(),
   default: function TestForm(
     { initial, onSubmit, locked, goalOpen, showPrivate, showTypePicker, asideTop }:
       InitiativeFormProps,
@@ -546,5 +548,54 @@ it("off the ballot nothing about the round shows", () => {
   expect(screen.getByLabelText("Facts")).toHaveTextContent("type");
   expect(screen.queryByText(/Awaiting signature/)).toBeNull();
   unmount();
+  qc.clear();
+});
+
+it("an admin edits a raise here too, from the revision on screen; nobody else can", async () => {
+  const line = { minUsd: 5, maxUsd: 5, each: false, intro: "", tags: [], items: [] };
+  vi.mocked(useInitiative).mockReturnValue({
+    data: {
+      initiative: {
+        ...structuredRow(),
+        id: "raise-id",
+        slug: "example-raise",
+        type: "raise",
+        status: "approved",
+        proposer: "",
+        revision: 4,
+        raiseBody: {
+          intro: "Lamps.",
+          why: "Dark.",
+          how: "Light them.",
+          budget: [{ ...line, name: "Wicks" }],
+          budgetNote: "",
+          questions: [{ question: "Why?", answer: "So." }],
+        },
+      },
+      raise: boardRaise(),
+    } as unknown as InitiativePage,
+    isLoading: false,
+    isPlaceholderData: false,
+    error: null,
+  } as ReturnType<typeof useInitiative>);
+  const qc = new QueryClient();
+  const { unmount } = render(page(qc));
+  fireEvent.change(screen.getByLabelText(/^Title/), { target: { value: "Brighter lamps" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save as a new revision" }));
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith("/api/admin/initiatives/raise-id/raise/text", {
+      method: "PUT",
+      json: expect.objectContaining({ title: "Brighter lamps", revision: 4 }),
+    })
+  );
+  unmount();
+  who.isAdmin = false;
+  try {
+    const other = render(page(new QueryClient()));
+    expect(screen.queryByLabelText(/^Title/)).toBeNull();
+    other.unmount();
+  } finally {
+    who.isAdmin = true;
+  }
   qc.clear();
 });

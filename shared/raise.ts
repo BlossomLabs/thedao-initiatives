@@ -6,6 +6,9 @@ export interface RaiseMark {
   label: string;
 }
 
+/** The longest the draft banner and each note can be. */
+export const RAISE_NOTE_CHARS = 500;
+
 export interface Raise {
   /** Ascending: the first is the minimum, the last the cap. */
   marks: RaiseMark[];

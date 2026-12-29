@@ -187,6 +187,11 @@ export default function UploadInitiative() {
             {check.title}
           </p>
           <p className={cn("m-0", shows ? "text-dao-amber" : "text-soft")}>{plan(check)}</p>
+          {check.editedOnSite && (
+            <p className="m-0 mt-1.5 text-dao-amber">
+              Its text was last edited on the site. The file replaces those edits.
+            </p>
+          )}
           {check.kept && (
             <p className="m-0 mt-1.5 text-soft">
               It is on the ballot: its goal, type and affiliations stay as they are.

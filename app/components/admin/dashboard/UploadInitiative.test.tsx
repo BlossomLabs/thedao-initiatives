@@ -21,6 +21,7 @@ const FRESH: ContentCheck = {
   kept: false,
   words: [],
   missingLogos: ["lamp-js.png", "wick.png"],
+  editedOnSite: false,
 };
 const EXISTING = { slug: "lamps", title: "Lamps for the harbour", status: "pending" } as const;
 let check: ContentCheck;

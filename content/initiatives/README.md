@@ -178,7 +178,8 @@ Its answer.
 - A tag's logo is `logos/<name>.png`, the name in lower case with a hyphen for
   everything but letters and digits: `lamp.js` is `logos/lamp-js.png`. A tag with
   no file shows its name alone. Deleting a file later doesn't take the logo away.
-- The text of a raise changes only here, never on the site.
+- An admin can also edit a raise's text on the site (Admin, "Edit initiative"). A later sync
+  or upload of its file replaces those edits: export it from Admin first.
 - `/initiative/<slug>.md` gives a published raise back in this format. Add `status: pending`
   to sync it again. The lines it adds (`url`, `funding_status`, `raise_state`, `raised`,
   `backer_count`, `chain_id`, `closed_at`, `pledged_by`, `proposer`, `contact`, `funders`, and

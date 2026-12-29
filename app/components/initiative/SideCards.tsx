@@ -128,7 +128,7 @@ export function MoreCards({ page, revisions }: { page: InitiativePage; revisions
   const mine = Boolean(
     session && r.proposer && session.address.toLowerCase() === r.proposer.toLowerCase(),
   );
-  // A raise's text changes through its content file.
+  // Only an admin edits a raise, from its admin page.
   const editable = hasDraft(r) && (r.status === "pending" || r.status === "approved");
   return (
     <>

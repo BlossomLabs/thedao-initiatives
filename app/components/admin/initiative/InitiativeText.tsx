@@ -22,10 +22,8 @@ const PEEK = 168;
 export default function InitiativeText({ r }: { r: AdminInitiative }) {
   // Open for the read that comes before a review, folded once that is done.
   const [open, setOpen] = useState(r.status === "pending");
-  // The edit page takes pending and approved initiatives, from anyone; not a raise, whose
-  // text changes through its content file.
-  const closed = r.status !== "pending" && r.status !== "approved";
-  const editable = !closed && hasDraft(r);
+  // The edit page takes pending and approved initiatives, from anyone.
+  const editable = r.status === "pending" || r.status === "approved";
   const box = useRef<HTMLDivElement>(null);
   const textId = useId();
   const instant = useInstant();
@@ -46,9 +44,7 @@ export default function InitiativeText({ r }: { r: AdminInitiative }) {
       </button>
       {!editable && (
         <span className="mt-2 block small dim">
-          {closed
-            ? `Its text is closed for edits while it is ${r.status}.`
-            : "The text of a raise changes through its content file."}
+          Its text is closed for edits while it is {r.status}.
         </span>
       )}
       {/* Folded, the start of the text still shows, and a click on it opens the box. */}

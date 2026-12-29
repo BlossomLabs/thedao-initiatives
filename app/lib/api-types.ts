@@ -559,6 +559,8 @@ export interface ContentCheck {
   kept: boolean;
   words: string[];
   missingLogos: string[];
+  /** Its text was last changed on the site: the file would replace those changes. */
+  editedOnSite: boolean;
 }
 
 /** POST /api/admin/sync-content: all of it, or nothing and its errors. */

@@ -2,15 +2,13 @@ import { minimumOf } from "@shared/raise";
 import Backers from "~/components/initiative/Backers";
 import { DiffBlock } from "~/components/initiative/RevisionBar";
 import SectionHeading from "~/components/layout/SectionHeading";
-import Markdown from "~/components/Markdown";
 import InitiativeVideo from "~/components/ui/InitiativeVideo";
 import Skeleton from "~/components/ui/Skeleton";
 import type { InitiativePage, RevisionText } from "~/lib/api-types";
 import { usdShort } from "~/lib/format";
 import { changed, type TextDiff } from "~/lib/revision-diff";
-import Budget from "./Budget";
-import Questions from "./Questions";
 import RaiseProgress from "./RaiseProgress";
+import RaiseText from "./RaiseText";
 
 /**
  * A raise's page: this column and its cards (RaiseCards). On phones both columns give up
@@ -71,20 +69,7 @@ export default function RaiseMain(
             </>
           )
           : body
-          ? (
-            <>
-              <SectionHeading>Summary</SectionHeading>
-              <Markdown text={body.intro} />
-              <SectionHeading>Why fund this</SectionHeading>
-              <Markdown text={body.why} />
-              <SectionHeading>What we're funding</SectionHeading>
-              <Budget body={body} minimum={minimum} />
-              <SectionHeading>How it works</SectionHeading>
-              <Markdown text={body.how} className="md-steps" />
-              <SectionHeading>FAQ</SectionHeading>
-              <Questions questions={body.questions} />
-            </>
-          )
+          ? <RaiseText body={body} minimum={minimum} />
           : placeholder && (
             <>
               <SectionHeading>Summary</SectionHeading>

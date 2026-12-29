@@ -12,6 +12,7 @@ import Status from "~/components/ui/Status";
 import { LinkButton } from "~/components/ui/Button";
 import Identity from "~/components/wallet/Identity";
 import InitiativeForm from "~/components/initiative-form/InitiativeForm";
+import RaiseForm from "~/components/raise-form/RaiseForm";
 import type { SubmitPayload } from "~/components/initiative-form/types";
 import { fromInitiative } from "~/components/initiative-form/useDraft";
 import { useSession } from "~/context/session";
@@ -23,6 +24,7 @@ import type {
   GoalRequestJson,
   Initiative,
   InitiativePage,
+  PageRaise,
   Pledge,
 } from "~/lib/api-types";
 import GoalAwaiting from "~/components/admin/initiative/GoalAwaiting";
@@ -31,6 +33,7 @@ import { CONTACT_EMAIL, CONTACT_MAILTO, SITE_NAME } from "~/data/site";
 import { generateMeta } from "~/utils/meta";
 import { initiativePath } from "@shared/initiative-path";
 import { hasDraft } from "@shared/initiative-type";
+import type { RaiseBody } from "@shared/raise-body";
 
 export function meta() {
   return generateMeta({ title: "Edit initiative" });
@@ -139,18 +142,6 @@ export default function EditInitiative() {
         </LinkButton>
       </div>
     );
-  } else if (!hasDraft(r)) {
-    body = (
-      <div className="panel mt-2 flex flex-col gap-3">
-        <p className="m-0 font-inter-tight text-[15px] font-semibold">
-          This initiative can't be edited here
-        </p>
-        <p className="m-0 small dim">The text of a raise changes through its content file.</p>
-        <LinkButton className="self-start" to={initiativePath(r)}>
-          Back to the initiative
-        </LinkButton>
-      </div>
-    );
   } else if (!open) {
     body = (
       <div className="panel mt-2 flex flex-col gap-3">
@@ -160,6 +151,17 @@ export default function EditInitiative() {
         <p className="m-0 small dim">
           It is {r.status}. Email <a href={CONTACT_MAILTO}>{CONTACT_EMAIL}</a>{" "}
           if it should be reopened.
+        </p>
+        <LinkButton className="self-start" to={initiativePath(r)}>
+          Back to the initiative
+        </LinkButton>
+      </div>
+    );
+  } else if (!hasDraft(r) && !(team && page.raise && r.raiseBody)) {
+    body = (
+      <div className="panel mt-2 flex flex-col gap-3">
+        <p className="m-0 font-inter-tight text-[15px] font-semibold">
+          Only the team can edit a raise
         </p>
         <LinkButton className="self-start" to={initiativePath(r)}>
           Back to the initiative
@@ -184,6 +186,8 @@ export default function EditInitiative() {
       <p className="mt-3.5 max-w-[760px] font-inter-tight text-[15px] font-light leading-[1.65] text-muted">
         {hold
           ? "This initiative is approved, so your edit goes to the team first: the public page keeps the approved version until the team accepts it. Every published version is kept in the history on the initiative page."
+          : r && !hasDraft(r) && r.status === "pending"
+          ? "Changes show on the page as soon as you save, to everyone with the preview password. Every version is kept; the public history starts once it is approved."
           : "Changes go live as soon as you save. Every version is kept and anyone can browse the history on the initiative page."}
       </p>
       {edit && body === null && (
@@ -207,6 +211,8 @@ export default function EditInitiative() {
             liveGoal={r.goalUsd}
           />
         )
+        : body === null && r?.raiseBody && page?.raise
+        ? <RaiseEditor key={r.id} r={r} raise={page.raise} body={r.raiseBody} />
         : (
           <div className="mt-4 grid grid-cols-[1fr_340px] items-start gap-9 max-[960px]:grid-cols-1">
             <div className="min-w-0">{body}</div>
@@ -317,6 +323,53 @@ function PrivateEditor(
         ) throw new Error("Private contacts are unavailable for this wallet.");
         if (hasDraft(fresh.initiative)) setInitial(fresh.initiative);
       }}
+    />
+  );
+}
+
+/** A raise's editor. It starts from the page as it was when it opened: a background refresh
+ * never replaces what the admin is typing, and the server refuses a save over a newer text. */
+function RaiseEditor(props: { r: Initiative; raise: PageRaise; body: RaiseBody }) {
+  const [{ r, raise, body }] = useState(props);
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const adminApi = useAdminApi();
+  const manage = `/admin/initiatives/${r.slug}`;
+  return (
+    <RaiseForm
+      r={r}
+      raise={raise}
+      body={body}
+      onSave={async (payload) => {
+        await adminApi(`/api/admin/initiatives/${r.id}/raise/text`, {
+          method: "PUT",
+          json: { ...payload, revision: r.revision },
+        });
+        await qc.invalidateQueries({ queryKey: initiativeKey(r.slug) });
+        void qc.invalidateQueries({ queryKey: ["board"] });
+        void qc.invalidateQueries({ queryKey: ["admin"] });
+        void qc.invalidateQueries({ queryKey: ["revision", r.slug] });
+        navigate(manage);
+      }}
+      asideTop={
+        <div className="panel">
+          <span className="k">What you can change</span>
+          <p className="m-0 small dim">
+            All the words of the page. The goals, closing date, Safe, categories and preview
+            password are on its admin page. Uploading its content file later replaces what you write
+            here.
+          </p>
+          <LinkButton variant="ghost" className="mt-3 w-full" to={manage}>
+            <Settings2 className="size-[15px]" />Manage initiative
+          </LinkButton>
+        </div>
+      }
+      asideBottom={<RevisionsCard hold={false} />}
+      footer={
+        <p className="m-0 mt-3.5 text-center">
+          <Link className="btn btn-ghost btn-sm" to={manage}>Cancel</Link>
+        </p>
+      }
     />
   );
 }

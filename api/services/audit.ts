@@ -34,6 +34,7 @@ const ACTIONS = {
   "safe.bind": "administration",
   "initiative.address": "administration",
   "raise.preview_password": "administration",
+  "raise.add": "administration",
   "raise.edit": "administration",
   "raise.confirm_minimum": "administration",
   "raise.close": "administration",
@@ -247,6 +248,13 @@ export function auditContext(
     if (update.safe) state.descriptor.safe = update.safe;
   }
   if (update.outcome) state.outcome = update.outcome;
+}
+
+/** Log a request on a route that isn't by itself: a raise goes through the routes every
+ * initiative has, and only an admin's work is recorded. */
+export function auditAs(c: Context<Vars>, action: AuditAction, target?: string): void {
+  const state = states.get(c);
+  if (state) state.descriptor = { action, targetKind: "initiative", target };
 }
 
 /** Emit one JSON line through the console logger for platform collection. */

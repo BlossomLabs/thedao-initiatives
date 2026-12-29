@@ -6,23 +6,12 @@ import type { Deps, Vars } from "../middleware/context.ts";
 import { requireAdmin, requireRecentAuth } from "../middleware/auth.ts";
 import { auditContext } from "../services/audit.ts";
 import { initiativeOr404 } from "../lib/initiative-identity.ts";
-import { assertFields, jsonBody } from "../lib/body.ts";
+import { jsonBody } from "../lib/body.ts";
 import { HttpError } from "../lib/errors.ts";
-import { capped, parseGoal } from "../lib/validate.ts";
-import { MAX_SUMMARY, MAX_TITLE } from "../config.ts";
-import { readCategories } from "../../shared/categories.ts";
-import { withTagLogos } from "../services/content.ts";
-import { parseRaiseBody, type RaiseBody } from "../../shared/raise-body.ts";
+import { readSettings } from "../services/raise-edit.ts";
 import { raiseJson } from "../lib/json.ts";
 import { isPrivate, previewLock } from "../lib/preview-lock.ts";
 import { raiseMoney } from "../services/raise-money.ts";
-import {
-  capOf,
-  marksError,
-  type Raise,
-  RAISE_NOTE_CHARS,
-  type RaiseMark,
-} from "../../shared/raise.ts";
 import type { Initiative } from "../db/types.ts";
 import {
   CHANGED_AGAIN,
@@ -32,57 +21,6 @@ import {
   sameSigners,
 } from "../services/existing-safe.ts";
 
-/** A closing time further off than this is a slip, such as milliseconds. */
-const CLOSES_WITHIN_SECS = 10 * 366 * 86_400;
-
-const NOTE_KEYS = [
-  "goal",
-  "goalReached",
-  "pledge",
-  "pledgeReached",
-  "donate",
-  "donateReached",
-] as const;
-
-function text(raw: unknown, what: string): string {
-  if (typeof raw !== "string") throw new HttpError(400, `Send ${what} as text.`);
-  return raw.trim();
-}
-/** The same on one line, as a content file has it. */
-const line = (raw: unknown, what: string) => text(raw, what).replace(/\s+/g, " ");
-
-function readNotes(raw: unknown): Raise["notes"] {
-  if (!raw || typeof raw !== "object") throw new HttpError(400, "Send the notes.");
-  assertFields(raw, [...NOTE_KEYS], "notes.");
-  const sent = raw as Record<string, unknown>;
-  return Object.fromEntries(
-    NOTE_KEYS.map((k) => [k, capped(line(sent[k], "every note"), RAISE_NOTE_CHARS, "A note")]),
-  ) as Raise["notes"];
-}
-
-function assertOpen({ status }: Pick<Initiative, "status">) {
-  if (status !== "pending" && status !== "approved") {
-    throw new HttpError(403, "This initiative is no longer open for edits.");
-  }
-}
-
-/** Marks as sent, labels trimmed and amounts in whole cents; 400 when they can't be a raise's. */
-function readMarks(raw: unknown): RaiseMark[] {
-  if (!Array.isArray(raw)) throw new HttpError(400, "Send the marks as a list.");
-  const marks = raw.map((m) => {
-    if (typeof m?.usd !== "number" || typeof m.label !== "string") {
-      throw new HttpError(400, "Every mark needs an amount and a label.");
-    }
-    assertFields(m, ["usd", "label"], "marks.");
-    return { usd: Math.round(m.usd * 100) / 100, label: m.label.trim() };
-  });
-  const problem = marksError(marks) ?? parseGoal(marks.at(-1)!.usd)[1];
-  if (problem) throw new HttpError(400, problem);
-  return marks;
-}
-
-type RaiseRow = Pick<Initiative, "status"> & { raise: Raise };
-
 export function raiseAdminRoutes(deps: Deps) {
   const r = new Hono<Vars>();
   const { db, chain } = deps;
@@ -90,36 +28,6 @@ export function raiseAdminRoutes(deps: Deps) {
   const lock = previewLock(deps);
   const money = raiseMoney(deps);
   r.use("*", requireAdmin);
-
-  /** The closing time and the marks as sent, checked: what they make of a row, which throws
-   * when it can't change them any more. Null when neither was sent. */
-  function readSettings({ closesAt, marks: sent }: Record<string, unknown>) {
-    if (closesAt === undefined && sent === undefined) return null;
-    if (closesAt !== undefined) {
-      if (typeof closesAt !== "number" || !Number.isInteger(closesAt)) {
-        throw new HttpError(400, "Send the closing time in Unix seconds.");
-      }
-      if (closesAt <= deps.now()) {
-        throw new HttpError(400, "The closing time must be in the future.");
-      }
-      if (closesAt > deps.now() + CLOSES_WITHIN_SECS) {
-        throw new HttpError(400, "The closing time must be within ten years.");
-      }
-    }
-    const marks = sent === undefined ? undefined : readMarks(sent);
-    return ({ status, raise }: RaiseRow) => {
-      if (raise.final) throw new HttpError(409, "This raise is closed for good.");
-      if (marks && status !== "pending") {
-        throw new HttpError(409, "The marks are fixed once a raise is approved.");
-      }
-      const changed: Raise = {
-        ...raise,
-        ...(closesAt === undefined ? {} : { closesAt }),
-        ...(marks ? { marks } : {}),
-      };
-      return { raise: changed, ...(marks ? { goalUsd: capOf(changed) } : {}) };
-    };
-  }
 
   /** A Safe as it is on-chain now, for an admin to look at before choosing it. Without an
    * address: the existing Safe the initiative has. */
@@ -184,81 +92,10 @@ export function raiseAdminRoutes(deps: Deps) {
     const body = await jsonBody(c, ["closesAt", "marks"]);
     const initiative = await raiseOr400(c.req.param("id"));
     auditContext(c, { target: initiative.id });
-    const settings = readSettings(body);
+    const settings = readSettings(body, deps.now());
     if (!settings) throw new HttpError(400, "Send a closing time or marks.");
     const next = await db.initiatives.changeRaise(initiative.id, (row) => settings(row));
     return c.json(await raiseAnswer(next!));
-  });
-
-  /** What the edit page has: the title, the categories, the text and the notes, read as a
-   * content file's are, and the goals and closing time when they changed. The text is a new
-   * revision; `revision` is the one the admin started from. */
-  r.put("/initiatives/:id/raise/text", recent, async (c) => {
-    const body = await jsonBody(c, [
-      "revision",
-      "title",
-      "summary",
-      "categories",
-      "draft",
-      "notes",
-      "body",
-      "closesAt",
-      "marks",
-    ]);
-    const initiative = await raiseOr400(c.req.param("id"));
-    auditContext(c, { target: initiative.id });
-    const title = capped(line(body.title, "the title"), MAX_TITLE, "Title");
-    const summary = capped(text(body.summary, "the short summary"), MAX_SUMMARY, "Short summary");
-    if (!title || !summary) throw new HttpError(400, "A raise needs a title and a short summary.");
-    // Left out once the raise is approved: its page has no banner, and it stays as it is.
-    const banner = body.draft === undefined
-      ? null
-      : capped(line(body.draft, "the draft banner"), RAISE_NOTE_CHARS, "Draft banner");
-    const notes = readNotes(body.notes);
-    let raiseBody: RaiseBody;
-    try {
-      raiseBody = parseRaiseBody(text(body.body, "the text"));
-    } catch (e) {
-      throw e instanceof HttpError ? e : new HttpError(400, (e as Error).message);
-    }
-    raiseBody = await withTagLogos(
-      raiseBody,
-      initiative.raiseBody,
-      async (name) => (await db.logos.get(name))?.cid ?? null,
-    );
-    const [categories, categoryErr] = body.categories === undefined
-      ? [undefined, null]
-      : readCategories(body.categories);
-    if (categoryErr) throw new HttpError(400, categoryErr);
-    const settings = readSettings(body);
-    // Refused here too, so what can't change any more doesn't leave the text half saved.
-    settings?.(initiative as RaiseRow);
-    const { revision } = await db.initiatives.revise(
-      initiative.id,
-      { title, summary, details: "", raiseBody, ...(categories ? { categories } : {}) },
-      { author: c.var.user!.address, source: "admin" },
-      (row) => {
-        assertOpen(row);
-        if (row.revision !== body.revision) {
-          throw new HttpError(
-            409,
-            "Someone else changed this text after you opened it. Copy what you wrote, reload the page and make your edit again.",
-          );
-        }
-        return false;
-      },
-    );
-    let noted = false;
-    await db.initiatives.changeRaise(initiative.id, (row) => {
-      assertOpen(row);
-      const { raise, ...set } = settings?.(row) ?? { raise: row.raise };
-      const draft = banner ?? raise.draft;
-      noted = Boolean(settings) || raise.draft !== draft ||
-        NOTE_KEYS.some((k) => raise.notes[k] !== notes[k]);
-      return noted ? { ...set, raise: { ...raise, draft, notes } } : null;
-    });
-    if (!revision && !noted) throw new HttpError(400, "Nothing changed.");
-    return c.json({ revision: revision?.n ?? initiative.revision });
   });
 
   /** The minimum was reached: pledges come due. `totalUsd` is what the admin saw, and

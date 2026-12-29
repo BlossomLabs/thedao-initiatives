@@ -11,8 +11,10 @@ import {
   settleOnRead,
 } from "../services/goal-requests.ts";
 import { requireClientIp } from "../middleware/ip.ts";
-import { assertInitiativeIdentity } from "../lib/initiative-identity.ts";
-import { jsonBody, s } from "../lib/body.ts";
+import { assertInitiativeIdentity, assertSameRevision } from "../lib/initiative-identity.ts";
+import { assertFields, jsonBody, s } from "../lib/body.ts";
+import { auditAs } from "../services/audit.ts";
+import { addRaise, RAISE_FIELDS, reviseRaise } from "../services/raise-edit.ts";
 import { assertRecentAuth, requireAuth } from "../middleware/auth.ts";
 import { isPrivate, previewLock, unlockTries } from "../lib/preview-lock.ts";
 import { canReadPrivateFields } from "../lib/private-fields.ts";
@@ -377,14 +379,21 @@ export function initiativeRoutes(deps: Deps) {
    * use structured sections, milestones and links, migrating legacy rows when
    * necessary; a body with only `categories` keeps the text as it is. A text
    * edit may carry `goal`: the milestones are checked against it and the goal
-   * changes with the revision, when it goes live (#71).
+   * changes with the revision, when it goes live (#71). `revision` is the one
+   * the editor started from: a text saved since refuses the edit.
+   *
+   * A raise has a text of its own (`body`), its notes, goals and closing time
+   * (services/raise-edit.ts), and only an admin who signed in lately edits it.
    */
   r.post("/:slug/revisions", requireAuth, async (c) => {
     const user = c.var.user!;
-    const body = await jsonBody(c, ["initiativeId", ...TEXT_FIELDS, "goal", "categories"]);
+    const common = ["initiativeId", "revision", "title", "summary", "categories"];
+    const body = await jsonBody(c, [...common, ...TEXT_FIELDS, "goal", ...RAISE_FIELDS]);
     const { initiative, proposer } = await editableBy(c, body);
+    const raise = initiative.type === "raise";
+    assertFields(body, [...common, ...(raise ? RAISE_FIELDS : [...TEXT_FIELDS, "goal"])]);
     const tagsOnly = body.categories !== undefined &&
-      [...TEXT_FIELDS, "goal"].every((k) => body[k] === undefined);
+      [...TEXT_FIELDS, "goal", ...RAISE_FIELDS].every((k) => body[k] === undefined);
     // The team may still retag a closed row: unarchiving needs a category.
     const assertOpen = (row: Initiative) => {
       const open = row.status === "pending" || row.status === "approved" ||
@@ -392,6 +401,17 @@ export function initiativeRoutes(deps: Deps) {
       if (!open) throw new HttpError(403, "This initiative is no longer open for edits.");
     };
     assertOpen(initiative);
+    if (raise && !tagsOnly) {
+      auditAs(c, "raise.edit", initiative.id);
+      if (!user.isAdmin) throw new HttpError(403, "Only the team can edit a raise.");
+      assertRecentAuth(c, deps.now);
+      const saved = await reviseRaise(db, initiative, body, user.address);
+      return c.json({
+        initiative: publicInitiative(saved.initiative),
+        ...(saved.revision ? { revision: revisionMeta(saved.revision) } : {}),
+        warnings: [],
+      }, saved.revision ? 201 : 200);
+    }
     // The hourly cap is for proposers; the team edits without one.
     if (
       !user.isAdmin &&
@@ -411,6 +431,7 @@ export function initiativeRoutes(deps: Deps) {
     const holdWhen = (row: Initiative) => {
       assertEditor(row, user);
       assertOpen(row);
+      if (body.revision !== undefined) assertSameRevision(row, body.revision);
       // An admin's own initiative is reviewed like anyone's: their text waits;
       // a retag is direct unless it would be lost under an edit already waiting.
       return row.status === "approved" &&
@@ -455,9 +476,7 @@ export function initiativeRoutes(deps: Deps) {
       return saved(next, revision, []);
     }
     const { type } = initiative;
-    if (type === "raise") {
-      throw new HttpError(400, "A raise's text is edited in its content file.");
-    }
+    if (type === "raise") throw new Error("unreachable: a raise is saved above");
     const cur = pickText(initiative);
     const structuredBody = ["sections", "milestones", "links"].some((k) => body[k] !== undefined);
     if (!structuredBody) {
@@ -527,15 +546,17 @@ export function initiativeRoutes(deps: Deps) {
    * The page facts (type, top-up, goal, duration, recipient, reviewer, forum
    * link, funders, contact): the proposer may change them while the row is
    * pending; after approval they belong to the team. Admins always may.
+   * `revision` as in an edit of the text, for a save that changes both.
    */
   r.patch("/:slug", requireAuth, async (c) => {
     const user = c.var.user!;
-    const body = await jsonBody(c, ["initiativeId", ...PAGE_FACT_FIELDS]);
+    const body = await jsonBody(c, ["initiativeId", "revision", ...PAGE_FACT_FIELDS]);
     const { initiative } = await editableBy(c, body);
     // Checked here for the answer, and again inside the write on the row it
     // commits against: an approval or a new proposer landing mid-request locks it.
     const assertUnlocked = (row: Initiative) => {
       assertEditor(row, user);
+      if (body.revision !== undefined) assertSameRevision(row, body.revision);
       if (
         user.isAdmin && !isProposer(row, user) &&
         (body.contact !== undefined || body.funders !== undefined)
@@ -575,6 +596,8 @@ export function initiativeRoutes(deps: Deps) {
    * body is the form: page fields, one answer per section, milestone rows,
    * links, backers. Every rule the form runs is run again here and the
    * failures come back as `findings` painted on the fields.
+   * A raise (`type: "raise"`) is added by an admin, as the text of its content
+   * file: read by the rules of an upload, and private until it is approved.
    */
   r.post("/", requireAuth, async (c) => {
     const proposer = c.var.user!.address;
@@ -584,11 +607,19 @@ export function initiativeRoutes(deps: Deps) {
       "categories",
       "backers",
       "website",
+      "text",
     ]);
     if (s(body.website)) throw new HttpError(400, "bad request"); // honeypot
     if (body.type === "raise") {
-      throw new HttpError(400, "A raise is added from its content file, not submitted here.");
+      assertFields(body, ["type", "text"]);
+      auditAs(c, "raise.add");
+      if (!c.var.user!.isAdmin) throw new HttpError(403, "Only the team can add a raise.");
+      assertRecentAuth(c, deps.now);
+      const { id, slug, status } = await addRaise(db, body.text, proposer);
+      auditAs(c, "raise.add", id);
+      return c.json({ slug, status, warnings: [] }, 201);
     }
+    assertFields(body, [...TEXT_FIELDS, ...PAGE_FACT_FIELDS, "categories", "backers", "website"]);
     if (!(await hasDisplayName(proposer))) {
       throw new HttpError(403, "Set a display name (or an ENS primary name) before submitting.");
     }

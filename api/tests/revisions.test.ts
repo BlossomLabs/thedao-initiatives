@@ -358,3 +358,32 @@ Deno.test("legacy rows: the first edit snapshots the old text as revision 1", as
   assert((await h.db.initiatives.get(row.id))!.title.endsWith("edited"));
   h.close();
 });
+
+Deno.test("an edit started from an older text is refused, text and facts alike", async () => {
+  const h = await harness();
+  const body = revisionBody(minimalSubmission(50_000));
+  const row = await h.db.initiatives.insert({
+    ...body,
+    title: "Open wallet tests",
+    goalUsd: 50_000,
+  });
+  const token = await h.mint(ADMIN, true);
+  const url = `/api/initiatives/${row.slug}`;
+  const text = (title: string, revision?: number) =>
+    h.req(`${url}/revisions`, { method: "POST", token, json: { ...body, title, revision } });
+  const facts = (durationMonths: string, revision: number) =>
+    h.req(url, { method: "PATCH", token, json: { durationMonths, revision } });
+  assertEquals((await text("Open wallet tests, first", 1)).status, 201);
+  assertEquals((await text("Open wallet tests, late", 1)).status, 409);
+  assertEquals((await facts("7", 1)).status, 409);
+  const now = (await h.db.initiatives.get(row.id))!;
+  assertEquals([now.title, now.revision, now.durationMonths], [
+    "Open wallet tests, first",
+    2,
+    null,
+  ]);
+  assertEquals((await facts("7", 2)).status, 200);
+  // A page opened before this shipped sends no revision, and still saves.
+  assertEquals((await text("Open wallet tests, second")).status, 201);
+  h.close();
+});

@@ -303,7 +303,7 @@ it("resets the draft for a replacement and binds both edit requests to its ID", 
   await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
   expect(api).toHaveBeenCalledWith("/api/initiatives/same-url", {
     method: "PATCH",
-    json: { durationMonths: "7", initiativeId: "replacement-id" },
+    json: { durationMonths: "7", initiativeId: "replacement-id", revision: replacement.revision },
   });
   expect(api).toHaveBeenCalledWith("/api/initiatives/same-url/revisions", {
     json: expect.objectContaining({
@@ -330,7 +330,7 @@ it("a category-only change posts a revision with the categories alone, and no PA
   fireEvent.click(screen.getByText("Add DeFi"));
   await waitFor(() =>
     expect(api).toHaveBeenCalledWith("/api/initiatives/same-url/revisions", {
-      json: { categories: ["opsec", "defi"], initiativeId: row.id },
+      json: { categories: ["opsec", "defi"], initiativeId: row.id, revision: row.revision },
     })
   );
   expect(api).toHaveBeenCalledTimes(1);
@@ -582,8 +582,7 @@ it("an admin edits a raise here too, from the revision on screen; nobody else ca
   const { unmount } = render(page(qc));
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() =>
-    expect(api).toHaveBeenCalledWith("/api/admin/initiatives/raise-id/raise/text", {
-      method: "PUT",
+    expect(api).toHaveBeenCalledWith("/api/initiatives/example-raise/revisions", {
       // What didn't change of its goals and closing time isn't sent.
       json: {
         title: structuredRow().title,
@@ -591,6 +590,7 @@ it("an admin edits a raise here too, from the revision on screen; nobody else ca
         categories: structuredRow().categories ?? [],
         notes: boardRaise().notes,
         body: expect.stringContaining("### Wicks | $5"),
+        initiativeId: "raise-id",
         revision: 4,
       },
     })

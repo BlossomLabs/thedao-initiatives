@@ -1,5 +1,11 @@
 /** A raise from its content file: parsing, storage, history, and what a later sync may change. */
-import { assert, assertEquals, assertRejects, assertThrows } from "@std/assert";
+import {
+  assert,
+  assertEquals,
+  assertRejects,
+  assertStringIncludes,
+  assertThrows,
+} from "@std/assert";
 import { ADMIN, harness, j, proposerToken } from "./app-helpers.ts";
 import { EXAMPLE_FILE, insertRaise, RAISE } from "./raise-fixture.ts";
 import { minimalSubmission, revisionBody, syntheticContentFiles } from "./fixtures.ts";
@@ -324,7 +330,7 @@ Deno.test("raise sync: a file never turns a grant into a raise, or a raise into 
   h.close();
 });
 
-Deno.test("raise: not submitted through the form, its text not edited on the site", async () => {
+Deno.test("raise: a submission and an edit take its own fields only; categories alone as ever", async () => {
   const h = await harness();
   const GOOD = minimalSubmission(25000);
   const submit = await h.req("/api/initiatives", {
@@ -341,7 +347,7 @@ Deno.test("raise: not submitted through the form, its text not edited on the sit
     h.req(`/api/initiatives/${row.slug}/revisions`, { method: "POST", token: admin, json });
   const text = await post(revisionBody(GOOD));
   assertEquals(text.status, 400);
-  assertEquals((await j(text)).error, "A raise's text is edited in its content file.");
+  assertStringIncludes(String((await j(text)).error), "Unsupported field");
   assertEquals((await post({ goal: 5 })).status, 400);
   assertEquals((await post({ categories: ["defi"] })).status, 201);
   const next = (await h.db.initiatives.get(row.id))!;
@@ -443,5 +449,38 @@ Deno.test("check: what an upload would do, and nothing written", async () => {
   assert((await check(EXAMPLE_FILE, "notes.txt")).body.error?.includes(".md"));
   assert((await checkContent(h.db, { name: NAME, text: "x".repeat(200_001) })).error);
   assertEquals((await check(EXAMPLE_FILE, NAME, await proposerToken(h))).status, 403);
+  h.close();
+});
+
+Deno.test("raise: an admin adds one on the route of every submission, private until approved", async () => {
+  const h = await harness();
+  const add = async (text: unknown, token?: string) =>
+    await h.req("/api/initiatives", {
+      method: "POST",
+      token: token ?? await h.mint(ADMIN, true),
+      json: { type: "raise", text },
+    });
+  const file = EXAMPLE_FILE.replace(/^slug: .*\n/m, "");
+  assertEquals((await add(file, await proposerToken(h))).status, 403);
+  const early = await h.mint(ADMIN, true);
+  h.clock.now += 3600;
+  assertEquals((await j(await add(file, early))).reauthenticate, true);
+  for (const bad of ["", 5, "no file", file.replace("type: raise", "type: grant")]) {
+    assertEquals((await add(bad)).status, 400, String(bad));
+  }
+  assertEquals(await h.db.initiatives.list(["pending", "approved"]), []);
+
+  const lines: string[] = [];
+  h.deps.log = (line) => void lines.push(line);
+  const res = await add(file);
+  assertEquals(res.status, 201);
+  const { slug, status } = await j(res) as { slug: string; status: string };
+  assertEquals(status, "pending");
+  assert(lines.some((l) => l.includes('"raise.add"') && l.includes('"success"')));
+  const row = (await h.db.initiatives.bySlug(slug))!;
+  assertEquals([row.type, row.revision, row.proposer], ["raise", 1, ""]);
+  const rev = (await h.db.revisions.get(row.id, 1))!;
+  assertEquals([rev.source, rev.author.toLowerCase()], ["admin", ADMIN.toLowerCase()]);
+  assertEquals((await h.req(`/api/initiatives/${slug}`)).status, 401);
   h.close();
 });

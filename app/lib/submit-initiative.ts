@@ -6,6 +6,7 @@
 import type { Findings } from "@shared/draft/mod";
 import { api, ApiError } from "~/lib/api";
 import type { Draft } from "~/components/initiative-form/types";
+import { raiseFile } from "~/components/raise-form/raise-draft";
 import { liveBackers, toPayload } from "~/components/initiative-form/useDraft";
 
 export interface SubmitResult {
@@ -52,12 +53,21 @@ export async function uploadLogo(file: File): Promise<UploadedLogo> {
 
 /**
  * Uploads the logos still missing a receipt (`onLogoCid` lets the form keep
- * the receipt, so a retry after a 400 does not upload again), then posts.
+ * the receipt, so a retry after a 400 does not upload again), then posts. A raise goes as the
+ * text of its content file; `send` asks its admin to sign in again when it must.
  */
 export async function submitInitiative(
   draft: Draft,
-  { onLogoCid }: { onLogoCid?: (backerId: string, cid: string) => void } = {},
+  { onLogoCid, send = api }: {
+    onLogoCid?: (backerId: string, cid: string) => void;
+    send?: typeof api;
+  } = {},
 ): Promise<SubmitResult> {
+  if (draft.asRaise) {
+    return await send<SubmitResult>("/api/initiatives", {
+      json: { type: "raise", text: raiseFile(draft) },
+    });
+  }
   const cids: Record<string, string> = {};
   const live = liveBackers(draft);
   for (let i = 0; i < live.length; i++) {

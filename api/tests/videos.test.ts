@@ -2,7 +2,8 @@
 import { assert, assertEquals, assertStringIncludes, assertThrows } from "@std/assert";
 import { ADMIN, harness, j, PLAIN } from "./app-helpers.ts";
 import { grantBody, minimalSubmission, revisionBody } from "./fixtures.ts";
-import { parseInitiativeFile } from "../services/content.ts";
+import { parseInitiativeFile, syncContent } from "../services/content.ts";
+import { EXAMPLE_FILE } from "./raise-fixture.ts";
 
 const WEBM = "bafybeia4e22smdnjxaspzd2i6ef6p4dv5yx7eq6i6yz6b2fkibyloj3pee";
 const MP4 = "QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWKPbdG";
@@ -127,5 +128,24 @@ Deno.test("videos: a content file sets or clears the thumbnail; without the key 
   assertEquals(await thumbnail(), MP4);
   await sync("video_thumbnail:\n");
   assertEquals(await thumbnail(), "");
+  h.close();
+});
+
+Deno.test("videos: an uploaded file sets them on an RFP, a grant and a raise alike", async () => {
+  const { h, row } = await setup();
+  const rfp = await (await h.req(`/initiative/${row.slug}.md`)).text();
+  const grant = "---\ntitle: With video\nsummary: One.\ngoal: 1000\ntype: grant\n---\n" +
+    grantBody(1000);
+  const poster = `video_thumbnail: ${MP4}`;
+  for (const [name, text] of Object.entries({ rfp, grant, raise: EXAMPLE_FILE })) {
+    const file = text.replace(
+      "\n",
+      `\nvideos:\n  - 1080p WEBM ${WEBM}\n  - 720p MP4 ${MP4}\n${poster}\n`,
+    );
+    const res = await syncContent(h.db, [{ name: `${name}.md`, text: file }]);
+    assertEquals([res.created, res.errors], [1, []], name);
+    const made = (await h.db.initiatives.bySourceSlug(name))!;
+    assertEquals([made.type, made.videos, made.videoThumbnail], [name, VIDEOS, MP4]);
+  }
   h.close();
 });

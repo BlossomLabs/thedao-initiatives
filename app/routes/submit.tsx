@@ -20,7 +20,6 @@ import { useSiteSettings } from "~/hooks/use-site-settings";
 import { GUIDE_TEXT } from "~/data/guide";
 import { WHAT_NEXT } from "~/data/what-next";
 import { walletErrorMessage } from "~/lib/donate";
-import { createRaise } from "~/lib/create-raise";
 import { submitInitiative } from "~/lib/submit-initiative";
 import { useAdminApi } from "~/hooks/use-admin-api";
 import { cn } from "~/lib/utils";
@@ -253,11 +252,8 @@ export default function Submit() {
 
   async function onSubmit(_payload: unknown, draft: Draft) {
     await requireSession();
-    if (draft.asRaise) {
-      navigate(`/admin/initiatives/${await createRaise(draft, adminApi)}`);
-      return;
-    }
-    const res = await submitInitiative(draft);
+    const res = await submitInitiative(draft, { send: adminApi });
+    if (draft.asRaise) return navigate(`/admin/initiatives/${res.slug}`);
     const state: SubmittedState = {
       title: draft.page.title.trim(),
       slug: res.slug,

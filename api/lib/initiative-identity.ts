@@ -34,3 +34,14 @@ export async function assertInitiativeIdentity(
     (initiativeId === undefined && await db.initiatives.isReusedSlug(slug))
   ) throw new HttpError(409, INITIATIVE_CHANGED);
 }
+
+/** 409 when the text changed after the editor opened it: `seen` is the revision they started
+ * from. */
+export function assertSameRevision(row: { revision: number }, seen: unknown): void {
+  if ((row.revision ?? 0) !== seen) {
+    throw new HttpError(
+      409,
+      "Someone else changed this text after you opened it. Copy what you wrote, reload the page and make your edit again.",
+    );
+  }
+}

@@ -42,6 +42,13 @@ async function setup(raise: Partial<Raise> = {}, over: Partial<Initiative> = {})
     admin,
     id: row.id,
     send,
+    /** The edit page's save, on the route every initiative has. */
+    save: async (json: unknown, token?: string) =>
+      await h.req(`/api/initiatives/${row.slug}/revisions`, {
+        method: "POST",
+        token: token ?? await h.mint(ADMIN, true),
+        json,
+      }),
     stored: async () => (await h.db.initiatives.get(row.id))!,
     raise: async () => (await h.db.initiatives.get(row.id))!.raise!,
     /** What its Safe has, in USDC. */
@@ -1140,7 +1147,7 @@ Deno.test("content sync: a corrected Safe reaches a pending raise that has none"
 });
 
 Deno.test("text: an admin's edit is a new revision, with the notes, and stays in the file's format", async () => {
-  const { h, id, send, stored } = await setup();
+  const { h, id, admin, save, stored } = await setup();
   try {
     const before = await stored();
     const md = renderRaiseMd(before.raiseBody!);
@@ -1152,10 +1159,13 @@ Deno.test("text: an admin's edit is a new revision, with the notes, and stays in
       notes: { ...before.raise!.notes, goal: "Two lamps\nfirst." },
       body: md.replace("Wicks, glass and a very long ladder.", "Wicks alone."),
     };
-    const put = (over: object = {}, token?: string) =>
-      send("PUT", "raise/text", { ...sent, ...over }, token);
+    const put = (over: object = {}, token?: string) => save({ ...sent, ...over }, token);
 
     assertEquals((await put({}, await h.mint(PLAIN, false))).status, 403);
+    // The route is every initiative's: a raise still needs an admin who signed in lately.
+    h.clock.now += 3600;
+    const old = await put({}, admin);
+    assertEquals([old.status, (await j(old)).reauthenticate], [403, true]);
     for (
       const [over, says] of [
         [{ title: " " }, "needs a title"],
@@ -1166,6 +1176,8 @@ Deno.test("text: an admin's edit is a new revision, with the notes, and stays in
         [{ closesAt: 1 }, "in the future"],
         [{ categories: ["nope"] }, "nope"],
         [{ status: "approved" }, "Unsupported field"],
+        [{ sections: {} }, "Unsupported field"],
+        [{ goal: "5" }, "Unsupported field"],
       ] as const
     ) {
       const res = await put(over);
@@ -1174,7 +1186,10 @@ Deno.test("text: an admin's edit is a new revision, with the notes, and stays in
     }
     assertEquals(await stored(), before);
 
-    assertEquals((await put()).status, 200);
+    const lines: string[] = [];
+    h.deps.log = (line) => void lines.push(line);
+    assertEquals((await put()).status, 201);
+    assert(lines.some((l) => l.includes('"raise.edit"') && l.includes('"success"')));
     const after = await stored();
     assertEquals([after.title, after.revision], ["Brighter lamps", before.revision + 1]);
     assertEquals(after.raiseBody!.budget[2].intro, "Wicks alone.");
@@ -1211,7 +1226,7 @@ Deno.test("text: an admin's edit is a new revision, with the notes, and stays in
     const marks = [{ usd: 10, label: "Minimum" }, { usd: 20, label: "Maximum" }];
     const closesAt = after.raise!.closesAt + 60;
     const all = { revision: after.revision, notes, marks, closesAt, categories: ["defi"] };
-    assertEquals((await put(all)).status, 200);
+    assertEquals((await put(all)).status, 201);
     const set = await stored();
     assertEquals(
       [set.raise!.marks, set.goalUsd, set.raise!.closesAt, set.categories],
@@ -1230,10 +1245,10 @@ Deno.test("text: an admin's edit is a new revision, with the notes, and stays in
 });
 
 Deno.test("text: only a raise that is pending or approved", async () => {
-  const { h, send, stored } = await setup({}, { status: "archived" });
+  const { h, save, stored } = await setup({}, { status: "archived" });
   try {
     const r = await stored();
-    const res = await send("PUT", "raise/text", {
+    const res = await save({
       revision: r.revision,
       title: "Brighter lamps",
       summary: r.summary,

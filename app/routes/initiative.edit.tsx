@@ -351,9 +351,8 @@ function RaiseEditor(props: { page: InitiativePage; raise: PageRaise; body: Rais
         live: { raise, summary: page.summary },
       }}
       onSubmit={async (_payload, draft) => {
-        await adminApi(`/api/admin/initiatives/${r.id}/raise/text`, {
-          method: "PUT",
-          json: { ...raisePayload(draft, initial), revision: r.revision },
+        await adminApi(`/api/initiatives/${encodeURIComponent(r.slug)}/revisions`, {
+          json: { ...raisePayload(draft, initial), initiativeId: r.id, revision: r.revision },
         });
         await qc.invalidateQueries({ queryKey: initiativeKey(r.slug) });
         void qc.invalidateQueries({ queryKey: ["board"] });
@@ -430,7 +429,10 @@ function EditForm(
     try {
       if (facts) {
         const request = team ? adminApi : api;
-        await request(path, { method: "PATCH", json: { ...facts, initiativeId: r.id } });
+        await request(path, {
+          method: "PATCH",
+          json: { ...facts, initiativeId: r.id, revision: r.revision },
+        });
         patched = true;
       }
       if (text || cats || goal) {
@@ -438,7 +440,9 @@ function EditForm(
         const edited = text || goal
           ? { ...textBody(payload), ...(hold ? { goal: payload.goal } : null) }
           : null;
-        await api(`${path}/revisions`, { json: { ...edited, ...cats, initiativeId: r.id } });
+        await api(`${path}/revisions`, {
+          json: { ...edited, ...cats, initiativeId: r.id, revision: r.revision },
+        });
       }
     } catch (err) {
       // the facts are saved even when the text was refused: show the row as it is now

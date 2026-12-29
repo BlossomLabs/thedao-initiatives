@@ -1068,15 +1068,8 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
       );
       return { action: "updated", id: existing.id };
     }
-    if (f.raise && f.raise.closesAt <= now()) throw new Error("closes: that time has passed");
+    await assertNew(f);
     const own = f.customSlug;
-    if (own !== undefined) {
-      const invalid = slugError(own);
-      if (invalid) throw new Error(`slug: ${invalid}`);
-      if (await slugTaken(own, (await roundSetting()).value)) {
-        throw new Error(`slug: another initiative has or had "${own}"`);
-      }
-    }
     const row = await insert(
       { ...f, rootPath: own !== undefined },
       own ?? slug,
@@ -1084,6 +1077,28 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
       { sourceSlug: slug },
     );
     return { action: "created", id: row.id };
+  }
+
+  /** What only a new row from a content file is refused for. */
+  async function assertNew(f: { raise?: Raise; customSlug?: string }): Promise<void> {
+    if (f.raise && f.raise.closesAt <= now()) throw new Error("closes: that time has passed");
+    const own = f.customSlug;
+    if (own === undefined) return;
+    const invalid = slugError(own);
+    if (invalid) throw new Error(`slug: ${invalid}`);
+    if (await slugTaken(own, (await roundSetting()).value)) {
+      throw new Error(`slug: another initiative has or had "${own}"`);
+    }
+  }
+
+  /** A raise an admin adds on the site: its address comes from its title, as a submission's
+   * does, unless its text has one. */
+  async function addRaise(
+    f: InitiativeInput & { customSlug?: string },
+    origin: RevisionOrigin,
+  ): Promise<Initiative> {
+    await assertNew(f);
+    return await insert({ ...f, rootPath: f.customSlug !== undefined }, f.customSlug, origin);
   }
 
   return {
@@ -1106,5 +1121,6 @@ export function initiativesRepo(kv: Deno.Kv, now: () => number, read: ReadOption
     retag,
     review,
     upsertContent,
+    addRaise,
   };
 }

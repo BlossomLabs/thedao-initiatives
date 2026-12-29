@@ -27,6 +27,7 @@ import PasteBox from "./PasteBox";
 import PreviewPane, { type PreviewAs } from "./PreviewPane";
 import PrivateFields from "./PrivateFields";
 import SectionField from "./SectionField";
+import RaiseFields from "~/components/raise-form/RaiseFields";
 import type { Draft, FormMode, SubmitPayload } from "./types";
 import TypePicker from "./TypePicker";
 import { AUTOSAVE_KEY, useAutosave } from "./useAutosave";
@@ -47,20 +48,22 @@ export interface InitiativeFormProps {
   /** Throw (a FindingsError, or an ApiError with a findings body) to paint
    * server findings; anything else shows as the alert. */
   onSubmit: (payload: SubmitPayload, draft: Draft) => Promise<void>;
-  submitLabel: string;
+  submitLabel: string | ((raise: boolean) => string);
   /** Shown above the locked fields; defaults to the "Locked after approval" line. */
   lockNote?: React.ReactNode;
   showBackers?: boolean;
   showPrivate?: boolean;
   showRules?: boolean;
   showTypePicker?: boolean;
+  /** Offer "Raise" as a type: admins only. */
+  allowRaise?: boolean;
   showPaste?: boolean;
   /** Wallet-scoped autosave identity, null to disable (edit pages). */
   autosaveKey?: string | null;
   /** Whether the API accepts logo uploads right now. */
   uploads?: boolean;
-  /** The sidebar card above the checks (the guide); gets whether the draft is empty. */
-  asideTop?: React.ReactNode | ((ctx: { empty: boolean }) => React.ReactNode);
+  /** The sidebar card above the checks (the guide); gets whether the draft is empty, and a raise. */
+  asideTop?: React.ReactNode | ((ctx: { empty: boolean; raise: boolean }) => React.ReactNode);
   /** Below the checks; defaults to "What happens next" on the submit page. */
   asideBottom?: React.ReactNode;
   /** Under the submit button ("Submitting as …"). */
@@ -98,11 +101,12 @@ export default function InitiativeForm({
   goalOpen,
   scope = mode === "submit" ? "submit" : "edit",
   onSubmit,
-  submitLabel,
-  showBackers = mode === "submit",
-  showPrivate = mode === "submit",
-  showRules = true,
+  submitLabel: label,
+  showBackers: backersOn = mode === "submit",
+  showPrivate: privateOn = mode === "submit",
+  showRules: rulesOn = true,
   showTypePicker = true,
+  allowRaise,
   showPaste = true,
   autosaveKey = mode === "submit" ? AUTOSAVE_KEY : null,
   uploads = true,
@@ -114,6 +118,12 @@ export default function InitiativeForm({
   previewAs,
 }: InitiativeFormProps) {
   const { draft, actions, reset } = useDraft(initial);
+  // A raise has its own text (RaiseFields) and none of what these three show.
+  const raise = Boolean(draft.asRaise);
+  const showBackers = backersOn && !raise;
+  const showPrivate = privateOn && !raise;
+  const showRules = rulesOn && !raise;
+  const submitLabel = typeof label === "function" ? label(raise) : label;
   const goalLocked = Boolean(locked && !goalOpen);
   // The paste box cannot change what the fields below it cannot.
   const textLocks = useMemo(
@@ -146,7 +156,11 @@ export default function InitiativeForm({
     scope,
     categories: withCats,
   });
-  const autosave = useAutosave(draft, { key: autosaveKey, onRestore: actions.replace });
+  const autosave = useAutosave(draft, {
+    key: autosaveKey,
+    // A draft left by an admin who no longer is one: its raise can't be sent.
+    onRestore: (d) => actions.replace(d.asRaise && !allowRaise ? { ...d, asRaise: false } : d),
+  });
 
   const jump = useCallback((field: string) => {
     setPreviewing(false);
@@ -195,7 +209,7 @@ export default function InitiativeForm({
   }
 
   const empty = isEmptyDraft(draft);
-  const top = typeof asideTop === "function" ? asideTop({ empty }) : asideTop;
+  const top = typeof asideTop === "function" ? asideTop({ empty, raise }) : asideTop;
   const errorsNow = checks.errors.length;
   // Everything a submit would be refused for, the still-hidden "missing" ones
   // included: the preview has no fields to paint them on.
@@ -209,7 +223,7 @@ export default function InitiativeForm({
   const checksCard = (
     <div data-checks="">
       <ChecksCard
-        checks={checks}
+        checks={raise ? { ...checks, totals: undefined } : checks}
         submitted={submitted}
         failed={failed}
         onPreview={() => setPreviewing(true)}
@@ -223,7 +237,7 @@ export default function InitiativeForm({
     : mode === "submit" && (
       <div className="panel">
         <span className="k">What happens next</span>
-        <p className="m-0 small dim">{WHAT_NEXT[draft.type]}</p>
+        <p className="m-0 small dim">{WHAT_NEXT[raise ? "raise" : draft.type]}</p>
       </div>
     );
 
@@ -287,59 +301,66 @@ export default function InitiativeForm({
             {lockNote}
           </Status>
         )}
-        {showTypePicker && <TypePicker draft={draft} actions={actions} locked={locked} />}
+        {showTypePicker && (
+          <TypePicker draft={draft} actions={actions} locked={locked} allowRaise={allowRaise} />
+        )}
         {showPaste && (
           <PasteBox
             draft={draft}
             onText={(text) => actions.replaceText(text, textLocks)}
             onUnsorted={actions.setUnsorted}
+            onUndo={actions.replace}
           />
         )}
 
-        <FormGroup title="The page fields">
-          These render in the header of your initiative page, next to the type badge. They are never
-          part of a body section.
-        </FormGroup>
-        <PageFields
-          draft={draft}
-          actions={actions}
-          locked={locked}
-          goalLocked={goalLocked}
-          categories={categories}
-        />
-
-        {showBackers && (
+        {raise ? <RaiseFields draft={draft} actions={actions} /> : (
           <>
-            <FormGroup title="Backers already committed">
-              Optional, and open to every type. Anyone who has already committed money to this work,
-              with their logo. The header of your page and your board card show the total and the
-              logos, the way backer logos show on every initiative today.
+            <FormGroup title="The page fields">
+              These render in the header of your initiative page, next to the type badge. They are
+              never part of a body section.
             </FormGroup>
-            <BackersEditor draft={draft} actions={actions} uploads={uploads} />
+            <PageFields
+              draft={draft}
+              actions={actions}
+              locked={locked}
+              goalLocked={goalLocked}
+              categories={categories}
+            />
+
+            {showBackers && (
+              <>
+                <FormGroup title="Backers already committed">
+                  Optional, and open to every type. Anyone who has already committed money to this
+                  work, with their logo. The header of your page and your board card show the total
+                  and the logos, the way backer logos show on every initiative today.
+                </FormGroup>
+                <BackersEditor draft={draft} actions={actions} uploads={uploads} />
+              </>
+            )}
+
+            <FormGroup title="The sections">
+              The site renders the heading, you answer the question. Fixed order, no renaming, no
+              dropping. Bold, links and lists are welcome inside a field.
+            </FormGroup>
+            {SECTIONS[draft.type].map((key) => (
+              <SectionField
+                key={key}
+                sectionKey={key}
+                value={draft.sections[key] ?? ""}
+                onChange={(v) => actions.setSection(key, v)}
+              />
+            ))}
+
+            <FormGroup title="Milestones">
+              Each row renders as a heading with a checklist under it. The site letters them A, B, C
+              in the order they sit here. The amounts add up against your funding goal. An adoption
+              milestone is all adoption: every criterion is evidence that other people use the work,
+              and its payment divided by the users or integrations it buys has to be a number a
+              funder would pay.
+            </FormGroup>
+            <MilestonesEditor draft={draft} actions={actions} totals={checks.totals} />
           </>
         )}
-
-        <FormGroup title="The sections">
-          The site renders the heading, you answer the question. Fixed order, no renaming, no
-          dropping. Bold, links and lists are welcome inside a field.
-        </FormGroup>
-        {SECTIONS[draft.type].map((key) => (
-          <SectionField
-            key={key}
-            sectionKey={key}
-            value={draft.sections[key] ?? ""}
-            onChange={(v) => actions.setSection(key, v)}
-          />
-        ))}
-
-        <FormGroup title="Milestones">
-          Each row renders as a heading with a checklist under it. The site letters them A, B, C in
-          the order they sit here. The amounts add up against your funding goal. An adoption
-          milestone is all adoption: every criterion is evidence that other people use the work, and
-          its payment divided by the users or integrations it buys has to be a number a funder would
-          pay.
-        </FormGroup>
-        <MilestonesEditor draft={draft} actions={actions} totals={checks.totals} />
 
         {showPrivate && (
           <>

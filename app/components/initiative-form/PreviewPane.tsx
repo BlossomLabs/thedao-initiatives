@@ -20,17 +20,24 @@ import { Button } from "~/components/ui/Button";
 import { CategoryTag } from "~/components/ui/CategoryTag";
 import Status from "~/components/ui/Status";
 import Identity from "~/components/wallet/Identity";
-import type { DraftInitiative, Initiative, Pledge, Summary } from "~/lib/api-types";
+import type { DraftInitiative, Initiative, PageRaise, Pledge, Summary } from "~/lib/api-types";
 import { dt, pct as pctOf } from "~/lib/format";
 import { httpsHref } from "~/lib/utils";
+import RaisePreview from "~/components/raise-form/RaisePreview";
 import type { Draft } from "./types";
 import { linksOf, liveBackers, payloadMilestones, sectionsOf } from "./useDraft";
 
 export const PREVIEW_BANNER =
   "Preview. This is what the site publishes, including the panel the site adds for you. Nothing is submitted yet.";
 
+export const RAISE_BANNER =
+  "Preview. This is the page this makes, without its Pledge and Donate cards. Nothing is saved yet.";
+
 /** What the draft cannot say about its page: who proposed it, when, and where it stands. */
-export type PreviewAs = Partial<Pick<Initiative, "proposer" | "createdAt" | "status">>;
+export type PreviewAs = Partial<Pick<Initiative, "proposer" | "createdAt" | "status">> & {
+  /** What a raise already on the site has: its state and its money. */
+  live?: { raise: PageRaise; summary: Summary };
+};
 
 /** The draft as the Initiative shape the page components read. */
 export function previewInitiative(d: Draft, as: PreviewAs = {}): DraftInitiative {
@@ -128,7 +135,7 @@ export default function PreviewPane(
   return (
     <div>
       <Status kind="wait" className="flex flex-wrap items-center justify-between gap-3">
-        <span>{PREVIEW_BANNER}</span>
+        <span>{draft.asRaise ? RAISE_BANNER : PREVIEW_BANNER}</span>
         <span className="flex flex-wrap items-center gap-2">
           <Button variant="ghost" sm onClick={onBack}>
             <ArrowLeft className="size-3.5" />Back to editing
@@ -161,7 +168,7 @@ export default function PreviewPane(
         {r.title}
       </h1>
       <p className="m-0 flex flex-wrap items-center gap-3">
-        <TypeBadge type={r.type} inline />
+        <TypeBadge type={draft.asRaise ? "raise" : r.type} inline />
         {r.categories.length > 0 && (
           <span className="flex flex-wrap items-center gap-1.5" data-categories="">
             {r.categories.map((slug) => <CategoryTag key={slug} slug={slug} />)}
@@ -175,29 +182,33 @@ export default function PreviewPane(
           <span className="chip chip-badge st-rejected">not accepted</span>
         )}
       </p>
-      <div className="mt-4 grid grid-cols-[1fr_340px] items-start gap-9 max-[960px]:grid-cols-1">
-        <div className="min-w-0">
-          <FundingHead summary={summary} goal={r.goalUsd} pct={pct} funded={false} />
-          <Backers pledges={pledges} />
-          <SectionHeading>Summary</SectionHeading>
-          <p className="md m-0 whitespace-pre-line">{r.summary}</p>
-          <Sections type={r.type} sections={r.sections} />
-          <Milestones type={r.type} topup={r.topup} milestones={r.milestones} />
-          <RulesPanel r={r} />
-          {r.status !== "approved" && r.status !== "archived" && (
-            <CommentsClosed status={r.status} />
-          )}
-          {r.proposer && (
-            <p className="mt-7 flex flex-wrap items-center gap-2 border-t border-white/[.08] pt-4 text-[13.5px] text-muted">
-              Proposed by <Identity address={r.proposer} size={20} />
-              <span>on {dt(r.createdAt)}</span>
-            </p>
-          )}
-        </div>
-        <StickyAside className="flex flex-col gap-3.5 max-[960px]:static">
-          <PublicCards r={r} summary={summary} />
-        </StickyAside>
-      </div>
+      {draft.asRaise
+        ? <RaisePreview draft={draft} as={as} />
+        : (
+          <div className="mt-4 grid grid-cols-[1fr_340px] items-start gap-9 max-[960px]:grid-cols-1">
+            <div className="min-w-0">
+              <FundingHead summary={summary} goal={r.goalUsd} pct={pct} funded={false} />
+              <Backers pledges={pledges} />
+              <SectionHeading>Summary</SectionHeading>
+              <p className="md m-0 whitespace-pre-line">{r.summary}</p>
+              <Sections type={r.type} sections={r.sections} />
+              <Milestones type={r.type} topup={r.topup} milestones={r.milestones} />
+              <RulesPanel r={r} />
+              {r.status !== "approved" && r.status !== "archived" && (
+                <CommentsClosed status={r.status} />
+              )}
+              {r.proposer && (
+                <p className="mt-7 flex flex-wrap items-center gap-2 border-t border-white/[.08] pt-4 text-[13.5px] text-muted">
+                  Proposed by <Identity address={r.proposer} size={20} />
+                  <span>on {dt(r.createdAt)}</span>
+                </p>
+              )}
+            </div>
+            <StickyAside className="flex flex-col gap-3.5 max-[960px]:static">
+              <PublicCards r={r} summary={summary} />
+            </StickyAside>
+          </div>
+        )}
     </div>
   );
 }

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { beforeEach, expect, it, vi } from "vitest";
 import { api, ApiError } from "~/lib/api";
 import type { AdminInitiativePage } from "~/lib/api-types";
-import { localInput } from "~/components/admin/VoteSettings";
+import { localInput } from "~/lib/local-input";
 import { ON_BALLOT_ADDRESS } from "@shared/vote/ballot-facts";
 import AddressCard from "./AddressCard";
 import PreviewCard, { newPassword } from "./PreviewCard";

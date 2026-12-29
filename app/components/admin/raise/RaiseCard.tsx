@@ -1,6 +1,5 @@
 import { useId, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Plus, X } from "lucide-react";
 import {
   marksError,
   minimumOf,
@@ -9,8 +8,9 @@ import {
   shownUsd,
   takesMoney,
 } from "@shared/raise";
-import { fromLocalInput, localInput } from "~/components/admin/VoteSettings";
+import { fromLocalInput, localInput } from "~/lib/local-input";
 import { Button } from "~/components/ui/Button";
+import { AddMark, MarkRows } from "~/components/raise-form/MarkRows";
 import { Input, Label } from "~/components/ui/Field";
 import Status from "~/components/ui/Status";
 import { When } from "~/components/vote/When";
@@ -20,8 +20,6 @@ import type { AdminInitiativePage, PageRaise } from "~/lib/api-types";
 import { parseUsd } from "~/lib/donate";
 import { clock, dt, usd, zoneName } from "~/lib/format";
 import RaiseDecision from "./RaiseDecision";
-
-const MAX_MARKS = 6;
 
 /** Saves settings of a raise, and says why it couldn't. */
 function useSave(id: string) {
@@ -99,7 +97,7 @@ function ClosingTime({ id, raise }: { id: string; raise: PageRaise }) {
 /** The goals of a raise nobody approved yet. The last one is its funding goal. */
 function Goals({ id, marks }: { id: string; marks: RaiseMark[] }) {
   const { busy, save, said } = useSave(id);
-  const saved = marks.map((m, key) => ({ key, amount: String(m.usd), label: m.label }));
+  const saved = marks.map((m, i) => ({ id: `mark-${i}`, amount: String(m.usd), label: m.label }));
   const [rows, setRows] = useState(saved);
   const next = rows.map((r) => ({
     usd: parseUsd(r.amount.replace(/[$,\s]/g, "")),
@@ -107,8 +105,6 @@ function Goals({ id, marks }: { id: string; marks: RaiseMark[] }) {
   }));
   const problem = marksError(next);
   const dirty = JSON.stringify(next) !== JSON.stringify(marks);
-  const edit = (key: number, patch: { amount?: string; label?: string }) =>
-    setRows(rows.map((r) => r.key === key ? { ...r, ...patch } : r));
   return (
     <form
       className="mt-3.5 border-t border-edge pt-3.5"
@@ -118,56 +114,11 @@ function Goals({ id, marks }: { id: string; marks: RaiseMark[] }) {
       }}
     >
       <span className="label">Goals, from the minimum to the maximum</span>
-      <ul className="m-0 mt-1.5 flex list-none flex-col gap-2 p-0">
-        {rows.map((r, i) => (
-          <li key={r.key} className="flex items-center gap-2">
-            <Input
-              className="min-w-0 flex-1 tnum"
-              inputMode="decimal"
-              aria-label={`Goal ${i + 1}, amount`}
-              placeholder="$"
-              value={r.amount}
-              disabled={busy}
-              onChange={(e) => edit(r.key, { amount: e.target.value })}
-            />
-            <Input
-              className="min-w-0 flex-1"
-              aria-label={`Goal ${i + 1}, label`}
-              placeholder="Label"
-              maxLength={40}
-              value={r.label}
-              disabled={busy}
-              onChange={(e) => edit(r.key, { label: e.target.value })}
-            />
-            <button
-              type="button"
-              className="flex-none cursor-pointer border-0 bg-transparent p-1 text-muted hover:text-white disabled:cursor-default disabled:opacity-40"
-              aria-label={`Remove goal ${i + 1}`}
-              disabled={busy || rows.length <= 2}
-              onClick={() => setRows(rows.filter((x) => x.key !== r.key))}
-            >
-              <X className="size-4" aria-hidden="true" />
-            </button>
-          </li>
-        ))}
-      </ul>
+      <MarkRows rows={rows} onChange={setRows} disabled={busy} />
       {dirty && problem && <p className="m-0 mt-2 small text-dao-amber">{problem}</p>}
       <p className="m-0 mt-2.5 small dim">The amounts are fixed once the raise is approved.</p>
       <div className="mt-3 flex gap-2">
-        <Button
-          variant="ghost"
-          sm
-          className="flex-1"
-          disabled={busy || rows.length >= MAX_MARKS}
-          onClick={() =>
-            setRows([...rows, {
-              key: Math.max(...rows.map((r) => r.key)) + 1,
-              amount: "",
-              label: "",
-            }])}
-        >
-          <Plus className="size-3.5" aria-hidden="true" /> Add a goal
-        </Button>
+        <AddMark rows={rows} onChange={setRows} disabled={busy} className="flex-1" />
         <Button
           type="submit"
           variant="ghost"

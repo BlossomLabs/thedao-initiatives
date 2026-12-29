@@ -20,7 +20,9 @@ import { useSiteSettings } from "~/hooks/use-site-settings";
 import { GUIDE_TEXT } from "~/data/guide";
 import { WHAT_NEXT } from "~/data/what-next";
 import { walletErrorMessage } from "~/lib/donate";
+import { createRaise } from "~/lib/create-raise";
 import { submitInitiative } from "~/lib/submit-initiative";
+import { useAdminApi } from "~/hooks/use-admin-api";
 import { cn } from "~/lib/utils";
 import { generateMeta } from "~/utils/meta";
 import type { SubmittedState } from "./submitted";
@@ -247,9 +249,14 @@ export default function Submit() {
   const submitter = useSubmitter();
   const settings = useSiteSettings();
   const uploads = settings.data?.uploads ?? true;
+  const adminApi = useAdminApi();
 
   async function onSubmit(_payload: unknown, draft: Draft) {
     await requireSession();
+    if (draft.asRaise) {
+      navigate(`/admin/initiatives/${await createRaise(draft, adminApi)}`);
+      return;
+    }
     const res = await submitInitiative(draft);
     const state: SubmittedState = {
       title: draft.page.title.trim(),
@@ -290,10 +297,11 @@ export default function Submit() {
           autosaveKey={session ? `thedao:submit-draft:${session.address.toLowerCase()}` : null}
           onSubmit={onSubmit}
           categories={{ suggest: true }}
-          submitLabel="Submit for review"
+          allowRaise={Boolean(session?.isAdmin)}
+          submitLabel={(raise) => raise ? "Add the raise" : "Submit for review"}
           uploads={uploads}
           previewAs={submitter.address ? { proposer: submitter.address } : undefined}
-          asideTop={({ empty }) => <GuideCard glow={empty} />}
+          asideTop={({ empty, raise }) => !raise && <GuideCard glow={empty} />}
           footer={submitter.address && (
             <p className="m-0 mt-3.5 flex flex-wrap items-center justify-center gap-2 text-[13.5px] text-muted">
               Submitting as <Identity address={submitter.address} size={20} />

@@ -11,7 +11,10 @@ import { type DraftType, FIELDS, splitDraft } from "@shared/draft/mod";
 import { Button } from "~/components/ui/Button";
 import { Textarea } from "~/components/ui/Field";
 import Reveal from "~/components/ui/Reveal";
-import { renderDraft, textMatchesDraft } from "./draft-text";
+import Status from "~/components/ui/Status";
+import { plural } from "~/lib/format";
+import { raiseOf } from "~/components/raise-form/raise-draft";
+import { renderDraft, replaceFromText, textMatchesDraft, textProblem } from "./draft-text";
 import type { Draft } from "./types";
 import { splitReport } from "./useDraft";
 import { CATEGORIES } from "@shared/categories";
@@ -147,18 +150,59 @@ export const PASTE_PLACEHOLDER = [
   "Organization | $20,000 | https://link",
 ].join("\n");
 
+const RAISE_PLACEHOLDER = [
+  "Paste the raise's .md file. It fills every field below. The shape it reads:",
+  "",
+  "---",
+  "title: One line",
+  "type: raise",
+  "status: pending",
+  "summary: The text on the board card",
+  "categories: opsec",
+  "marks:",
+  "  $1,000,000 | Minimum",
+  "  $5,000,000 | Maximum",
+  "closes: 2028-03-20 18:00 UTC",
+  "---",
+  "",
+  "## Summary",
+  "## Why fund this",
+  "## What we're funding",
+  "### Audits | $500,000",
+  "## How it works",
+  "## FAQ",
+  "### One heading per question",
+].join("\n");
+
+/** What a raise's text filled. */
+function raiseLine(d: Draft): string {
+  const { budget, example, questions } = raiseOf(d);
+  const lines = budget.length + (example.on ? example.budget.length : 0);
+  return `${plural(lines, "budget line")} and ${plural(questions.length, "question")}.`;
+}
+
 export default function PasteBox(
-  { draft, onText, onUnsorted, disabled }: {
+  { draft, onText, onUnsorted, onUndo, disabled }: {
     draft: Draft;
     /** The box changed: replace the text half of the draft with it. */
     onText: (text: string) => void;
     onUnsorted: (text: string) => void;
+    /** Put the draft from before a paste back. */
+    onUndo?: (draft: Draft) => void;
     disabled?: boolean;
   },
 ) {
   const type: DraftType = draft.type;
   const [text, setText] = useState("");
   const [report, setReport] = useState<Report | null>(null);
+  /** For a raise: what the last paste filled. */
+  const [filled, setFilled] = useState("");
+  /** Why the text in the box can't be read: the fields keep what they had, and the box is
+   * left as it is. */
+  const [problem, setProblem] = useState("");
+  /** The draft before the last paste and, once it is here, the one it made. */
+  const [undo, setUndo] = useState<{ before: Draft; after?: Draft } | null>(null);
+  const raise = Boolean(draft.asRaise);
   const ref = useRef<HTMLTextAreaElement>(null);
   const focused = useRef(false);
   const clicked = useRef(false);
@@ -171,27 +215,61 @@ export default function PasteBox(
     if (pending.current !== null) {
       const t = pending.current;
       pending.current = null;
-      onText(t);
+      const why = textProblem(draft, t);
+      setProblem(why);
+      // An emptied box empties no raise: its text is read all or nothing.
+      if (!why && (t.trim() || !raise)) onText(t);
     }
   };
+  // The timer reads the text against the draft of its own moment.
+  const flushNow = useRef(flush);
+  flushNow.current = flush;
   const push = (t: string, delay: number) => {
     pending.current = t;
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(flush, delay);
+    timer.current = setTimeout(() => flushNow.current(), delay);
   };
+
+  /** Reads what was just pasted at once, and says what it filled. */
+  const sortPaste = () => {
+    const t = ref.current?.value ?? "";
+    pending.current = t;
+    flush();
+    if (!t.trim() || textProblem(draft, t)) return;
+    setUndo({ before: draft });
+    if (raise) setFilled(raiseLine(replaceFromText(draft, t)));
+    else setReport(splitReport(splitDraft(t, type), type));
+  };
+  const pasteTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const sortNow = useRef(sortPaste);
+  sortNow.current = sortPaste;
 
   // The fields changed: the box follows, unless the change came from the box
   // or the caret is in it.
   const rendered = useMemo(() => renderDraft(draft), [draft]);
   useEffect(() => {
-    if (focused.current || pending.current !== null) return;
+    if (focused.current || pending.current !== null || problem) return;
     if (rendered === text || textMatchesDraft(draft, text)) return;
     setText(rendered);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rendered]);
 
+  // An undo takes back the paste alone: the first change after it ends the offer.
+  useEffect(() => {
+    setUndo((u) => !u || u.after === draft ? u : u.after ? null : { ...u, after: draft });
+  }, [draft]);
+
+  // Another type reads another text.
+  useEffect(() => {
+    setProblem("");
+    setReport(null);
+    setFilled("");
+    setUndo(null);
+  }, [raise]);
+
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current);
+    clearTimeout(pasteTimer.current);
   }, []);
 
   const grantHint = report && type === "rfp" && report.otherType.length > 0;
@@ -201,15 +279,19 @@ export default function PasteBox(
     <div className="mt-6" data-field="paste">
       <label className="label" htmlFor="f-paste">
         Your whole draft as one text
-        <span className="hint">Paste the draft your AI wrote, or write here.</span>
+        <span className="hint">
+          {raise
+            ? 'Paste the raise\'s .md file, or its text from "## Summary" on.'
+            : "Paste the draft your AI wrote, or write here."}
+        </span>
       </label>
       <textarea
         ref={ref}
         id="f-paste"
         className="field mono mt-1.5 min-h-[160px] text-[13px] leading-[1.5] placeholder:text-white/30"
-        rows={text ? 12 : 17}
+        rows={text ? 12 : raise ? 22 : 17}
         spellCheck={false}
-        placeholder={PASTE_PLACEHOLDER}
+        placeholder={raise ? RAISE_PLACEHOLDER : PASTE_PLACEHOLDER}
         value={text}
         disabled={disabled}
         onFocus={(e) => {
@@ -234,27 +316,58 @@ export default function PasteBox(
         onChange={(e) => {
           setText(e.target.value);
           setReport(null);
+          setFilled("");
+          setUndo(null);
           push(e.target.value, MIRROR_DELAY);
         }}
         onPaste={() => {
-          // the textarea has the pasted text one tick later
-          timer.current = setTimeout(() => {
-            const t = ref.current?.value ?? "";
-            pending.current = t;
-            flush();
-            if (t.trim()) setReport(splitReport(splitDraft(t, type), type));
-          }, 0);
+          // The textarea has the pasted text one tick later. A timer of its own: the change
+          // that comes with a paste would cancel the other one.
+          clearTimeout(pasteTimer.current);
+          pasteTimer.current = setTimeout(() => sortNow.current(), 0);
         }}
       />
       <p className="hint m-0 mt-1.5" data-field="paste-note">
         What you write here fills the fields below, and what you type in a field shows up here. Both
         are the same draft; the fields are what gets submitted.
       </p>
-      <Reveal show={Boolean(report)}>
-        {report && (
-          <p role="status" className="small m-0 mt-2.5">
-            <b className="text-dao-green">Sorted:</b> {reportLine(report).slice("Sorted: ".length)}
-          </p>
+      {problem && (
+        <Status kind="err" className="mt-2.5 flex flex-wrap items-center justify-between gap-3">
+          <span>This text fills nothing yet: {problem}. The fields keep what they have.</span>
+          <Button
+            variant="ghost"
+            sm
+            onClick={() => {
+              setProblem("");
+              setText(rendered);
+            }}
+          >
+            Show the fields' text
+          </Button>
+        </Status>
+      )}
+      <Reveal show={Boolean(report || filled)}>
+        {(report || filled) && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-3">
+            <p role="status" className="small m-0">
+              <b className="text-dao-green">Sorted:</b>{" "}
+              {report ? reportLine(report).slice("Sorted: ".length) : filled}
+            </p>
+            {undo && onUndo && (
+              <Button
+                variant="ghost"
+                sm
+                onClick={() => {
+                  onUndo(undo.before);
+                  setUndo(null);
+                  setReport(null);
+                  setFilled("");
+                }}
+              >
+                Undo the paste
+              </Button>
+            )}
+          </div>
         )}
       </Reveal>
       {hints.length > 0 && (

@@ -48,7 +48,7 @@ vi.mock("~/components/initiative-form/InitiativeForm", async (original) => ({
     const [title, setTitle] = useState(initial!.page.title);
     return (
       <>
-        {typeof asideTop === "function" ? asideTop({ empty: false }) : asideTop}
+        {typeof asideTop === "function" ? asideTop({ empty: false, raise: false }) : asideTop}
         <output aria-label="Facts">
           {locked ? "locked" : "open"}
           {showPrivate && " private"}
@@ -580,12 +580,19 @@ it("an admin edits a raise here too, from the revision on screen; nobody else ca
   } as ReturnType<typeof useInitiative>);
   const qc = new QueryClient();
   const { unmount } = render(page(qc));
-  fireEvent.change(screen.getByLabelText(/^Title/), { target: { value: "Brighter lamps" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save as a new revision" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() =>
     expect(api).toHaveBeenCalledWith("/api/admin/initiatives/raise-id/raise/text", {
       method: "PUT",
-      json: expect.objectContaining({ title: "Brighter lamps", revision: 4 }),
+      // What didn't change of its goals and closing time isn't sent.
+      json: {
+        title: structuredRow().title,
+        summary: structuredRow().summary,
+        categories: structuredRow().categories ?? [],
+        notes: boardRaise().notes,
+        body: expect.stringContaining("### Wicks | $5"),
+        revision: 4,
+      },
     })
   );
   unmount();

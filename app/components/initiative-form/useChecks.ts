@@ -17,6 +17,7 @@ import {
   SECTIONS,
   usd,
 } from "@shared/draft/mod";
+import { checkRaise } from "~/components/raise-form/raise-draft";
 import type { Draft } from "./types";
 import { liveBackers, payloadMilestones, toCheckInput } from "./useDraft";
 
@@ -73,6 +74,7 @@ export function paintField(field: string): string {
 
 /** The required questions of the scope, for "n of m answered". */
 export function requiredFields(d: Draft, scope: CheckScope, opts: CheckOpts = {}): string[] {
+  if (d.asRaise) return [...checkRaise(d).required, ...(opts.categories ? ["categories"] : [])];
   const out: string[] = opts.categories ? ["title", "summary", "categories"] : ["title", "summary"];
   if (scope === "submit") {
     out.push("goal", "duration_months");
@@ -100,14 +102,14 @@ function clientOnly(d: Draft): Finding[] {
 }
 
 export function runChecks(d: Draft, scope: CheckScope, opts: CheckOpts = {}): Findings {
-  const r = checkSubmission(toCheckInput(d), scope);
+  const r = d.asRaise ? checkRaise(d) : checkSubmission(toCheckInput(d), scope);
   const cats: Finding[] = opts.categories && !d.categories.length
     ? [{ field: "categories", msg: CATEGORY_MISSING, kind: "missing" }]
     : [];
   // In form order: right after the title and summary findings.
   const at = r.errors.filter((e) => e.field === "title" || e.field === "summary").length;
   const errors = [...r.errors.slice(0, at), ...cats, ...r.errors.slice(at)];
-  return { errors: [...errors, ...clientOnly(d)], warnings: r.warnings };
+  return { errors: d.asRaise ? errors : [...errors, ...clientOnly(d)], warnings: r.warnings };
 }
 
 export function useChecks(

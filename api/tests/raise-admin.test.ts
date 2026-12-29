@@ -1162,7 +1162,10 @@ Deno.test("text: an admin's edit is a new revision, with the notes, and stays in
         [{ body: md.replace("## FAQ", "## Other") }, "unknown heading"],
         [{ draft: "x".repeat(501) }, "Draft banner"],
         [{ notes: { goal: "x" } }, "every note"],
-        [{ marks: [] }, "Unsupported field"],
+        [{ marks: [] }, "2 to 6 marks"],
+        [{ closesAt: 1 }, "in the future"],
+        [{ categories: ["nope"] }, "nope"],
+        [{ status: "approved" }, "Unsupported field"],
       ] as const
     ) {
       const res = await put(over);
@@ -1202,6 +1205,22 @@ Deno.test("text: an admin's edit is a new revision, with the notes, and stays in
     assertEquals((await stored()).raise!.draft, "Kept.");
     assertEquals((await stored()).revision, after.revision);
     assertEquals((await stored()).raise!.notes.pledge, "");
+    // Until it is approved, the goals go with the same save, as do the closing time and the
+    // categories.
+    await h.db.initiatives.update(id, { status: "pending" });
+    const marks = [{ usd: 10, label: "Minimum" }, { usd: 20, label: "Maximum" }];
+    const closesAt = after.raise!.closesAt + 60;
+    const all = { revision: after.revision, notes, marks, closesAt, categories: ["defi"] };
+    assertEquals((await put(all)).status, 200);
+    const set = await stored();
+    assertEquals(
+      [set.raise!.marks, set.goalUsd, set.raise!.closesAt, set.categories],
+      [marks, 20, closesAt, ["defi"]],
+    );
+    // Approved, the goals are fixed: the save is refused whole.
+    await h.db.initiatives.update(id, { status: "approved" });
+    const late = await put({ ...all, revision: set.revision, title: "Half saved" });
+    assertEquals([late.status, (await stored()).title], [409, set.title]);
     // An upload says it would replace the edit.
     const check = await checkContent(h.db, { name: "example-raise.md", text: EXAMPLE_FILE });
     assertEquals([check.error, check.editedOnSite], [null, true]);

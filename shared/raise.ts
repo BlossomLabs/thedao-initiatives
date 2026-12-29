@@ -39,6 +39,19 @@ export type RaiseFacts = Omit<Raise, "proposedSafe">;
 
 export type RaiseState = "open" | "reached" | "full" | "closing" | "closed" | "missed";
 
+/** A closing time as a content file has it: "2028-03-20 18:00 UTC". */
+export const closesText = (secs: number): string =>
+  new Date(secs * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+
+/** The same back as unix seconds; null for anything else. */
+export function readCloses(raw: string): number | null {
+  const m = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) UTC$/.exec(raw);
+  const at = m ? Date.parse(`${m[1]}T${m[2]}:00Z`) : NaN;
+  // Date.parse rolls February 30 over into March.
+  if (Number.isNaN(at) || !new Date(at).toISOString().startsWith(`${m![1]}T${m![2]}`)) return null;
+  return at / 1000;
+}
+
 export const minimumOf = (r: RaiseFacts): number => r.marks[0].usd;
 export const capOf = (r: RaiseFacts): number => r.marks[r.marks.length - 1].usd;
 

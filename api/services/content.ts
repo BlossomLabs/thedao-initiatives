@@ -15,7 +15,7 @@ import type { Db } from "../db/mod.ts";
 import type { Initiative, InitiativeStatus, InitiativeType } from "../db/types.ts";
 import { isAddress, toChecksum } from "../chain/address.ts";
 import { readCategories } from "../../shared/categories.ts";
-import { marksError, type Raise, RAISE_NOTE_CHARS } from "../../shared/raise.ts";
+import { marksError, type Raise, RAISE_NOTE_CHARS, readCloses } from "../../shared/raise.ts";
 import { readFrontMatter } from "../../shared/front-matter.ts";
 import { avoidedWords } from "../../shared/raise-words.ts";
 import {
@@ -227,15 +227,12 @@ const RAISE_EXPORT_KEYS = new Set([
   "funders",
 ]);
 
-/** "2028-03-20 18:00 UTC" as unix seconds. */
 function parseCloses(raw: string): number {
-  const m = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) UTC$/.exec(raw);
-  const at = m ? Date.parse(`${m[1]}T${m[2]}:00Z`) : NaN;
-  // Date.parse rolls February 30 over into March.
-  if (Number.isNaN(at) || !new Date(at).toISOString().startsWith(`${m![1]}T${m![2]}`)) {
+  const at = readCloses(raw);
+  if (at === null) {
     throw new Error(`closes: needs a time like "2028-03-20 18:00 UTC", got "${raw}"`);
   }
-  return at / 1000;
+  return at;
 }
 
 /** The `marks:` block, one 'amount | label' per line, lowest first. */

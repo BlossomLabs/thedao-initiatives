@@ -10,6 +10,7 @@ import { assertFields, jsonBody } from "../lib/body.ts";
 import { HttpError } from "../lib/errors.ts";
 import { capped, parseGoal } from "../lib/validate.ts";
 import { MAX_SUMMARY, MAX_TITLE } from "../config.ts";
+import { readCategories } from "../../shared/categories.ts";
 import { withTagLogos } from "../services/content.ts";
 import { parseRaiseBody, type RaiseBody } from "../../shared/raise-body.ts";
 import { raiseJson } from "../lib/json.ts";
@@ -80,6 +81,8 @@ function readMarks(raw: unknown): RaiseMark[] {
   return marks;
 }
 
+type RaiseRow = Pick<Initiative, "status"> & { raise: Raise };
+
 export function raiseAdminRoutes(deps: Deps) {
   const r = new Hono<Vars>();
   const { db, chain } = deps;
@@ -87,6 +90,36 @@ export function raiseAdminRoutes(deps: Deps) {
   const lock = previewLock(deps);
   const money = raiseMoney(deps);
   r.use("*", requireAdmin);
+
+  /** The closing time and the marks as sent, checked: what they make of a row, which throws
+   * when it can't change them any more. Null when neither was sent. */
+  function readSettings({ closesAt, marks: sent }: Record<string, unknown>) {
+    if (closesAt === undefined && sent === undefined) return null;
+    if (closesAt !== undefined) {
+      if (typeof closesAt !== "number" || !Number.isInteger(closesAt)) {
+        throw new HttpError(400, "Send the closing time in Unix seconds.");
+      }
+      if (closesAt <= deps.now()) {
+        throw new HttpError(400, "The closing time must be in the future.");
+      }
+      if (closesAt > deps.now() + CLOSES_WITHIN_SECS) {
+        throw new HttpError(400, "The closing time must be within ten years.");
+      }
+    }
+    const marks = sent === undefined ? undefined : readMarks(sent);
+    return ({ status, raise }: RaiseRow) => {
+      if (raise.final) throw new HttpError(409, "This raise is closed for good.");
+      if (marks && status !== "pending") {
+        throw new HttpError(409, "The marks are fixed once a raise is approved.");
+      }
+      const changed: Raise = {
+        ...raise,
+        ...(closesAt === undefined ? {} : { closesAt }),
+        ...(marks ? { marks } : {}),
+      };
+      return { raise: changed, ...(marks ? { goalUsd: capOf(changed) } : {}) };
+    };
+  }
 
   /** A Safe as it is on-chain now, for an admin to look at before choosing it. Without an
    * address: the existing Safe the initiative has. */
@@ -151,41 +184,27 @@ export function raiseAdminRoutes(deps: Deps) {
     const body = await jsonBody(c, ["closesAt", "marks"]);
     const initiative = await raiseOr400(c.req.param("id"));
     auditContext(c, { target: initiative.id });
-    const { closesAt } = body;
-    if (closesAt === undefined && body.marks === undefined) {
-      throw new HttpError(400, "Send a closing time or marks.");
-    }
-    if (closesAt !== undefined) {
-      if (typeof closesAt !== "number" || !Number.isInteger(closesAt)) {
-        throw new HttpError(400, "Send the closing time in Unix seconds.");
-      }
-      if (closesAt <= deps.now()) {
-        throw new HttpError(400, "The closing time must be in the future.");
-      }
-      if (closesAt > deps.now() + CLOSES_WITHIN_SECS) {
-        throw new HttpError(400, "The closing time must be within ten years.");
-      }
-    }
-    const marks = body.marks === undefined ? undefined : readMarks(body.marks);
-    const next = await db.initiatives.changeRaise(initiative.id, ({ status, raise }) => {
-      if (raise.final) throw new HttpError(409, "This raise is closed for good.");
-      if (marks && status !== "pending") {
-        throw new HttpError(409, "The marks are fixed once a raise is approved.");
-      }
-      const changed = {
-        ...raise,
-        ...(closesAt === undefined ? {} : { closesAt }),
-        ...(marks ? { marks } : {}),
-      };
-      return { raise: changed, ...(marks ? { goalUsd: capOf(changed) } : {}) };
-    });
+    const settings = readSettings(body);
+    if (!settings) throw new HttpError(400, "Send a closing time or marks.");
+    const next = await db.initiatives.changeRaise(initiative.id, (row) => settings(row));
     return c.json(await raiseAnswer(next!));
   });
 
-  /** Its words, from the edit page: the title, the text and the notes, read as a content
-   * file's are. The text is a new revision; `revision` is the one the admin started from. */
+  /** What the edit page has: the title, the categories, the text and the notes, read as a
+   * content file's are, and the goals and closing time when they changed. The text is a new
+   * revision; `revision` is the one the admin started from. */
   r.put("/initiatives/:id/raise/text", recent, async (c) => {
-    const body = await jsonBody(c, ["revision", "title", "summary", "draft", "notes", "body"]);
+    const body = await jsonBody(c, [
+      "revision",
+      "title",
+      "summary",
+      "categories",
+      "draft",
+      "notes",
+      "body",
+      "closesAt",
+      "marks",
+    ]);
     const initiative = await raiseOr400(c.req.param("id"));
     auditContext(c, { target: initiative.id });
     const title = capped(line(body.title, "the title"), MAX_TITLE, "Title");
@@ -207,9 +226,16 @@ export function raiseAdminRoutes(deps: Deps) {
       initiative.raiseBody,
       async (name) => (await db.logos.get(name))?.cid ?? null,
     );
+    const [categories, categoryErr] = body.categories === undefined
+      ? [undefined, null]
+      : readCategories(body.categories);
+    if (categoryErr) throw new HttpError(400, categoryErr);
+    const settings = readSettings(body);
+    // Refused here too, so what can't change any more doesn't leave the text half saved.
+    settings?.(initiative as RaiseRow);
     const { revision } = await db.initiatives.revise(
       initiative.id,
-      { title, summary, details: "", raiseBody },
+      { title, summary, details: "", raiseBody, ...(categories ? { categories } : {}) },
       { author: c.var.user!.address, source: "admin" },
       (row) => {
         assertOpen(row);
@@ -225,11 +251,11 @@ export function raiseAdminRoutes(deps: Deps) {
     let noted = false;
     await db.initiatives.changeRaise(initiative.id, (row) => {
       assertOpen(row);
-      const { raise } = row;
+      const { raise, ...set } = settings?.(row) ?? { raise: row.raise };
       const draft = banner ?? raise.draft;
-      noted = raise.draft !== draft ||
+      noted = Boolean(settings) || raise.draft !== draft ||
         NOTE_KEYS.some((k) => raise.notes[k] !== notes[k]);
-      return noted ? { raise: { ...raise, draft, notes } } : null;
+      return noted ? { ...set, raise: { ...raise, draft, notes } } : null;
     });
     if (!revision && !noted) throw new HttpError(400, "Nothing changed.");
     return c.json({ revision: revision?.n ?? initiative.revision });

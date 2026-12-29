@@ -32,6 +32,8 @@ export function validAutosave(value: unknown): value is Record<string, unknown> 
         "backers",
         "priv",
         "unsorted",
+        "asRaise",
+        "raise",
       ].includes(key)
     ) && visit(value, 0);
 }

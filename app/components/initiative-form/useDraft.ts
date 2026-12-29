@@ -21,6 +21,8 @@ import type { DraftInitiative, Pledge } from "~/lib/api-types";
 import { normaliseCategories } from "~/lib/categories";
 import { readCategoryText } from "@shared/categories";
 import type { Draft, DraftBacker, DraftCriterion, DraftMilestone, SubmitPayload } from "./types";
+import type { InitiativeType } from "@shared/initiative-type";
+import { emptyRaise, hasRaiseText, type RaisePart } from "~/components/raise-form/raise-draft";
 import { replaceFromText, type TextLocks } from "./draft-text";
 
 let seq = 0;
@@ -97,7 +99,9 @@ export function isEmptyDraft(d: Draft): boolean {
   );
   const bk = d.backers.some((b) => b.org.trim() || b.amount.trim());
   const priv = Boolean(d.priv.funders.trim() || d.priv.contact.trim());
-  return !(d.categories.length || page || sections || ms || bk || priv || d.unsorted.trim());
+  const raise = Boolean(d.raise && hasRaiseText(d.raise));
+  return !(d.categories.length || page || sections || ms || bk || priv || raise ||
+    d.unsorted.trim());
 }
 
 /** An initiative from the API as a draft (edit pages). Backers are pledges
@@ -223,7 +227,7 @@ export function toPayload(d: Draft, logoCids: Record<string, string> = {}): Subm
 /* ------------------------------------------------------------ reducer */
 
 export type DraftAction =
-  | { t: "setType"; type: DraftType }
+  | { t: "setType"; type: InitiativeType }
   | { t: "setTopup"; topup: boolean }
   | { t: "setCategories"; value: string[] }
   | { t: "setReviewer"; value: string }
@@ -241,6 +245,7 @@ export type DraftAction =
   | { t: "removeBacker"; id: string }
   | { t: "setBacker"; id: string; patch: Partial<Omit<DraftBacker, "id" | "logo">> }
   | { t: "setLogo"; id: string; file: File | null }
+  | { t: "setRaise"; patch: Partial<RaisePart> }
   | { t: "replaceText"; text: string; locks?: TextLocks }
   | { t: "replace"; draft: Draft };
 
@@ -296,9 +301,17 @@ export function draftReducer(s: DraftState, a: DraftAction): DraftState {
   const d = s.draft;
   switch (a.t) {
     case "setType":
+      if (a.type === "raise") {
+        return { ...s, draft: { ...d, asRaise: true, raise: d.raise ?? emptyRaise() } };
+      }
       return {
         ...s,
-        draft: { ...d, type: a.type, topup: a.type === "grant" ? d.topup : false },
+        draft: {
+          ...d,
+          type: a.type,
+          topup: a.type === "grant" ? d.topup : false,
+          ...(d.asRaise ? { asRaise: false } : {}),
+        },
       };
     case "setTopup":
       return { ...s, draft: { ...d, topup: d.type === "grant" && a.topup } };
@@ -357,6 +370,8 @@ export function draftReducer(s: DraftState, a: DraftAction): DraftState {
     case "setLogo":
       // a new file invalidates the receipt of the old upload
       return { ...s, draft: mapBk(d, a.id, (b) => ({ ...b, logo: a.file, logoCid: "" })) };
+    case "setRaise":
+      return { ...s, draft: { ...d, raise: { ...(d.raise ?? emptyRaise()), ...a.patch } } };
     case "replaceText":
       return { draft: replaceFromText(d, a.text, a.locks) };
     case "replace":
@@ -370,7 +385,7 @@ export function useDraft(initial?: Draft) {
   }));
   const actions = useMemo(
     () => ({
-      setType: (type: DraftType) => dispatch({ t: "setType", type }),
+      setType: (type: InitiativeType) => dispatch({ t: "setType", type }),
       setTopup: (topup: boolean) => dispatch({ t: "setTopup", topup }),
       setCategories: (value: string[]) => dispatch({ t: "setCategories", value }),
       setReviewer: (value: string) => dispatch({ t: "setReviewer", value }),
@@ -405,6 +420,7 @@ export function useDraft(initial?: Draft) {
       setBacker: (id: string, patch: Partial<Omit<DraftBacker, "id" | "logo">>) =>
         dispatch({ t: "setBacker", id, patch }),
       setLogo: (id: string, file: File | null) => dispatch({ t: "setLogo", id, file }),
+      setRaise: (patch: Partial<RaisePart>) => dispatch({ t: "setRaise", patch }),
       replaceText: (text: string, locks?: TextLocks) => dispatch({ t: "replaceText", text, locks }),
       replace: (draft: Draft) => dispatch({ t: "replace", draft }),
     }),

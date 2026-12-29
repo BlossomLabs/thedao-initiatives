@@ -9,6 +9,7 @@ import {
 import { api, errorMessage } from "~/lib/api";
 import type { SavedDraft } from "@shared/draft/autosave";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { reviveRaise } from "~/components/raise-form/raise-draft";
 import type { Draft } from "./types";
 import { emptyDraft, isEmptyDraft, newId } from "./useDraft";
 import { normaliseCategories } from "~/lib/categories";
@@ -66,6 +67,8 @@ export function reviveDraft(raw: unknown): Draft | null {
       }))
       : [],
   };
+  const raise = reviveRaise(s.raise);
+  if (raise) Object.assign(d, { raise, asRaise: Boolean(s.asRaise) });
   if (!d.milestones.length) d.milestones = base.milestones;
   return isEmptyDraft(d) ? null : d;
 }

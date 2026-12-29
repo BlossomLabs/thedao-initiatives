@@ -12,7 +12,7 @@ import Status from "~/components/ui/Status";
 import { LinkButton } from "~/components/ui/Button";
 import Identity from "~/components/wallet/Identity";
 import InitiativeForm from "~/components/initiative-form/InitiativeForm";
-import RaiseForm from "~/components/raise-form/RaiseForm";
+import { fromRaise, raisePayload } from "~/components/raise-form/raise-draft";
 import type { SubmitPayload } from "~/components/initiative-form/types";
 import { fromInitiative } from "~/components/initiative-form/useDraft";
 import { useSession } from "~/context/session";
@@ -212,7 +212,7 @@ export default function EditInitiative() {
           />
         )
         : body === null && r?.raiseBody && page?.raise
-        ? <RaiseEditor key={r.id} r={r} raise={page.raise} body={r.raiseBody} />
+        ? <RaiseEditor key={r.id} page={page} raise={page.raise} body={r.raiseBody} />
         : (
           <div className="mt-4 grid grid-cols-[1fr_340px] items-start gap-9 max-[960px]:grid-cols-1">
             <div className="min-w-0">{body}</div>
@@ -327,23 +327,33 @@ function PrivateEditor(
   );
 }
 
-/** A raise's editor. It starts from the page as it was when it opened: a background refresh
- * never replaces what the admin is typing, and the server refuses a save over a newer text. */
-function RaiseEditor(props: { r: Initiative; raise: PageRaise; body: RaiseBody }) {
-  const [{ r, raise, body }] = useState(props);
+/** A raise in the same form. It starts from the page as it was when it opened: a background
+ * refresh never replaces what the admin is typing, and the server refuses a save over a newer
+ * text. */
+function RaiseEditor(props: { page: InitiativePage; raise: PageRaise; body: RaiseBody }) {
+  const [{ page, raise, body }] = useState(props);
+  const r = page.initiative;
+  const [initial] = useState(() => fromRaise(r, raise, body));
   const navigate = useNavigate();
   const qc = useQueryClient();
   const adminApi = useAdminApi();
   const manage = `/admin/initiatives/${r.slug}`;
   return (
-    <RaiseForm
-      r={r}
-      raise={raise}
-      body={body}
-      onSave={async (payload) => {
+    <InitiativeForm
+      mode="edit"
+      initial={initial}
+      categories={{}}
+      showTypePicker={false}
+      submitLabel="Save as a new revision"
+      previewAs={{
+        status: r.status,
+        createdAt: r.createdAt,
+        live: { raise, summary: page.summary },
+      }}
+      onSubmit={async (_payload, draft) => {
         await adminApi(`/api/admin/initiatives/${r.id}/raise/text`, {
           method: "PUT",
-          json: { ...payload, revision: r.revision },
+          json: { ...raisePayload(draft, initial), revision: r.revision },
         });
         await qc.invalidateQueries({ queryKey: initiativeKey(r.slug) });
         void qc.invalidateQueries({ queryKey: ["board"] });
@@ -355,9 +365,11 @@ function RaiseEditor(props: { r: Initiative; raise: PageRaise; body: RaiseBody }
         <div className="panel">
           <span className="k">What you can change</span>
           <p className="m-0 small dim">
-            All the words of the page. The goals, closing date, Safe, categories and preview
-            password are on its admin page. Uploading its content file later replaces what you write
-            here.
+            Everything on the page{r.status === "pending"
+              ? ""
+              : ", except the goals: they are fixed since it was approved"}. Its Safe, address and
+            preview password are on its admin page. Uploading its content file later replaces what
+            you write here.
           </p>
           <LinkButton variant="ghost" className="mt-3 w-full" to={manage}>
             <Settings2 className="size-[15px]" />Manage initiative

@@ -17,7 +17,8 @@ import {
 } from "@shared/draft/mod";
 import { categoriesText, readCategoryText } from "@shared/categories";
 import type { Draft, DraftBacker, DraftMilestone } from "./types";
-import { draftMilestone, emptyBacker, emptyMilestone, money } from "./useDraft";
+import { pasteRaise, raiseFile } from "~/components/raise-form/raise-draft";
+import { draftMilestone, emptyBacker, emptyMilestone, isEmptyDraft, money } from "./useDraft";
 
 const intText = (raw: string): string => {
   const n = parseInt(String(raw).replace(/[^0-9]/g, ""), 10);
@@ -35,6 +36,7 @@ const isBlankRow = (m: DraftMilestone): boolean =>
  * shows once the fields hold something. Empty fields have no heading, so an
  * empty draft renders as "". */
 export function renderDraft(d: Draft): string {
+  if (d.asRaise) return isEmptyDraft(d) ? "" : raiseFile(d);
   const out: string[] = [];
   const put = (heading: string, body: string) => {
     if (body.trim()) out.push(`## ${heading}`, "", body.trim(), "");
@@ -111,8 +113,9 @@ export interface TextLocks {
 
 /** The draft with its text half replaced by what the box holds: a heading
  * that is missing from the text empties its field. Locked fields keep the
- * draft's value. */
+ * draft's value. A raise's text that can't be read throws (textProblem). */
 export function replaceFromText(d: Draft, text: string, locks: TextLocks = {}): Draft {
+  if (d.asRaise) return pasteRaise(text, d);
   const res = splitDraft(text, d.type);
   const p = res.page;
   const page = {
@@ -138,8 +141,22 @@ export function replaceFromText(d: Draft, text: string, locks: TextLocks = {}): 
   return { ...d, page, priv, categories, sections, milestones, backers, unsorted: res.unsorted };
 }
 
+/** Why a text can't fill the fields; "" when it can. Only a raise's is read all or nothing:
+ * for the other types, what isn't understood goes to the Unsorted box. */
+export function textProblem(d: Draft, text: string): string {
+  if (!d.asRaise || !text.trim()) return "";
+  try {
+    pasteRaise(text, d);
+    return "";
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+
 /** Whether the box text already says what the draft says, so a draft change
  * that came from the box itself does not rewrite the box. */
 export function textMatchesDraft(d: Draft, text: string): boolean {
+  if (d.asRaise && !text.trim()) return isEmptyDraft(d);
+  if (textProblem(d, text)) return false;
   return renderDraft(replaceFromText(d, text)) === renderDraft(d);
 }

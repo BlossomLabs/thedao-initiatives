@@ -67,6 +67,15 @@ describe("PasteBox", () => {
     expect(box().value).toBe(EXAMPLE);
   });
 
+  it("reports a paste in the order a browser sends it: the paste, then the change", async () => {
+    render(<Harness />);
+    fireEvent.focus(box());
+    fireEvent.paste(box());
+    fireEvent.change(box(), { target: { value: EXAMPLE } });
+    expect(await screen.findByRole("status")).toHaveTextContent("Sorted: 6 sections");
+    expect(screen.getByTestId("goal")).toHaveTextContent("150,000");
+  });
+
   it("shows the unsorted box for lines that matched nothing", async () => {
     render(<Harness />);
     paste("## Why this matters\n\nBecause.\n\n## Random heading\n\nstray line\n");
